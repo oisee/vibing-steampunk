@@ -35,6 +35,9 @@ var DDICTables = []Table{
 	{"DDLXSRC_SRC", "DDLXNAME"},
 	{"SRVDSRC_SRC", "SRVDNAME"},
 	{"ACMDCLSRC", "DCLNAME"},
+	// and their descriptions: abapGit does not create a service definition
+	// without one ("SRVD: XML must contain DESCRIPTION")
+	{"DDDDLSRCT", "DDLNAME"}, {"DDLXSRCT", "DDLXNAME"}, {"SRVDSRCT", "SRVDNAME"}, {"ACMDCLSRCT", "DCLNAME"},
 	// search helps: header, texts, parameters, and the included ones
 	{"DD30L", "SHLPNAME"}, {"DD30T", "SHLPNAME"}, {"DD31S", "SHLPNAME"}, {"DD32S", "SHLPNAME"},
 	// a collective help's parameter assignments to its included helps
