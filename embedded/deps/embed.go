@@ -13,9 +13,16 @@ import (
 	"strings"
 )
 
-// Embedded dependency ZIPs
-// Generated via: vsp -s a4h-105-adt export '$ZGIT' -o abapgit-full.zip
-// Standalone extracted from full export
+// Embedded dependency ZIPs.
+//
+// abapgit-standalone.zip: abapGit's standalone program (zabapgit_standalone.prog.abap).
+// abapgit-full.zip: the developer version as an abapGit offline zip, the
+// same abapGit release as the standalone program --
+//
+//	git -C abapGit archive --format=zip -9 -o abapgit-full.zip v1.134.0 src .abapgit.xml
+//
+// It is installed by `vsp install abapgit --edition dev` through the
+// injector (inject.go), not object by object.
 
 //go:embed abapgit-standalone.zip
 var AbapGitStandalone []byte
@@ -44,8 +51,8 @@ func GetAvailableDependencies() []DependencyInfo {
 		},
 		{
 			Name:        "abapgit-full",
-			Description: "abapGit full edition ($ZGIT + $ZGIT_DEV packages, 576 objects)",
-			Package:     "$ZGIT",
+			Description: "abapGit developer version (global classes in $ZGIT_DEV), offline zip",
+			Package:     "$ZGIT_DEV",
 			Available:   len(AbapGitFull) > 0,
 		},
 	}

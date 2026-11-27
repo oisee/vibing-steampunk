@@ -176,30 +176,18 @@ func GetObjects() []ObjectInfo {
 func PostDeploymentInstructions() string {
 	return `
 ═══════════════════════════════════════════════════════════════════════════════
-  MANUAL STEPS REQUIRED - Complete in SAP GUI
+  NEXT STEPS
 ═══════════════════════════════════════════════════════════════════════════════
 
-1. CREATE APC APPLICATION (Transaction SAPC)
-   ─────────────────────────────────────────
-   a. Start transaction SAPC
-   b. Click "Create" button
-   c. Fill in the following:
-      • Application ID:    ZADT_VSP
-      • Description:       VSP WebSocket Handler
-      • Handler Class:     ZCL_VSP_APC_HANDLER
-      • Connection State:  Stateful
-   d. Save and activate
+1. APC APPLICATION AND ICF NODE
+   ────────────────────────────
+   vsp install created and activated APC application ZADT_VSP (handler
+   ZCL_VSP_APC_HANDLER, stateful); activating it creates the ICF node
+   /sap/bc/apc/sap/zadt_vsp. Nothing to do in SAPC.
+   Only if the endpoint answers 403: transaction SICF, find
+   /sap/bc/apc/sap/zadt_vsp, right-click -> "Activate Service".
 
-2. ACTIVATE ICF SERVICE (Transaction SICF)
-   ───────────────────────────────────────
-   a. Start transaction SICF
-   b. Execute with default settings
-   c. Navigate to: /sap/bc/apc/sap/zadt_vsp
-      (The node should exist after SAPC activation)
-   d. Right-click the node → "Activate Service"
-   e. Confirm activation in the popup
-
-3. TEST CONNECTION
+2. TEST CONNECTION
    ────────────────
    Using wscat (npm install -g wscat):
 
@@ -210,7 +198,7 @@ func PostDeploymentInstructions() string {
    {"id":"welcome","success":true,"data":{"session":"...","version":"2.2.0",
     "domains":["rfc","debug","amdp","git"]}}
 
-4. VERIFY IN VSP
+3. VERIFY IN VSP
    ──────────────
    # Test WebSocket connection
    vsp ws-ping

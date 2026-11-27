@@ -1,0 +1,225 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/oisee/vibing-steampunk/embedded/deps"
+	installer "github.com/oisee/vibing-steampunk/internal/install"
+	"github.com/oisee/vibing-steampunk/pkg/adt"
+	"github.com/spf13/cobra"
+)
+
+// runInstallAbapGitDev installs abapGit's developer version through the
+// injector (embedded/deps/inject.go): it writes ZABAPGIT_INJECT and its
+// payload programs, runs the injector as a background job, waits for it and
+// reports what the job wrote. abapGit's own offline import does the work.
+func runInstallAbapGitDev(cmd *cobra.Command) error {
+	targetPackage, _ := cmd.Flags().GetString("package")
+	if targetPackage == "" {
+		targetPackage = "$ZGIT_DEV"
+	}
+	injectorPackage, _ := cmd.Flags().GetString("injector-package")
+	injectorPackage = strings.ToUpper(strings.TrimSpace(injectorPackage))
+	dryRun, _ := cmd.Flags().GetBool("dry-run")
+	wait, _ := cmd.Flags().GetDuration("wait")
+
+	standalone, err := deps.StandaloneSource()
+	if err != nil {
+		return err
+	}
+	devZip, err := deps.RequireDependencyZIP("abapgit-dev")
+	if err != nil {
+		return err
+	}
+	inj, err := deps.BuildInjector(standalone, devZip, targetPackage)
+	if err != nil {
+		return err
+	}
+
+	fmt.Fprintf(os.Stderr, "Install abapGit developer version %s into %s\n", inj.Version, inj.Package)
+	fmt.Fprintf(os.Stderr, "=================================================\n\n")
+	fmt.Fprintf(os.Stderr, "Payload: abapGit offline zip, %d bytes, sha256 %s\n", inj.ZipBytes, inj.SHA256)
+	fmt.Fprintf(os.Stderr, "Injector programs (package %s):\n", injectorPackage)
+	for _, p := range inj.Programs {
+		fmt.Fprintf(os.Stderr, "  %-22s %8d characters\n", p.Name, len(p.Source))
+	}
+	fmt.Fprintf(os.Stderr, "Then: background job %s runs abapGit's offline import into %s.\n\n", deps.InjectorName, inj.Package)
+	if dryRun {
+		fmt.Fprintf(os.Stderr, "Dry run - no changes made.\n")
+		return nil
+	}
+
+	params, err := resolveSystemParams(cmd)
+	if err != nil {
+		return err
+	}
+	client, err := getClient(params)
+	if err != nil {
+		return err
+	}
+	budget, err := resolveCallTimeout(cmd)
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+
+	// abapGit already there: the injector would only re-import it.
+	if res, qerr := client.RunQuery(ctx, "SELECT clsname FROM seoclass WHERE clsname = 'ZCL_ABAPGIT_REPO_SRV'", 1); qerr == nil && len(res.Rows) > 0 {
+		reinstall, _ := cmd.Flags().GetBool("reinstall")
+		if !reinstall {
+			fmt.Fprintf(os.Stderr, "abapGit's global classes exist already (ZCL_ABAPGIT_REPO_SRV); nothing to do.\n"+
+				"--reinstall imports the embedded version again (objects the zip lacks are kept).\n")
+			return nil
+		}
+	}
+
+	if injectorPackage != "$TMP" {
+		if _, err := installer.EnsurePackage(ctx, client, injectorPackage, "abapGit injector"); err != nil {
+			return fmt.Errorf("package %s: %w", injectorPackage, err)
+		}
+	}
+	fmt.Fprintf(os.Stderr, "Writing the injector...\n")
+	for _, p := range inj.Programs {
+		fmt.Fprintf(os.Stderr, "  %s ... ", p.Name)
+		desc := "abapGit injector payload"
+		if p.Name == deps.InjectorName {
+			desc = "abapGit injector: developer version into " + inj.Package
+		}
+		objCtx, cancel := withWriteBudget(ctx, budget)
+		_, err := installer.DeploySource(objCtx, client, "PROG", p.Name, p.Source, &adt.WriteSourceOptions{
+			Package:     injectorPackage,
+			Description: desc,
+			Mode:        adt.WriteModeUpsert,
+		})
+		cancel()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "FAILED\n")
+			return fmt.Errorf("writing %s: %w", p.Name, err)
+		}
+		fmt.Fprintf(os.Stderr, "OK\n")
+	}
+
+	fmt.Fprintf(os.Stderr, "\nStarting background job %s...\n", deps.InjectorName)
+	res, err := client.ExecuteABAP(ctx, injectorJobABAP, &adt.ExecuteABAPOptions{RiskLevel: "dangerous"})
+	if err != nil {
+		return fmt.Errorf("starting the injector job: %w", err)
+	}
+	jobCount := ""
+	if m := jobCountRe.FindStringSubmatch(strings.Join(res.Output, " ")); m != nil {
+		jobCount = m[1]
+	}
+	if !res.Success || jobCount == "" {
+		return fmt.Errorf("starting the injector job: %s %s", res.Message, strings.Join(res.Output, "; "))
+	}
+	fmt.Fprintf(os.Stderr, "  job %s/%s released\n", deps.InjectorName, jobCount)
+
+	job, err := waitForJob(ctx, client, deps.InjectorName, jobCount, wait)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "  job %s (%s)\n\n", job.StatusText, job.Duration)
+
+	lines := injectorSpoolLines(ctx, client, job)
+	for _, l := range lines {
+		fmt.Fprintf(os.Stderr, "  %s\n", l)
+	}
+	outcome := injectorOutcome(lines)
+	if job.Status != "F" || outcome != "" {
+		if outcome == "" {
+			outcome = "the job did not finish"
+		}
+		return fmt.Errorf("abapGit injection failed: %s (job %s/%s; its log: vsp jobs log %s %s)",
+			outcome, deps.InjectorName, jobCount, deps.InjectorName, jobCount)
+	}
+	fmt.Fprintf(os.Stderr, "\nabapGit %s is installed in %s.\nNext: vsp install zadt-vsp (deploys the git service on it).\n",
+		inj.Version, inj.Package)
+	return nil
+}
+
+var jobCountRe = regexp.MustCompile(`JOBCOUNT=(\d{8})`)
+
+// injectorJobABAP releases ZABAPGIT_INJECT as a background job to start
+// at once and returns its number (lv_result and return_value( ) are
+// ExecuteABAP's).
+const injectorJobABAP = `DATA lv_jobcount TYPE tbtcjob-jobcount.
+CALL FUNCTION 'JOB_OPEN'
+  EXPORTING jobname = 'ZABAPGIT_INJECT'
+  IMPORTING jobcount = lv_jobcount
+  EXCEPTIONS OTHERS = 1.
+IF sy-subrc <> 0.
+  return_value( |JOB_OPEN failed, sy-subrc { sy-subrc }| ).
+  RETURN.
+ENDIF.
+SUBMIT zabapgit_inject VIA JOB 'ZABAPGIT_INJECT' NUMBER lv_jobcount AND RETURN.
+CALL FUNCTION 'JOB_CLOSE'
+  EXPORTING jobcount = lv_jobcount jobname = 'ZABAPGIT_INJECT' strtimmed = abap_true
+  EXCEPTIONS OTHERS = 1.
+IF sy-subrc <> 0.
+  return_value( |JOB_CLOSE failed, sy-subrc { sy-subrc }| ).
+  RETURN.
+ENDIF.
+lv_result = |JOBCOUNT={ lv_jobcount }|.`
+
+// waitForJob polls TBTCO until the job is finished or cancelled.
+func waitForJob(ctx context.Context, client *adt.Client, name, count string, wait time.Duration) (*adt.Job, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		jobs, err := client.Jobs(ctx, adt.JobFilter{Name: name, Limit: 20})
+		if err != nil {
+			return nil, fmt.Errorf("reading job %s/%s: %w", name, count, err)
+		}
+		for i := range jobs {
+			if jobs[i].Count == count && (jobs[i].Status == "F" || jobs[i].Status == "A") {
+				return &jobs[i], nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("job %s/%s still runs after %s; follow it with vsp jobs list --name %s", name, count, wait, name)
+		}
+		time.Sleep(15 * time.Second)
+	}
+}
+
+// injectorSpoolLines is what the injector wrote: its "INJECT ..." lines.
+func injectorSpoolLines(ctx context.Context, client *adt.Client, job *adt.Job) []string {
+	var lines []string
+	for _, step := range job.Steps {
+		if step.Spool == 0 {
+			continue
+		}
+		sp, err := client.Spool(ctx, step.Spool)
+		if err != nil || sp.List == nil {
+			continue
+		}
+		for _, l := range strings.Split(sp.List.Text(), "\n") {
+			if l = strings.TrimSpace(l); strings.HasPrefix(l, "INJECT ") {
+				lines = append(lines, l)
+			}
+		}
+	}
+	return lines
+}
+
+// injectorOutcome is "" when the injector reported DONE with no errors,
+// otherwise what went wrong.
+func injectorOutcome(lines []string) string {
+	for _, l := range lines {
+		if strings.HasPrefix(l, "INJECT ERROR") {
+			return strings.TrimPrefix(l, "INJECT ")
+		}
+	}
+	for _, l := range lines {
+		if strings.HasPrefix(l, "INJECT DONE ") {
+			if strings.HasPrefix(l, "INJECT DONE errors=0 ") {
+				return ""
+			}
+			return "abapGit reported errors: " + strings.TrimPrefix(l, "INJECT DONE ")
+		}
+	}
+	return "the injector wrote no result (no INJECT DONE in its spool)"
+}
