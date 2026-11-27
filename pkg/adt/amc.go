@@ -24,9 +24,26 @@ func AMCApplicationURL(name string) string {
 // does not exist, writes its definition (the asXML document of channels and
 // authorities) and activates it.
 func (c *Client) UpsertAMCApplication(ctx context.Context, name, description, pkg, definition string) error {
+	return c.upsertBlueObject(ctx, blueObject{collection: amcCollection, adtType: "SAMC", label: "AMC application",
+		opName: "UpsertAMCApplication"}, name, description, pkg, definition)
+}
+
+// blueObject is a "blue" workbench object type ADT edits under
+// /sap/bc/adt/uc_object_type_group/<type>: a header created by POST, an
+// asXML definition at source/main.
+type blueObject struct {
+	collection string // ADT collection URI
+	adtType    string // adtcore:type, e.g. SAMC
+	label      string // for messages, e.g. "AMC application"
+	opName     string // for the safety checks
+}
+
+// upsertBlueObject creates the object name in package pkg when it does not
+// exist, writes its definition and activates it.
+func (c *Client) upsertBlueObject(ctx context.Context, bo blueObject, name, description, pkg, definition string) error {
 	name = strings.ToUpper(strings.TrimSpace(name))
-	objectURL := AMCApplicationURL(name)
-	if err := c.checkSafety(OpUpdate, "UpsertAMCApplication"); err != nil {
+	objectURL := bo.collection + "/" + strings.ToLower(name)
+	if err := c.checkSafety(OpUpdate, bo.opName); err != nil {
 		return err
 	}
 	if err := c.checkPackageSafety(pkg); err != nil {
@@ -40,27 +57,27 @@ func (c *Client) UpsertAMCApplication(ctx context.Context, name, description, pk
 	switch {
 	case err == nil:
 	case IsNotFoundError(err):
-		if err = c.checkSafety(OpCreate, "UpsertAMCApplication"); err != nil {
+		if err = c.checkSafety(OpCreate, bo.opName); err != nil {
 			return err
 		}
 		body := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
-<blue:blueSource xmlns:blue="http://www.sap.com/wbobj/blue" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:description="%s" adtcore:name="%s" adtcore:type="SAMC" adtcore:masterLanguage="EN">
+<blue:blueSource xmlns:blue="http://www.sap.com/wbobj/blue" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:description="%s" adtcore:name="%s" adtcore:type="%s" adtcore:masterLanguage="EN">
   <adtcore:packageRef adtcore:name="%s"/>
-</blue:blueSource>`, escapeXML(description), escapeXML(name), escapeXML(pkg))
-		if _, err = c.transport.Request(ctx, amcCollection, &RequestOptions{
+</blue:blueSource>`, escapeXML(description), escapeXML(name), bo.adtType, escapeXML(pkg))
+		if _, err = c.transport.Request(ctx, bo.collection, &RequestOptions{
 			Method:      http.MethodPost,
 			Body:        []byte(body),
 			ContentType: "application/vnd.sap.adt.blues.v1+xml",
 		}); err != nil {
-			return fmt.Errorf("creating AMC application %s: %w", name, err)
+			return fmt.Errorf("creating %s %s: %w", bo.label, name, err)
 		}
 	default:
-		return fmt.Errorf("reading AMC application %s: %w", name, err)
+		return fmt.Errorf("reading %s %s: %w", bo.label, name, err)
 	}
 
 	lock, err := c.LockObject(ctx, objectURL, "MODIFY")
 	if err != nil {
-		return fmt.Errorf("locking AMC application %s: %w", name, err)
+		return fmt.Errorf("locking %s %s: %w", bo.label, name, err)
 	}
 	_, werr := c.transport.Request(ctx, objectURL+"/source/main", &RequestOptions{
 		Method:      http.MethodPut,
@@ -74,22 +91,22 @@ func (c *Client) UpsertAMCApplication(ctx context.Context, name, description, pk
 		// Released on a detached, bounded context: the write may have failed
 		// because ctx ended. A lock that cannot be released is reported.
 		if advice := held.release(ctx); advice != "" {
-			return fmt.Errorf("writing AMC application %s: %w — %s", name, werr, advice)
+			return fmt.Errorf("writing %s %s: %w — %s", bo.label, name, werr, advice)
 		}
-		return fmt.Errorf("writing AMC application %s: %w", name, werr)
+		return fmt.Errorf("writing %s %s: %w", bo.label, name, werr)
 	}
 	if uerr := held.unlock(ctx); uerr != nil {
 		// ctx may have ended with the PUT; retry detached before giving up.
 		if advice := held.release(ctx); advice != "" {
-			return fmt.Errorf("unlocking AMC application %s: %w — %s", name, uerr, advice)
+			return fmt.Errorf("unlocking %s %s: %w — %s", bo.label, name, uerr, advice)
 		}
 	}
 	res, err := c.Activate(ctx, objectURL, name)
 	if err != nil {
-		return fmt.Errorf("activating AMC application %s: %w", name, err)
+		return fmt.Errorf("activating %s %s: %w", bo.label, name, err)
 	}
 	if aerr := ActivationResultError(res); aerr != nil {
-		return fmt.Errorf("activating AMC application %s: %w", name, aerr)
+		return fmt.Errorf("activating %s %s: %w", bo.label, name, aerr)
 	}
 	return nil
 }
