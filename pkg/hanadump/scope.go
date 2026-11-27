@@ -14,9 +14,9 @@ import (
 // dump; the caller does.
 
 // DDICTables are the dictionary rows of the selected objects -- tables and
-// their fields, data elements, domains and their fixed values, table types,
-// their short texts -- and the sources kept outside REPOSRC: CDS views
-// (DDDDLSRC), metadata extensions (DDLXSRC_SRC), service definitions
+// their fields, data elements, domains and their fixed values, table types
+// and their keys, their short texts -- and the sources kept outside
+// REPOSRC: CDS views (DDDDLSRC), metadata extensions (DDLXSRC_SRC), service definitions
 // (SRVDSRC_SRC) and access controls (ACMDCLSRC), each keyed by the object's
 // name. (Behaviour definitions are in REPOSRC, as "<name>====...BD".)
 var DDICTables = []Table{
@@ -26,6 +26,9 @@ var DDICTables = []Table{
 	{"DD01L", "DOMNAME"}, {"DD01T", "DOMNAME"},
 	{"DD07L", "DOMNAME"}, {"DD07T", "DOMNAME"},
 	{"DD40L", "TYPENAME"}, {"DD40T", "TYPENAME"},
+	// a table type's key fields and secondary keys: without them a type with
+	// a key of its own (DD40L.KEYDEF K) does not activate
+	{"DD42S", "TYPENAME"}, {"DD43L", "TYPENAME"}, {"DD43T", "TYPENAME"},
 	// technical settings: a transparent table does not activate without them
 	{"DD09L", "TABNAME"},
 	{"DDDDLSRC", "DDLNAME"},

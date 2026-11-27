@@ -59,3 +59,13 @@ func TestParseRawTable(t *testing.T) {
 		}
 	}
 }
+
+// A table type with a key of its own does not activate without its key
+// fields, so --ddic dumps them with the type.
+func TestDDICTablesHaveTableTypeKeys(t *testing.T) {
+	for _, name := range []string{"DD40L", "DD40T", "DD42S", "DD43L", "DD43T"} {
+		if !isDDIC(name) {
+			t.Errorf("%s is not among DDICTables", name)
+		}
+	}
+}
