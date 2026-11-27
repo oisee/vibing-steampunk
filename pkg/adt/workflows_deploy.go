@@ -109,6 +109,7 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 	// fails with 423 InvalidLockHandle. EditSource has always had this order;
 	// the deploy path did not, which is where the 423 reports came from.
 	syntaxErrors, err := c.SyntaxCheck(ctx, objectURL, source)
+	syntaxErrors = blockingSyntaxErrors(syntaxErrors)
 	if err != nil {
 		return &DeployResult{
 			FilePath:   filePath,
@@ -317,6 +318,7 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 	// the object is locked ends the session the lock belongs to.
 	if !isClassInclude {
 		syntaxErrors, err := c.SyntaxCheck(ctx, objectURL, source)
+		syntaxErrors = blockingSyntaxErrors(syntaxErrors)
 		if err != nil {
 			return &DeployResult{
 				FilePath:   filePath,
@@ -682,4 +684,19 @@ func (c *Client) buildSourceURL(objType CreatableObjectType, name, parentName st
 		return "", err
 	}
 	return objectURL + "/source/main", nil
+}
+
+// blockingSyntaxErrors keeps the findings that stop activation (E, A, X).
+// The syntax check also returns warnings and infos -- abapGit's standalone
+// program, for one, carries "use USING CLIENT instead of CLIENT SPECIFIED"
+// warnings that SAP activates over -- and a deploy must not refuse on those.
+// WriteSource has always filtered the same way.
+func blockingSyntaxErrors(results []SyntaxCheckResult) []SyntaxCheckResult {
+	var blocking []SyntaxCheckResult
+	for _, r := range results {
+		if r.Severity == "E" || r.Severity == "A" || r.Severity == "X" {
+			blocking = append(blocking, r)
+		}
+	}
+	return blocking
 }
