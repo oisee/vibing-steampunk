@@ -856,6 +856,8 @@ func GetAllToolNames() []string {
 		"SetBreakpoint", "GetBreakpoints", "DeleteBreakpoint",
 		"DebuggerListen", "DebuggerAttach", "DebuggerDetach",
 		"DebuggerStep", "DebuggerGetStack", "DebuggerGetVariables",
+		// Dynamic logpoints (ADT /dlp, no ZADT_VSP)
+		"ListLogpoints", "SetLogpoint", "DeleteLogpoint", "GetLogpointLogs",
 		// AMDP debugger (experimental)
 		"AMDPDebuggerStart", "AMDPDebuggerResume", "AMDPDebuggerStop",
 		"AMDPDebuggerStep", "AMDPGetVariables", "AMDPSetBreakpoint", "AMDPGetBreakpoints",

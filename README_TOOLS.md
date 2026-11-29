@@ -305,6 +305,61 @@ The same ground the CLI covers with `vsp dumps`, `vsp applog` and `vsp cluster`.
 
 ---
 
+## Dynamic Logpoint Tools (4 tools)
+
+Log field values at a source position **without changing the code and without a transport**.
+Dynamic logpoints are plain ADT resources (`/sap/bc/adt/dlp/*`, SAP package `SDLP_ADT`) — unlike
+the breakpoint tools they do **not** require ZADT_VSP. They are user-scoped, expire on their own
+and are gated by `CL_DLP_AUTHORITY`: a user without debugging authorization gets 403/404 on the
+whole `/dlp` tree.
+
+| Tool | Description | Mode |
+|------|-------------|------|
+| `ListLogpoints` | List dynamic logpoints, optionally scoped to one include (`source_uri` or `object_type` + `object_name`) | Focused |
+| `SetLogpoint` | Create a logpoint at a source position with `fields`, optional `condition`, `subkey`, activation window | Focused |
+| `DeleteLogpoint` | Delete a logpoint, or reset only its recorded results (`only_data`) | Focused |
+| `GetLogpointLogs` | Collect from the RTM buffer, then read log keys and logged field values | Focused |
+
+**Two gotchas that decide whether you see any data at all:**
+
+1. **The logpoint takes effect at the next program LOAD.** If the program is already in the program
+   buffer (PXA), it will never fire — however often it runs. Re-activate/regenerate the program
+   after creating the logpoint (or wait for natural invalidation), then trigger it. Verified: a
+   report already loaded stayed at `executions=0` across repeated runs; after a re-activation the
+   very next run recorded hits.
+2. **Recorded hits are not readable until they are collected.** They sit in the per-server kernel
+   RTM buffer until `RTM_PERIODIC_JOB` runs (hourly by default). `GetLogpointLogs` therefore POSTs
+   the ADT log transfer (`/sap/bc/adt/dlp/logs/servers`, "Transfer logpoint logs to database")
+   before reading — `collect`, default true. `ListLogpoints` does the same when `force_rtm_update`
+   is set, so the `executions` counter is current. The list endpoint's own `forceRtmUpdate` alone
+   does **not** surface buffered hits.
+
+**Notes:**
+- Positions are addressed by ADT source URI with a line fragment, e.g.
+  `/sap/bc/adt/programs/programs/ZTEST/source/main#start=42`. `object_type` + `object_name` + `line`
+  builds it for you (PROG, CLAS, INTF, FUNC, INCL, DDLS, BDEF, SRVD). For classes, pass the class
+  name and the line in the **full class source** — the server resolves the method include and the
+  include-relative line itself. Class-local includes (`testclasses`, `implementations`, ...) use
+  `include=` and a different URI shape; both are handled for you.
+- The position must be the **start line of an executable statement**; the server says so explicitly,
+  so a rejected `SetLogpoint` usually just needs the next line down.
+- A logpoint always gets an activation window (`active_hours`, default 8) — the server rejects an
+  empty deactivation time.
+- Logpoints only record for code executed in another SAP session (SAP GUI, an HTTP call, a unit test
+  or report run).
+- Logged values are rendered as `NAME = value (TYPE)`; structures render as `[a, b]`, internal
+  tables as a list of their rows, and kernel-truncated values are flagged.
+- Group IDs start with `%`; always pass the `logpoint_uri` from `ListLogpoints`/`SetLogpoint` back
+  into `GetLogpointLogs`/`DeleteLogpoint`.
+
+**Read-only:** `--read-only` refuses `SetLogpoint` and `DeleteLogpoint`; `ListLogpoints` and
+`GetLogpointLogs` stay available. In hyperfocused mode the same four run as
+`SAP(action="debug", target="SET_LOGPOINT" | "LIST_LOGPOINTS" | "GET_LOGPOINT_LOGS" | "DELETE_LOGPOINT")`.
+
+**Disable with group code `L`.**
+
+---
+
 ## Git / abapGit Tools (2 tools) - NEW v2.16.0
 
 Exports ABAP objects using abapGit's native serialization. **Requires abapGit installed on SAP system.**
