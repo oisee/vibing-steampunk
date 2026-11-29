@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Features
+
+- **mcp:** Dynamic logpoint tools ListLogpoints, SetLogpoint, DeleteLogpoint and GetLogpointLogs over the ADT `/dlp` resources (no ZADT_VSP; group code `L`; `SAP(action="debug", target="SET_LOGPOINT" ...)` in hyperfocused mode). GetLogpointLogs transfers recorded hits from the kernel RTM buffer to the database first and renders values as `NAME = value (TYPE)`. `--read-only` refuses SetLogpoint and DeleteLogpoint
+
 ### Behavior Changes
 
 - **cli:** In `.vsp.json` system mode the CLI now applies `SAP_ALLOWED_PACKAGES` from the environment (when the system sets no allowlist) and `SAP_ALLOWED_OPS` / `SAP_DISALLOWED_OPS`, as the MCP server does. This only tightens safety, but an exported shell variable can now refuse `vsp deploy` or `vsp rfc call` ([#429](https://github.com/oisee/vibing-steampunk/pull/429))
