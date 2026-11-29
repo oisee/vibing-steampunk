@@ -102,6 +102,12 @@ func focusedToolSet() map[string]bool {
 		"CallRFC":          true, // Call function module via WebSocket (trigger execution)
 		"MoveObject":       true, // Move object to different package
 
+		// Dynamic Logpoints (4) - plain ADT /dlp resources, no ZADT_VSP needed
+		"ListLogpoints":   true, // List dynamic logpoints
+		"SetLogpoint":     true, // Create a dynamic logpoint (no code change, no transport)
+		"DeleteLogpoint":  true, // Delete a dynamic logpoint or reset its results
+		"GetLogpointLogs": true, // Read recorded log keys and field values
+
 		// Debugger Session (6)
 		"DebuggerListen":       true, // Wait for debuggee to hit breakpoint
 		"DebuggerAttach":       true, // Attach to debuggee

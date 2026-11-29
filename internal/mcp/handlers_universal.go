@@ -96,6 +96,7 @@ func (s *Server) handleUniversalTool(ctx context.Context, request mcp.CallToolRe
 		s.routeFileIOAction,
 		s.routeDebuggerAction,
 		s.routeDebuggerLegacyAction,
+		s.routeLogpointAction,
 		// The ADT-native route is tried first: it needs nothing installed on
 		// the server and its breakpoints fire, which the WebSocket route's
 		// never did.

@@ -1011,6 +1011,49 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
+      "description": "Delete an ABAP dynamic logpoint, or reset only its recorded results (only_data). Identify it by logpoint_uri from ListLogpoints/SetLogpoint, or by program + line + group_id.",
+      "inputSchema": {
+        "properties": {
+          "group_id": {
+            "description": "Logpoint group ID (starts with '%')",
+            "type": "string"
+          },
+          "include": {
+            "description": "Include name (defaults to program for plain reports)",
+            "type": "string"
+          },
+          "line": {
+            "description": "Line number of the logpoint",
+            "type": "number"
+          },
+          "logpoint_uri": {
+            "description": "Logpoint URI from ListLogpoints/SetLogpoint output (e.g., '/sap/bc/adt/dlp/logpoints/ZTEST/ZTEST/42/%25_AAG...')",
+            "type": "string"
+          },
+          "only_data": {
+            "description": "Reset the recorded results but keep the logpoint (default: false)",
+            "type": "boolean"
+          },
+          "program": {
+            "description": "Main program name (alternative to logpoint_uri)",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "DeleteLogpoint"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleDeleteLogpoint-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
       "description": "Delete an ABAP object (requires lock)",
       "inputSchema": {
         "properties": {
@@ -2129,6 +2172,69 @@
       "name": "GetInterface"
     },
     "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleGetInterface-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "Read the values recorded by an ABAP dynamic logpoint: the log keys (subkey, call count, last call) and the logged field values per key, rendered as 'NAME = value (TYPE)'. Transfers the hits from the kernel RTM buffer to the database first (collect, default true) — without that they stay invisible until RTM_PERIODIC_JOB runs. An empty result usually means the program was still in the program buffer (PXA) when it ran: re-activate the program and trigger it again.",
+      "inputSchema": {
+        "properties": {
+          "collect": {
+            "description": "Transfer recorded hits from the kernel RTM buffer to the database before reading (default: true). Set false only to read what is already persisted.",
+            "type": "boolean"
+          },
+          "current_server_only": {
+            "description": "Only read and collect entries of the current application server (default: false)",
+            "type": "boolean"
+          },
+          "group_id": {
+            "description": "Logpoint group ID (starts with '%')",
+            "type": "string"
+          },
+          "include": {
+            "description": "Include name (defaults to program for plain reports)",
+            "type": "string"
+          },
+          "include_fields": {
+            "description": "Also fetch the logged field values per key (default: true)",
+            "type": "boolean"
+          },
+          "line": {
+            "description": "Line number of the logpoint",
+            "type": "number"
+          },
+          "logpoint_uri": {
+            "description": "Logpoint URI from ListLogpoints/SetLogpoint output",
+            "type": "string"
+          },
+          "max_count": {
+            "description": "Maximum number of log keys to fetch from the server (0 = server default)",
+            "type": "number"
+          },
+          "max_entries": {
+            "description": "How many log keys to expand with field values (default: 10)",
+            "type": "number"
+          },
+          "program": {
+            "description": "Main program name (alternative to logpoint_uri)",
+            "type": "string"
+          },
+          "subkey_filter": {
+            "description": "Filter log keys by subkey pattern (SAP covers-pattern, '*' wildcard)",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "GetLogpointLogs"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleGetLogpointLogs-fm"
   },
   {
     "tool": {
@@ -3289,6 +3395,57 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
+      "description": "List ABAP dynamic logpoints. Without filters returns all logpoints visible to the user; pass source_uri (or object_type + object_name) to list the logpoints of one include. Dynamic logpoints are plain ADT resources - no ZADT_VSP required.",
+      "inputSchema": {
+        "properties": {
+          "force_rtm_update": {
+            "description": "Transfer recorded hits from the kernel RTM buffer to the database and flush pending runtime measurement data before listing, so the execution counters are current (default: false)",
+            "type": "boolean"
+          },
+          "include": {
+            "description": "Class include for object_type CLAS: main (default), implementations, definitions, testclasses",
+            "type": "string"
+          },
+          "object_name": {
+            "description": "Alternative to source_uri: object name (e.g., 'ZTEST', 'ZCL_MY_CLASS')",
+            "type": "string"
+          },
+          "object_type": {
+            "description": "Alternative to source_uri: PROG (default), CLAS, INTF, FUNC, INCL, DDLS, BDEF, SRVD",
+            "type": "string"
+          },
+          "parent": {
+            "description": "Function group name, required for object_type FUNC",
+            "type": "string"
+          },
+          "source_uri": {
+            "description": "ADT source URI of the include to filter by (e.g., '/sap/bc/adt/programs/programs/ZTEST/source/main')",
+            "type": "string"
+          },
+          "usage_type": {
+            "description": "Usage type: 'D' (default logpoints) or 'S' (SQL trace logpoints)",
+            "type": "string"
+          },
+          "user": {
+            "description": "Filter by owner (defaults to all owners visible to the current user)",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "ListLogpoints"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleListLogpoints-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
       "description": "List SQL trace files from ST05.",
       "inputSchema": {
         "properties": {
@@ -3882,6 +4039,85 @@
       "name": "SetBreakpoint"
     },
     "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleSetBreakpoint-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "Create an ABAP dynamic logpoint: log field values at a source position without changing code and without a transport. Logpoints are user-scoped, expire on their own and record into the DLP log (read with GetLogpointLogs). Like breakpoints, they only fire for code executed in a DIFFERENT SAP session. IMPORTANT: the logpoint takes effect at the next program LOAD — if the program is already in the program buffer (PXA) it will never fire, no matter how often it runs, so re-activate/regenerate the program (or wait for natural invalidation) after creating the logpoint.",
+      "inputSchema": {
+        "properties": {
+          "active_hours": {
+            "description": "Length of the activation window in hours (default: 8). The server rejects an empty deactivation time.",
+            "type": "number"
+          },
+          "condition": {
+            "description": "Optional ABAP condition; the logpoint only fires when it is true, e.g. \"SY-UNAME = 'DEVELOPER'\"",
+            "type": "string"
+          },
+          "description": {
+            "description": "Short text shown in the logpoint list",
+            "type": "string"
+          },
+          "fields": {
+            "description": "Space-separated ABAP expressions to log, e.g. 'SY-UNAME LS_ORDER-VBELN LINES( LT_ITEMS )'",
+            "type": "string"
+          },
+          "inactive": {
+            "description": "Create the logpoint without activating it (default: false)",
+            "type": "boolean"
+          },
+          "include": {
+            "description": "Class include for object_type CLAS: main (default), implementations, definitions, testclasses",
+            "type": "string"
+          },
+          "line": {
+            "description": "Line number in the include (1-based)",
+            "type": "number"
+          },
+          "object_name": {
+            "description": "Object name (e.g., 'ZTEST', 'ZCL_MY_CLASS')",
+            "type": "string"
+          },
+          "object_type": {
+            "description": "Object type: PROG (default), CLAS, INTF, FUNC, INCL, DDLS, BDEF, SRVD",
+            "type": "string"
+          },
+          "parent": {
+            "description": "Function group name, required for object_type FUNC",
+            "type": "string"
+          },
+          "retention_days": {
+            "description": "Keep recorded results for this many days",
+            "type": "number"
+          },
+          "servers": {
+            "description": "Comma-separated application servers on which the logpoint logs (default: all servers)",
+            "type": "string"
+          },
+          "source_uri": {
+            "description": "ADT source URI of the position including the line, e.g. '/sap/bc/adt/programs/programs/ZTEST/source/main#start=42'. Alternative to object_type/object_name/line.",
+            "type": "string"
+          },
+          "subkey": {
+            "description": "Optional subkey expression that groups recorded entries",
+            "type": "string"
+          },
+          "users": {
+            "description": "Comma-separated users whose sessions log (default: all users)",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "SetLogpoint"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleSetLogpoint-fm"
   },
   {
     "tool": {

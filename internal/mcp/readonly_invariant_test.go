@@ -244,6 +244,7 @@ var readPOSTs = []readPOST{
 	{regexp.MustCompile(`^/sap/bc/adt/abapsource/typehierarchy`), "type hierarchy for a position in the source in the body"},
 	{regexp.MustCompile(`^/sap/bc/adt/cts/transportchecks`), "transport check: asks which request an object would go to, creates none"},
 	{regexp.MustCompile(`^/sap/bc/adt/[^?]*\?(.*&)?_action=UNLOCK(&|$)`), "releases a lock this session holds; READ locks stay allowed under --read-only, so their release must too"},
+	{regexp.MustCompile(`^/sap/bc/adt/dlp/logs/servers(\?|$)`), "moves logpoint hits already recorded in the kernel buffer to the database, as RTM_PERIODIC_JOB does hourly; creates, changes and deletes no logpoint, object or data"},
 	{regexp.MustCompile(`^/sap/bc/adt/debugger/listeners`), "waits for a debuggee of this user; registers no breakpoint and changes no program"},
 	{regexp.MustCompile(`^/sap/bc/adt/debugger\?(.*&)?method=(attach|detach|getStack|getVariables|getChildVariables)(&|$)`), "debugger protocol verbs that take, read or release a stopped debuggee; stepping and variable writes are not on this list"},
 }
@@ -606,6 +607,7 @@ func routeTable(s *Server) map[string]routeFunc {
 		"routeFileIOAction":         s.routeFileIOAction,
 		"routeDebuggerAction":       s.routeDebuggerAction,
 		"routeDebuggerLegacyAction": s.routeDebuggerLegacyAction,
+		"routeLogpointAction":       s.routeLogpointAction,
 		"routeAMDPADTAction":        s.routeAMDPADTAction,
 		"routeAMDPAction":           s.routeAMDPAction,
 		"routeUI5Action":            s.routeUI5Action,

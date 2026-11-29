@@ -78,6 +78,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"tool GetAbapHelp":              clsRead,
 	"tool GetAsyncResult":           clsRead,
 	"tool GetBreakpoints":           clsRead,
+	"tool GetLogpointLogs":          clsRead, // collects recorded hits into the database first; see readPOSTs
 	"tool GetCDSDependencies":       clsRead,
 	"tool GetCDSElementInfo":        clsRead,
 	"tool GetCDSImpactAnalysis":     clsRead,
@@ -135,6 +136,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"tool GrepPackages":             clsRead,
 	"tool ListDependencies":         clsRead,
 	"tool ListDumps":                clsRead,
+	"tool ListLogpoints":            clsRead,
 	"tool ListSQLTraces":            clsRead,
 	"tool ListTraces":               clsRead,
 	"tool ListTransports":           clsRead,
@@ -196,6 +198,10 @@ var readOnlyClasses = map[string]surfaceClass{
 	"tool SetBreakpoint":            knownGap(kindMutate, gapBreakpoints),
 	"tool DeleteBreakpoint":         knownGap(kindMutate, gapBreakpoints),
 	"tool AMDPSetBreakpoint":        knownGap(kindMutate, gapAMDP),
+	// Unlike a breakpoint, a logpoint is stored on the system, records in
+	// every user's session until it expires, and keeps its results.
+	"tool SetLogpoint":    clsMutate,
+	"tool DeleteLogpoint": clsMutate,
 
 	// --- tools: execution ---
 	"tool CallRFC":            clsExecute,
@@ -370,6 +376,10 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP debug SET_BREAKPOINT":       knownGap(kindMutate, gapBreakpoints),
 	"SAP debug GET_BREAKPOINTS":      clsRead,
 	"SAP debug DELETE_BREAKPOINT":    knownGap(kindMutate, gapBreakpoints),
+	"SAP debug LIST_LOGPOINTS":       clsRead,
+	"SAP debug GET_LOGPOINT_LOGS":    clsRead,
+	"SAP debug SET_LOGPOINT":         clsMutate,
+	"SAP debug DELETE_LOGPOINT":      clsMutate,
 	"SAP debug CALL_RFC":             clsExecute,
 	"SAP debug MOVE":                 clsMutate,
 	"SAP debug LISTEN":               clsRead,
@@ -657,6 +667,8 @@ func actionCases() []actionCase {
 		dbg("AMDP_GET_BREAKPOINTS", "AMDPGetBreakpoints"),
 		dbg("SET_BREAKPOINT", "SetBreakpoint"), dbg("GET_BREAKPOINTS", "GetBreakpoints"),
 		dbg("DELETE_BREAKPOINT", "DeleteBreakpoint"), dbg("CALL_RFC", "CallRFC"), dbg("MOVE", "MoveObject"),
+		dbg("LIST_LOGPOINTS", "ListLogpoints"), dbg("SET_LOGPOINT", "SetLogpoint"),
+		dbg("DELETE_LOGPOINT", "DeleteLogpoint"), dbg("GET_LOGPOINT_LOGS", "GetLogpointLogs"),
 		dbg("LISTEN", "DebuggerListen"), dbg("ATTACH", "DebuggerAttach"), dbg("DETACH", "DebuggerDetach"),
 		dbg("STEP", "DebuggerStep"), dbg("GET_STACK", "DebuggerGetStack"), dbg("GET_VARIABLES", "DebuggerGetVariables"),
 		dbg("RUN_REPORT", "RunReport"), dbg("RUN_REPORT_ASYNC", "RunReportAsync"), dbg("GET_ASYNC_RESULT", "GetAsyncResult"),
