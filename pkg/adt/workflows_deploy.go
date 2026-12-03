@@ -662,6 +662,8 @@ func (c *Client) buildObjectURLWithParent(objType CreatableObjectType, name, par
 		return fmt.Sprintf("/sap/bc/adt/ddic/ddl/sources/%s", rapName), nil
 	case ObjectTypeBDEF:
 		return fmt.Sprintf("/sap/bc/adt/bo/behaviordefinitions/%s", rapName), nil
+	case ObjectTypeDDLX:
+		return GetObjectURL(ObjectTypeDDLX, name, ""), nil
 	case ObjectTypeSRVD:
 		return fmt.Sprintf("/sap/bc/adt/ddic/srvd/sources/%s", rapName), nil
 	default:
