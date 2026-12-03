@@ -18,7 +18,7 @@ func (s *Server) registerUniversalTool() {
 	s.mcpServer.AddTool(mcp.NewTool("SAP",
 		mcp.WithDescription(`SAP ABAP development: read/edit/create/test/analyze/debug objects on a live SAP system.
 
-common target types: CLAS, PROG, INTF, FUNC, FUGR, DDLS, TABL, DEVC, BDEF, SRVD
+common target types: CLAS, PROG, INTF, FUNC, FUGR, DDLS, DDLX, TABL, DEVC, BDEF, SRVD
 actions: read, edit, create, delete, search, query, grep, test, analyze, debug, system, rfc, i18n, revisions, lint, info, help
 SAP() with no arguments — which build, whether the session is authenticated, which system, and what to call next
 some actions (analyze, test, debug, system, help) use params only — no target needed.

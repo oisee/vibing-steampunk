@@ -11,6 +11,7 @@ Read source with context (recommended):
   SAP(action="read", target="INTF ZIF_TEST")
   SAP(action="read", target="FUNC ZGET_DATA", params={"parent": "ZFUNC_GROUP"})
   SAP(action="read", target="DDLS ZDDL_VIEW")
+  SAP(action="read", target="DDLX ZC_DEMO")
   SAP(action="read", target="BDEF ZBDEF_NAME")
   SAP(action="read", target="SRVD ZSRVD_NAME")
   SAP(action="read", target="INCL ZINCLUDE_NAME")
