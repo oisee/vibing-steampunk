@@ -103,6 +103,20 @@ func RequireDependencyZIP(name string) ([]byte, error) {
 	return zipData, nil
 }
 
+// RequireDeployableZIP is RequireDependencyZIP for the deployers that write an
+// archive one object at a time (vsp copy, the DeployZip tool). The abapGit
+// developer version is not one of those archives: written object by object it
+// half-creates hundreds of objects that do not activate, so it is refused here
+// and installed with "vsp install abapgit --edition dev" instead.
+func RequireDeployableZIP(name string) ([]byte, error) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "abapgit-full", "abapgit-dev":
+		return nil, fmt.Errorf("%q is the abapGit developer version, which cannot be deployed object by object; "+
+			"install it with `vsp install abapgit --edition dev`", name)
+	}
+	return RequireDependencyZIP(name)
+}
+
 // ABAPFile represents a parsed ABAP source file from abapGit ZIP.
 type ABAPFile struct {
 	// File info

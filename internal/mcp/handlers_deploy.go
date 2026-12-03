@@ -41,7 +41,7 @@ func (s *Server) deployZip(ctx context.Context, request mcp.CallToolRequest) (*m
 	// Parse parameters
 	source, _ := request.GetArguments()["source"].(string)
 	if source == "" {
-		return newToolResultError("source is required (e.g., 'abapgit-standalone', 'abapgit-full')"), nil
+		return newToolResultError("source is required (e.g., 'abapgit-standalone')"), nil
 	}
 
 	packageName, _ := request.GetArguments()["package"].(string)
@@ -69,7 +69,7 @@ func (s *Server) deployZip(ctx context.Context, request mcp.CallToolRequest) (*m
 	// An embedded archive can be known and still be empty, because it is baked in
 	// at build time; unpacking those zero bytes reports a successful deployment
 	// of nothing.
-	zipData, derr := deps.RequireDependencyZIP(source)
+	zipData, derr := deps.RequireDeployableZIP(source)
 	if derr != nil {
 		return newToolResultError(derr.Error()), nil
 	}

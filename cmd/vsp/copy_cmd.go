@@ -23,7 +23,7 @@ var (
 
 func init() {
 	copyCmd.Flags().StringVar(&copyToPackage, "to", "", "Target package (e.g., $ZGIT, $ZADT_VSP)")
-	copyCmd.Flags().StringVar(&copyEmbedded, "embedded", "", "Use embedded dependency (abapgit-standalone, abapgit-full)")
+	copyCmd.Flags().StringVar(&copyEmbedded, "embedded", "", "Use embedded dependency (abapgit-standalone; the developer version: vsp install abapgit --edition dev)")
 	copyCmd.Flags().StringVar(&copyObjectType, "type", "", "Filter by object type (e.g., CLAS, PROG)")
 	copyCmd.Flags().StringVar(&copyObjectName, "name", "", "Filter by object name pattern (e.g., ZCL_*)")
 	copyCmd.Flags().BoolVar(&copyDryRun, "dry-run", false, "Show what would be deployed without deploying")
@@ -48,8 +48,8 @@ Examples:
   # Copy embedded abapGit standalone
   vsp -s a4h copy --embedded abapgit-standalone --to $ZGIT
 
-  # Copy embedded full abapGit
-  vsp -s a4h copy --embedded abapgit-full --to $ZGIT
+  # The abapGit developer version is not copied but installed:
+  vsp -s a4h install abapgit --edition dev
 
   # Dry run (show what would be deployed)
   vsp -s a4h copy package.zip --to $ZPACKAGE --dry-run
@@ -94,7 +94,7 @@ func runCopy(cmd *cobra.Command, args []string) error {
 		// is embedded but empty, which a nil check let through — and an empty
 		// archive unpacks to nothing and reports success.
 		var derr error
-		zipData, derr = deps.RequireDependencyZIP(copyEmbedded)
+		zipData, derr = deps.RequireDeployableZIP(copyEmbedded)
 		if derr != nil {
 			return derr
 		}

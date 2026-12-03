@@ -88,7 +88,7 @@ func runInstallAbapGitDev(cmd *cobra.Command) error {
 		fmt.Fprintf(os.Stderr, "  %s ... ", p.Name)
 		desc := "abapGit injector payload"
 		if p.Name == deps.InjectorName {
-			desc = "abapGit injector: developer version into " + inj.Package
+			desc = installer.FitDescription("abapGit injector: developer version into " + inj.Package)
 		}
 		objCtx, cancel := withWriteBudget(ctx, budget)
 		_, err := installer.DeploySource(objCtx, client, "PROG", p.Name, p.Source, &adt.WriteSourceOptions{
@@ -181,7 +181,11 @@ func waitForJob(ctx context.Context, client *adt.Client, name, count string, wai
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("job %s/%s still runs after %s; follow it with vsp jobs list --name %s", name, count, wait, name)
 		}
-		time.Sleep(15 * time.Second)
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("waiting for job %s/%s: %w; it may still run, follow it with vsp jobs list --name %s", name, count, ctx.Err(), name)
+		case <-time.After(15 * time.Second):
+		}
 	}
 }
 
