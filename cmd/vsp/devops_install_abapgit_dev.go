@@ -168,10 +168,19 @@ lv_result = |JOBCOUNT={ lv_jobcount }|.`
 // waitForJob polls TBTCO until the job is finished or cancelled.
 func waitForJob(ctx context.Context, client *adt.Client, name, count string, wait time.Duration) (*adt.Job, error) {
 	deadline := time.Now().Add(wait)
+	failures := 0
 	for {
 		jobs, err := client.Jobs(ctx, adt.JobFilter{Name: name, Limit: 20})
 		if err != nil {
-			return nil, fmt.Errorf("reading job %s/%s: %w", name, count, err)
+			// one failed poll is not the job failing: it keeps running, so try
+			// again on the next round and give up only with the deadline
+			failures++
+			if failures >= 3 || time.Now().After(deadline) {
+				return nil, fmt.Errorf("reading job %s/%s: %w; the job may still run, follow it with vsp jobs list --name %s", name, count, err, name)
+			}
+			jobs = nil
+		} else {
+			failures = 0
 		}
 		for i := range jobs {
 			if jobs[i].Count == count && (jobs[i].Status == "F" || jobs[i].Status == "A") {
