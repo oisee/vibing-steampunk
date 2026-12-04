@@ -105,7 +105,12 @@ func runInstallAbapGitDev(cmd *cobra.Command) error {
 	}
 
 	fmt.Fprintf(os.Stderr, "\nStarting background job %s...\n", deps.InjectorName)
-	res, err := client.ExecuteABAP(ctx, injectorJobABAP, &adt.ExecuteABAPOptions{RiskLevel: "dangerous"})
+	// The default risk level, harmless. A risk level only declares what a
+	// test does, and the client setting (SAUNIT_CLIENT_SETUP) caps which
+	// ones may run: on a trial the cap is harmless, so DANGEROUS was never
+	// executed. JOB_OPEN/JOB_CLOSE commit their job under harmless (checked
+	// live on Trial 2025: the job ran and finished).
+	res, err := client.ExecuteABAP(ctx, injectorJobABAP, nil)
 	if err != nil {
 		return fmt.Errorf("starting the injector job: %w", err)
 	}
