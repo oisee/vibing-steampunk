@@ -13,9 +13,16 @@ import (
 	"strings"
 )
 
-// Embedded dependency ZIPs
-// Generated via: vsp -s a4h-105-adt export '$ZGIT' -o abapgit-full.zip
-// Standalone extracted from full export
+// Embedded dependency ZIPs.
+//
+// abapgit-standalone.zip: abapGit's standalone program (zabapgit_standalone.prog.abap).
+// abapgit-full.zip: the developer version as an abapGit offline zip, the
+// same abapGit release as the standalone program --
+//
+//	git -C abapGit archive --format=zip -9 -o abapgit-full.zip v1.134.0 src .abapgit.xml
+//
+// It is installed by `vsp install abapgit --edition dev` through the
+// injector (inject.go), not object by object.
 
 //go:embed abapgit-standalone.zip
 var AbapGitStandalone []byte
@@ -44,8 +51,8 @@ func GetAvailableDependencies() []DependencyInfo {
 		},
 		{
 			Name:        "abapgit-full",
-			Description: "abapGit full edition ($ZGIT + $ZGIT_DEV packages, 576 objects)",
-			Package:     "$ZGIT",
+			Description: "abapGit developer version (global classes in $ZGIT_DEV), offline zip",
+			Package:     "$ZGIT_DEV",
 			Available:   len(AbapGitFull) > 0,
 		},
 	}
@@ -94,6 +101,20 @@ func RequireDependencyZIP(name string) ([]byte, error) {
 			"deploy that file directly, or place it in embedded/deps/ and rebuild", name, pkg, name)
 	}
 	return zipData, nil
+}
+
+// RequireDeployableZIP is RequireDependencyZIP for the deployers that write an
+// archive one object at a time (vsp copy, the DeployZip tool). The abapGit
+// developer version is not one of those archives: written object by object it
+// half-creates hundreds of objects that do not activate, so it is refused here
+// and installed with "vsp install abapgit --edition dev" instead.
+func RequireDeployableZIP(name string) ([]byte, error) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "abapgit-full", "abapgit-dev":
+		return nil, fmt.Errorf("%q is the abapGit developer version, which cannot be deployed object by object; "+
+			"install it with `vsp install abapgit --edition dev`", name)
+	}
+	return RequireDependencyZIP(name)
 }
 
 // ABAPFile represents a parsed ABAP source file from abapGit ZIP.

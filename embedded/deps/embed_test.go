@@ -50,6 +50,23 @@ func TestRequireDependencyZIPRejectsAnEmptyArchive(t *testing.T) {
 	}
 }
 
+// The developer version goes in through the injector only; the object-by-object
+// deployers must refuse it, embedded or not.
+func TestRequireDeployableZIPRefusesTheDeveloperVersion(t *testing.T) {
+	for _, name := range []string{"abapgit-full", "abapgit-dev", " ABAPGIT-FULL "} {
+		_, err := RequireDeployableZIP(name)
+		if err == nil {
+			t.Fatalf("%q must be refused by the object-by-object deployers", name)
+		}
+		if !strings.Contains(err.Error(), "install abapgit --edition dev") {
+			t.Fatalf("the error must point at the installer, got: %v", err)
+		}
+	}
+	if _, err := RequireDeployableZIP("not-a-dependency"); err == nil {
+		t.Fatal("an unknown dependency must still be refused")
+	}
+}
+
 func TestRequireDependencyZIPRejectsAnUnknownName(t *testing.T) {
 	if _, err := RequireDependencyZIP("not-a-dependency"); err == nil {
 		t.Fatal("an unknown dependency must be refused")
