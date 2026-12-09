@@ -114,6 +114,10 @@ func (s *Server) registerReadTools(shouldRegister func(string) bool) {
 			mcp.WithBoolean("columns_only",
 				mcp.Description("Return only column metadata (names, types, lengths) without data rows"),
 			),
+			mcp.WithString("format",
+				mcp.Enum("json", "compact"),
+				mcp.Description("Output format: json uses row objects (default). Compact uses row arrays in column order."),
+			),
 		), s.handleGetTableContents)
 	}
 
@@ -129,6 +133,10 @@ func (s *Server) registerReadTools(shouldRegister func(string) bool) {
 			),
 			mcp.WithBoolean("all_rows",
 				mcp.Description("Set true to retrieve every matching row, ignoring max_rows and the 100-row default. Prefer this over max_rows: 0 for \"all rows\" — MCP clients may not transmit 0 or negative numbers reliably; a boolean has no such ambiguity."),
+			),
+			mcp.WithString("format",
+				mcp.Enum("json", "compact"),
+				mcp.Description("Output format: json uses row objects (default). Compact uses row arrays in column order."),
 			),
 		), s.handleRunQuery)
 	}
