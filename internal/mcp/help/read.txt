@@ -21,6 +21,12 @@ Read with options:
   SAP(action="read", target="CLAS ZCL_TEST", params={"method": "GET_DATA"})
   SAP(action="read", target="CLAS ZCL_TEST", params={"include_context": false})
 
+Read a batch of sources (raw text, without dependency context):
+  SAP(action="read", target="SOURCE_BATCH", params={"objects": [{"target":"CLAS ZCL_TEST","max_lines":40},{"target":"PROG ZREPORT","start_line":10}]})
+  Up to 20 descriptors, with one result per descriptor in input order. An error on one read leaves the other results intact.
+  Types: PROG, CLAS, INTF, FUNC, INCL, DDLS, BDEF, SRVD. Each descriptor can select a CLAS include or method, or give a FUNC parent.
+  start_line defaults to 1. max_lines defaults to 200 and may be at most 500. Use next_line to continue a truncated result.
+
 Summary instead of the source (saves tokens; same single read, no body, no context):
   SAP(action="read", target="CLAS ZCL_TEST", params={"summary": true})
       -> {objectType, name, uri, lines, bytes, sha256, sourceHash}
