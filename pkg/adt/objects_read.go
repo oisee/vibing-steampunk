@@ -481,6 +481,18 @@ func (c *Client) GetDDLS(ctx context.Context, ddlsName string) (string, error) {
 	return string(resp.Body), nil
 }
 
+// GetDDLX retrieves the source code of a CDS metadata extension.
+func (c *Client) GetDDLX(ctx context.Context, name string) (string, error) {
+	resp, err := c.transport.Request(ctx, GetSourceURL(ObjectTypeDDLX, name, ""), &RequestOptions{
+		Method: http.MethodGet,
+		Accept: "text/plain",
+	})
+	if err != nil {
+		return "", fmt.Errorf("getting DDLX source: %w", err)
+	}
+	return string(resp.Body), nil
+}
+
 // --- RAP Object Operations (BDEF, SRVD, SRVB) ---
 
 // GetBDEF retrieves the source code of a Behavior Definition.

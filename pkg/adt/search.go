@@ -62,6 +62,8 @@ func CanonicalObjectType(s string) string {
 		return "ENQU/DL"
 	case "DDLS":
 		return "DDLS/DF"
+	case "DDLX":
+		return string(ObjectTypeDDLX)
 	case "MSAG":
 		return "MSAG/N"
 	case "TRAN":
@@ -208,7 +210,9 @@ func (c *Client) ResolveObjectRef(typeAndName string) (objectURL, objectName str
 		return "/sap/bc/adt/function/groups/" + encoded, name, nil
 	case "DDLS":
 		return "/sap/bc/adt/ddic/ddl/sources/" + encoded, name, nil
+	case "DDLX", "DDLX/EX":
+		return GetObjectURL(ObjectTypeDDLX, name, ""), name, nil
 	default:
-		return "", "", fmt.Errorf("unsupported object type %q (supported: PROG, INCL, CLAS, INTF, FUGR, DDLS)", objType)
+		return "", "", fmt.Errorf("unsupported object type %q (supported: PROG, INCL, CLAS, INTF, FUGR, DDLS, DDLX)", objType)
 	}
 }
