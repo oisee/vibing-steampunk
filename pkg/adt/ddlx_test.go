@@ -31,6 +31,9 @@ func TestDDLXURLsAndSourceSummary(t *testing.T) {
 	if got := CanonicalObjectType("ddlx"); got != "DDLX/EX" {
 		t.Fatalf("canonical type = %q", got)
 	}
+	if got, objectName, err := client.ResolveObjectRef("DDLX " + name); err != nil || got != want || objectName != name {
+		t.Fatalf("resolved DDLX = %q, %q, %v", got, objectName, err)
+	}
 	summary := SummarizeSource("DDLX", name, nil, "", ddlxTestSource)
 	if summary.URI != want+"/source/main" || summary.SourceHash != SourceHash(ddlxTestSource) {
 		t.Fatalf("source summary does not describe a guarded DDLX write: %+v", summary)
@@ -44,25 +47,32 @@ func TestDDLXWriteSource(t *testing.T) {
 	const objectURL = ddlxCollection + "/zc_demo"
 	const sourceURL = objectURL + "/source/main"
 	for _, tc := range []struct {
-		name   string
-		exists bool
-		mode   WriteSourceMode
+		name         string
+		exists       bool
+		inactiveOnly bool
+		mode         WriteSourceMode
 	}{
-		{"create", false, WriteModeCreate},
-		{"update", true, WriteModeUpdate},
-		{"upsert-create", false, WriteModeUpsert},
-		{"upsert-update", true, WriteModeUpsert},
+		{"create", false, false, WriteModeCreate},
+		{"update", true, false, WriteModeUpdate},
+		{"upsert-create", false, false, WriteModeUpsert},
+		{"upsert-update", true, false, WriteModeUpsert},
+		{"upsert-inactive-shell", true, true, WriteModeUpsert},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &adtRecorder{}
+			checkRequests := 0
 			client := newStubbedClient(t, rec, func(w http.ResponseWriter, r *http.Request) {
 				switch {
 				case r.Method == http.MethodGet && r.URL.Path == sourceURL:
-					if !tc.exists {
+					if !tc.exists || tc.inactiveOnly {
 						w.WriteHeader(http.StatusNotFound)
 						return
 					}
 					_, _ = io.WriteString(w, ddlxTestSource)
+				case r.Method == http.MethodGet && r.URL.Path == objectURL && r.URL.Query().Get("version") == "inactive":
+					if !tc.inactiveOnly {
+						w.WriteHeader(http.StatusNotFound)
+					}
 				case strings.Contains(r.URL.Path, "informationsystem/search"):
 					_, _ = io.WriteString(w, strings.ReplaceAll(searchXMLFor(objectURL, name, "$TMP"), "PROG/P", "DDLX/EX"))
 				case r.Method == http.MethodPost && r.URL.Path == ddlxCollection:
@@ -87,11 +97,16 @@ func TestDDLXWriteSource(t *testing.T) {
 						t.Error("local create unexpectedly requested a transport")
 					}
 				case strings.Contains(r.URL.Path, "/checkruns"):
+					checkRequests++
 					version := "inactive"
-					if tc.exists {
+					if tc.exists && checkRequests == 1 {
 						version = "active"
 					}
 					assertDDLXCheckRequest(t, r, version, ddlxTestSource)
+					if tc.inactiveOnly && checkRequests == 1 {
+						_, _ = io.WriteString(w, ddlxNotProcessedCheckXML)
+						return
+					}
 					_, _ = io.WriteString(w, ddlxProcessedCheckXML)
 				case r.URL.Path == objectURL && r.URL.Query().Get("_action") == "LOCK":
 					_, _ = io.WriteString(w, testLockXML)
@@ -269,6 +284,7 @@ func TestDDLXWriteSourceFailuresAndGuardedUpdates(t *testing.T) {
 			var mu sync.Mutex
 			stored := original
 			activated := false
+			checkRequests := 0
 			rec := &adtRecorder{}
 			client := newStubbedClient(t, rec, func(w http.ResponseWriter, r *http.Request) {
 				mu.Lock()
@@ -279,8 +295,9 @@ func TestDDLXWriteSourceFailuresAndGuardedUpdates(t *testing.T) {
 				case r.Method == http.MethodPost && r.URL.Path == ddlxCollection && mode == WriteModeCreate:
 					w.WriteHeader(http.StatusCreated)
 				case strings.Contains(r.URL.Path, "/checkruns"):
+					checkRequests++
 					version := "active"
-					if mode == WriteModeCreate {
+					if mode == WriteModeCreate || checkRequests > 1 {
 						version = "inactive"
 					}
 					assertDDLXCheckRequest(t, r, version, ddlxTestSource)

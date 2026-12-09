@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -30,7 +31,16 @@ type SyntaxCheckResult struct {
 // pass the include URL directly - no /source/main suffix will be added.
 // content is the source code to check
 func (c *Client) SyntaxCheck(ctx context.Context, objectURL string, content string) ([]SyntaxCheckResult, error) {
-	return c.syntaxCheckVersion(ctx, objectURL, content, "active")
+	results, err := c.syntaxCheckVersion(ctx, objectURL, content, "active")
+	var notProcessed *checkRunNotProcessedError
+	if strings.HasPrefix(objectURL, "/sap/bc/adt/ddic/ddlx/sources/") &&
+		((errors.As(err, &notProcessed) && strings.EqualFold(notProcessed.status, "notProcessed")) ||
+			IsNotFoundError(err)) {
+		// An inactive-only extension can remain after creation or a failed
+		// activation. The same proposed source must still pass a processed check.
+		return c.syntaxCheckVersion(ctx, objectURL, content, "inactive")
+	}
+	return results, err
 }
 
 // syntaxCheckVersion selects the repository version for the supplied source check.

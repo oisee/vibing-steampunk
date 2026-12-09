@@ -402,6 +402,14 @@ func (c *Client) WriteSource(ctx context.Context, objectType, name, source strin
 			_, probeErr = c.GetDDLS(ctx, name)
 		case "DDLX":
 			_, probeErr = c.GetDDLX(ctx, name)
+			if IsNotFoundError(probeErr) {
+				// An inactive shell may have no active source to read. Probe
+				// its repository metadata before treating the object as absent.
+				exists, err := c.objectExistsByURL(ctx, GetObjectURL(ObjectTypeDDLX, name, "")+"?version=inactive")
+				if exists || err != nil {
+					probeErr = err
+				}
+			}
 		case "BDEF":
 			_, probeErr = c.GetBDEF(ctx, name)
 		case "SRVD":
