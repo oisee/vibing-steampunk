@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +27,8 @@ func TestSSOSessionCacheRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != 0600 {
+	perm := info.Mode().Perm()
+	if runtime.GOOS != "windows" && perm != 0600 {
 		t.Errorf("cache mode = %o, want 600", perm)
 	}
 
@@ -148,6 +150,7 @@ func TestSSOProviderReauthBudgetCoversTheSignIn(t *testing.T) {
 func TestSSOProviderCachesAndClears(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
 	p, err := NewSSOProvider(SSOConfig{System: "devsys", BaseURL: "https://sap.example"})
 	if err != nil {
