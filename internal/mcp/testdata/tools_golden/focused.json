@@ -1977,6 +1977,14 @@
             "description": "Return only column metadata (names, types, lengths) without data rows",
             "type": "boolean"
           },
+          "format": {
+            "description": "Output format: json uses row objects (default). Compact uses row arrays in column order.",
+            "enum": [
+              "json",
+              "compact"
+            ],
+            "type": "string"
+          },
           "max_rows": {
             "description": "Maximum number of rows to retrieve (default 100). Ignored if all_rows is true. Use this instead of SQL LIMIT clause",
             "type": "number"
@@ -2652,6 +2660,14 @@
           "all_rows": {
             "description": "Set true to retrieve every matching row, ignoring max_rows and the 100-row default. Prefer this over max_rows: 0 for \"all rows\" — MCP clients may not transmit 0 or negative numbers reliably; a boolean has no such ambiguity.",
             "type": "boolean"
+          },
+          "format": {
+            "description": "Output format: json uses row objects (default). Compact uses row arrays in column order.",
+            "enum": [
+              "json",
+              "compact"
+            ],
+            "type": "string"
           },
           "max_rows": {
             "description": "Maximum number of rows to retrieve (default 100). Ignored if all_rows is true. Use this instead of SQL LIMIT clause",

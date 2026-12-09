@@ -79,6 +79,9 @@ func (s *Server) routeReadAction(ctx context.Context, action, objectType, object
 			if v := getStringParam(params, "sql_query"); v != "" {
 				args["sql_query"] = v
 			}
+			if v, ok := params["format"]; ok {
+				args["format"] = v
+			}
 			return s.callHandler(ctx, s.handleGetTableContents, args)
 		case "COVERAGE":
 			args := map[string]any{"object_url": objectName}
@@ -114,6 +117,9 @@ func (s *Server) routeReadAction(ctx context.Context, action, objectType, object
 		switch objectType {
 		case "TABL_CONTENTS":
 			args := map[string]any{"table_name": objectName}
+			if v, ok := params["format"]; ok {
+				args["format"] = v
+			}
 			if v, ok := getFloatParam(params, "max_rows"); ok {
 				args["max_rows"] = v
 			}
@@ -133,6 +139,9 @@ func (s *Server) routeReadAction(ctx context.Context, action, objectType, object
 				if v, ok := getBoolParam(params, "all_rows"); ok {
 					args["all_rows"] = v
 				}
+				if v, ok := params["format"]; ok {
+					args["format"] = v
+				}
 				return s.callHandler(ctx, s.handleRunQuery, args)
 			}
 		}
@@ -143,6 +152,9 @@ func (s *Server) routeReadAction(ctx context.Context, action, objectType, object
 			}
 			if v, ok := getBoolParam(params, "all_rows"); ok {
 				args["all_rows"] = v
+			}
+			if v, ok := params["format"]; ok {
+				args["format"] = v
 			}
 			if sqlQuery != "" {
 				args["sql_query"] = sqlQuery
@@ -296,6 +308,10 @@ func (s *Server) handleGetTableContents(ctx context.Context, request mcp.CallToo
 	if co, ok := request.GetArguments()["columns_only"].(bool); ok {
 		columnsOnly = co
 	}
+	compact, err := compactQueryFormat(request.GetArguments())
+	if err != nil {
+		return newToolResultError(err.Error()), nil
+	}
 
 	// Fetch extra rows to support client-side offset. Not for all_rows: the
 	// sentinel is already the maximum ADT will honor before it silently
@@ -334,14 +350,17 @@ func (s *Server) handleGetTableContents(ctx context.Context, request mcp.CallToo
 		contents.Rows = nil
 	}
 
-	result, _ := json.MarshalIndent(contents, "", "  ")
-	return mcp.NewToolResultText(string(result)), nil
+	return queryResult(contents, compact)
 }
 
 func (s *Server) handleRunQuery(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	sqlQuery, ok := request.GetArguments()["sql_query"].(string)
 	if !ok || sqlQuery == "" {
 		return newToolResultError("sql_query is required"), nil
+	}
+	compact, err := compactQueryFormat(request.GetArguments())
+	if err != nil {
+		return newToolResultError(err.Error()), nil
 	}
 
 	requested := 0
@@ -359,7 +378,56 @@ func (s *Server) handleRunQuery(ctx context.Context, request mcp.CallToolRequest
 		return newToolResultError(fmt.Sprintf("Failed to run query: %v", err)), nil
 	}
 
-	result, _ := json.MarshalIndent(contents, "", "  ")
+	return queryResult(contents, compact)
+}
+
+func compactQueryFormat(args map[string]any) (bool, error) {
+	value, present := args["format"]
+	if !present {
+		return false, nil
+	}
+	format, _ := value.(string)
+	switch format {
+	case "json":
+		return false, nil
+	case "compact":
+		return true, nil
+	default:
+		return false, fmt.Errorf("format must be json or compact")
+	}
+}
+
+func queryResult(contents *adt.TableContentsResult, compact bool) (*mcp.CallToolResult, error) {
+	if !compact {
+		result, err := json.MarshalIndent(contents, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		return mcp.NewToolResultText(string(result)), nil
+	}
+
+	rows := make([][]any, 0, len(contents.Rows))
+	for _, row := range contents.Rows {
+		values := make([]any, 0, len(contents.Columns))
+		for _, column := range contents.Columns {
+			values = append(values, row[column.Name])
+		}
+		rows = append(rows, values)
+	}
+
+	payload := struct {
+		Columns []adt.TableColumn
+		Rows    [][]any
+		Notes   []string `json:",omitempty"`
+	}{
+		Columns: contents.Columns,
+		Rows:    rows,
+		Notes:   contents.Notes,
+	}
+	result, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("formatting compact query result: %w", err)
+	}
 	return mcp.NewToolResultText(string(result)), nil
 }
 

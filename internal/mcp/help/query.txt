@@ -2,6 +2,8 @@ SAP(action="query") - Database queries
 
 Table contents:
   SAP(action="query", target="TABL_CONTENTS ZTABLE", params={"max_rows": 50})
+  params={"format": "compact"} gives column metadata once and each row as an
+  array in column order; the default stays the full row-object JSON.
 
 Free SQL (ABAP SQL, read in the logon client):
   SAP(action="query", target="SQL", params={"sql_query": "SELECT * FROM T000 WHERE MANDT = '001'", "max_rows": 100})
