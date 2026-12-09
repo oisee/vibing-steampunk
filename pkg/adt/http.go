@@ -123,8 +123,9 @@ type Transport struct {
 	cache      *responseCache
 
 	// CSRF token management
-	csrfToken string
-	csrfMu    sync.RWMutex
+	csrfToken    string
+	csrfMu       sync.RWMutex
+	csrfGetFirst atomic.Bool
 
 	// Session management
 	sessionID string
@@ -558,57 +559,60 @@ func (t *Transport) fetchCSRFTokenFor(ctx context.Context, stateful bool) error 
 // allowReauth exists to break a cycle: re-authenticating ends with a token
 // fetch of its own, and that fetch must not start another re-authentication.
 func (t *Transport) fetchCSRFTokenWithReauth(ctx context.Context, allowReauth bool, stateful bool) error {
-	token, status, redirected, err := t.probeCSRFToken(ctx, http.MethodHead, stateful)
+	first, second := http.MethodHead, http.MethodGet
+	if t.csrfGetFirst.Load() {
+		first, second = second, first
+	}
+	token, firstStatus, firstRedirected, err := t.probeCSRFToken(ctx, first, stateful)
 	if err != nil {
 		return err
 	}
-	if !isCSRFToken(token) {
-		if status == http.StatusUnauthorized && !t.canReauth() {
-			return fmt.Errorf("authentication failed (401): check username/password")
-		}
-		var getStatus int
-		var getRedirected bool
-		token, getStatus, getRedirected, err = t.probeCSRFToken(ctx, http.MethodGet, stateful)
-		if err != nil {
-			return err
-		}
-		if !isCSRFToken(token) {
-			// An expired SSO session rarely announces itself as a 401. ICF sends
-			// the request on to the identity provider, the redirect chain is
-			// followed, and back comes a logon page under a perfectly ordinary
-			// 200 — with no CSRF token in it, because it is not ADT answering.
-			// A live ADT session always yields a token, so its absence here is
-			// the signal, and a hop to a foreign host is the confirmation.
-			if allowReauth && t.canReauth() && getStatus != http.StatusForbidden {
-				reason := fmt.Sprintf("no CSRF token (HEAD %d, GET %d)", status, getStatus)
-				if redirected || getRedirected {
-					reason = "the identity provider answered instead of SAP"
-				}
-				if t.config.Verbose {
-					fmt.Fprintf(os.Stderr, "[AUTH] session looks expired — %s; re-authenticating\n", reason)
-				}
-				if err := t.callReauthFunc(ctx); err != nil {
-					return fmt.Errorf("re-authenticating (%s): %w", reason, err)
-				}
-				// callReauthFunc ends by fetching a token with the new session.
-				if isCSRFToken(t.getCSRFToken()) {
-					return nil
-				}
-				return t.fetchCSRFTokenWithReauth(ctx, false, stateful)
-			}
-			switch getStatus {
-			case http.StatusUnauthorized:
-				return fmt.Errorf("authentication failed (401): check username/password")
-			case http.StatusForbidden:
-				return fmt.Errorf("access forbidden (403): check user authorizations")
-			default:
-				return fmt.Errorf("no CSRF token in response (HEAD %d, GET %d)", status, getStatus)
-			}
-		}
+	if isCSRFToken(token) {
+		t.setCSRFToken(token)
+		return nil
 	}
-
-	t.setCSRFToken(token)
-	return nil
+	if firstStatus == http.StatusUnauthorized && !t.canReauth() {
+		return fmt.Errorf("authentication failed (401): check username/password")
+	}
+	token, secondStatus, secondRedirected, err := t.probeCSRFToken(ctx, second, stateful)
+	if err != nil {
+		return err
+	}
+	if isCSRFToken(token) {
+		t.csrfGetFirst.Store(second == http.MethodGet && firstStatus == http.StatusBadRequest)
+		t.setCSRFToken(token)
+		return nil
+	}
+	headStatus, getStatus := firstStatus, secondStatus
+	if first == http.MethodGet {
+		headStatus, getStatus = getStatus, headStatus
+	}
+	// An expired SSO session can follow a redirect to a 200 logon page without a token.
+	if allowReauth && t.canReauth() && getStatus != http.StatusForbidden {
+		reason := fmt.Sprintf("no CSRF token (HEAD %d, GET %d)", headStatus, getStatus)
+		if firstRedirected || secondRedirected {
+			reason = "the identity provider answered instead of SAP"
+		}
+		if t.config.Verbose {
+			fmt.Fprintf(os.Stderr, "[AUTH] session looks expired — %s; re-authenticating\n", reason)
+		}
+		if err := t.callReauthFunc(ctx); err != nil {
+			return fmt.Errorf("re-authenticating (%s): %w", reason, err)
+		}
+		// callReauthFunc ends by fetching a token with the new session.
+		if isCSRFToken(t.getCSRFToken()) {
+			return nil
+		}
+		return t.fetchCSRFTokenWithReauth(ctx, false, stateful)
+	}
+	switch getStatus {
+	case http.StatusUnauthorized:
+		return fmt.Errorf("authentication failed (401): check username/password")
+	case http.StatusForbidden:
+		return fmt.Errorf("access forbidden (403): check user authorizations")
+	default:
+		return fmt.Errorf("no CSRF token in response (HEAD %d, GET %d)", headStatus, getStatus)
+	}
 }
 
 // probeCSRFToken asks /core/discovery for a token with the given method and
@@ -1023,7 +1027,7 @@ func IsSessionExpiredError(err error) bool {
 	return false
 }
 
-// Ping sends a lightweight HEAD request to /sap/bc/adt/core/discovery to keep the session alive.
+// Ping probes /sap/bc/adt/core/discovery to keep the session alive.
 // It refreshes the CSRF token as a side effect.
 func (t *Transport) Ping(ctx context.Context) error {
 	return t.fetchCSRFToken(ctx)
