@@ -51,16 +51,20 @@ func TestFetchCSRFTokenHeadFastPath(t *testing.T) {
 // talk to those systems at all.
 func TestFetchCSRFTokenGetFallback(t *testing.T) {
 	var heads, gets atomic.Int32
+	var getOnly atomic.Bool
+	getOnly.Store(true)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodHead:
+		if r.Method == http.MethodHead {
 			heads.Add(1)
-			w.WriteHeader(http.StatusBadRequest)
-		default:
+		} else {
 			gets.Add(1)
-			w.Header().Set("X-CSRF-Token", "TOKEN-FROM-GET")
-			w.WriteHeader(http.StatusOK)
 		}
+		if getOnly.Load() != (r.Method == http.MethodGet) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("X-CSRF-Token", "TOKEN-FROM-"+r.Method)
+		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
 
@@ -73,6 +77,22 @@ func TestFetchCSRFTokenGetFallback(t *testing.T) {
 	}
 	if heads.Load() != 1 || gets.Load() != 1 {
 		t.Fatalf("expected one HEAD then one GET, got %d/%d", heads.Load(), gets.Load())
+	}
+	if err := tr.Ping(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if heads.Load() != 1 || gets.Load() != 2 {
+		t.Fatalf("refresh should use GET directly, got HEAD/GET %d/%d", heads.Load(), gets.Load())
+	}
+
+	getOnly.Store(false)
+	for range 2 {
+		if err := tr.Ping(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if heads.Load() != 3 || gets.Load() != 3 || tr.getCSRFToken() != "TOKEN-FROM-HEAD" {
+		t.Fatalf("expected one probe of each method, then HEAD only; got HEAD/GET %d/%d and token %q", heads.Load(), gets.Load(), tr.getCSRFToken())
 	}
 }
 
