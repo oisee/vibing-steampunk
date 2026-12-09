@@ -1,3 +1,8 @@
 # Shell scripts run on the Windows release runner too (Git Bash), where a
 # checkout would otherwise turn them CRLF and bash would choke on the \r.
 *.sh text eol=lf
+
+/internal/mcp/help/*.txt text eol=lf
+/internal/mcp/testdata/tools_golden/*.json text eol=lf
+/internal/mcp/testdata/golden/adtsource/*.golden text eol=lf
+/cmd/vsp/testdata/golden/adtsource/*.golden text eol=lf
