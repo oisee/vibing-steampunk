@@ -511,7 +511,9 @@ func runSystemInfo(cmd *cobra.Command, args []string) error {
 	fmt.Printf("Client:    %s\n", info.Client)
 	fmt.Printf("SAP:       %s\n", info.SAPRelease)
 	fmt.Printf("ABAP:      %s\n", info.ABAPRelease)
-	fmt.Printf("Kernel:    %s\n", info.KernelRelease)
+	if info.KernelRelease != "" {
+		fmt.Printf("Kernel:    %s\n", info.KernelRelease)
+	}
 	fmt.Printf("Database:  %s %s\n", info.DatabaseSystem, info.DatabaseRelease)
 
 	// Check ZADT_VSP availability
