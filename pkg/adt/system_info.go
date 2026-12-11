@@ -183,11 +183,11 @@ func (c *Client) GetSystemInfo(ctx context.Context) (*SystemInfo, error) {
 		info.ABAPRelease = getString(row, "RELEASE")
 	}
 
-	// Try to get kernel info from CVERS (optional)
-	kernelResult, err := c.RunQuery(ctx, "SELECT RELEASE FROM CVERS WHERE COMPONENT = 'SAP_ABA'", 1)
-	if err == nil && len(kernelResult.Rows) > 0 {
-		info.KernelRelease = getString(kernelResult.Rows[0], "RELEASE")
-	}
+	// KernelRelease is left empty here. The kernel is not a software component,
+	// so CVERS has no row for it: the query this replaces read SAP_ABA's release
+	// (75I on S/4HANA 2023) and reported it as the kernel (916 on the same
+	// system). An empty field is better than a wrong one. RFC_SYSTEM_INFO
+	// (RFCKERNRL) has the real value where RFC is configured. See #441.
 
 	// Try to detect HANA from CVERS (optional)
 	hanaResult, err := c.RunQuery(ctx,
