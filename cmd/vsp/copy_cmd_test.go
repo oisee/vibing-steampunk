@@ -41,3 +41,13 @@ func TestCopyObjectSupported(t *testing.T) {
 		})
 	}
 }
+
+// vsp copy's help says what its ADT path (and so the dry run) does not
+// expand.
+func TestCopyHelpNamesWhatADTDoesNotExpand(t *testing.T) {
+	for _, want := range []string{"--dry-run", "TABL", "SHLP", "DEVC", "test classes", "git import-zip"} {
+		if !strings.Contains(copyCmd.Long, want) {
+			t.Errorf("copy help does not mention %q", want)
+		}
+	}
+}

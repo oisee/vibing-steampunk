@@ -204,42 +204,42 @@ func sameGitExpect(a, b *GitExpect) bool {
 	return *a == *b
 }
 
-// ApplyGitExpectFlags attaches the CLI's --expect values to items: each
+// ApplyGitExpectFlags attaches the CLI's --expect-version values to items: each
 // "TYPE NAME stamp=<v>" or "TYPE NAME sha256=<h>" (both may follow one
-// object). An --expect for an object that is not among items is refused.
+// object). An --expect-version for an object that is not among items is refused.
 func ApplyGitExpectFlags(items []GitDeleteItem, flags []string) error {
 	for _, f := range flags {
 		fields := strings.Fields(f)
 		if len(fields) < 3 {
-			return fmt.Errorf("--expect %q is not \"TYPE NAME stamp=<v>\" or \"TYPE NAME sha256=<h>\"", f)
+			return fmt.Errorf("--expect-version %q is not \"TYPE NAME stamp=<v>\" or \"TYPE NAME sha256=<h>\"", f)
 		}
 		typ, name := strings.ToUpper(fields[0]), strings.ToUpper(fields[1])
 		raw := map[string]any{}
 		for _, kv := range fields[2:] {
 			k, v, ok := strings.Cut(kv, "=")
 			if !ok || v == "" {
-				return fmt.Errorf("--expect %q: %q is not stamp=<v> or sha256=<h>", f, kv)
+				return fmt.Errorf("--expect-version %q: %q is not stamp=<v> or sha256=<h>", f, kv)
 			}
 			if _, dup := raw[k]; dup {
-				return fmt.Errorf("--expect %q: %s given twice", f, k)
+				return fmt.Errorf("--expect-version %q: %s given twice", f, k)
 			}
 			raw[k] = v
 		}
 		exp, err := ParseGitExpect(typ, raw)
 		if err != nil {
-			return fmt.Errorf("--expect %q: %w", f, err)
+			return fmt.Errorf("--expect-version %q: %w", f, err)
 		}
 		found := false
 		for i := range items {
 			if items[i].Type == typ && items[i].Name == name {
 				if items[i].Expect != nil && !sameGitExpect(items[i].Expect, exp) {
-					return fmt.Errorf("--expect %q: %s %s has another --expect already", f, typ, name)
+					return fmt.Errorf("--expect-version %q: %s %s has another --expect-version already", f, typ, name)
 				}
 				items[i].Expect, found = exp, true
 			}
 		}
 		if !found {
-			return fmt.Errorf("--expect %q: %s %s is not among the objects to delete", f, typ, name)
+			return fmt.Errorf("--expect-version %q: %s %s is not among the objects to delete", f, typ, name)
 		}
 	}
 	return nil
