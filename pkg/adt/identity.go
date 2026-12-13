@@ -482,12 +482,12 @@ func (c *Client) probeIdentity(ctx context.Context) (*Identity, error) {
 		// sy-sysid is the running system's SID. The logical system name is
 		// customizing, and a copied system keeps the source's (#382).
 		where := " FROM T000 WHERE MANDT = '" + c.config.Client + "'"
-		res, qerr := c.runQueryRaw(ctx, "SELECT @sy-sysid AS SID, MANDT, LOGSYS"+where, 1)
+		res, qerr := c.runQueryRawOnce(ctx, "SELECT @sy-sysid AS SID, MANDT, LOGSYS"+where, 1, true)
 		var apiErr *APIError
 		if qerr != nil && !(errors.As(qerr, &apiErr) && (apiErr.StatusCode == http.StatusUnauthorized || apiErr.StatusCode == http.StatusForbidden)) {
 			// A data preview that takes no host expression: the plain read.
 			// A refused logon is not asked twice.
-			res, qerr = c.runQueryRaw(ctx, "SELECT MANDT, LOGSYS"+where, 1)
+			res, qerr = c.runQueryRawOnce(ctx, "SELECT MANDT, LOGSYS"+where, 1, true)
 		}
 		if qerr != nil {
 			return nil, fmt.Errorf("reading T000: %w", qerr)

@@ -224,8 +224,9 @@ type RequestOptions struct {
 	ReleaseContext bool
 
 	// noBasicAuthRetry returns a 401 on a password logon at once, without the
-	// CSRF refresh and retry: the identity preflight, which must not turn one
-	// wrong password into several failed logons.
+	// CSRF refresh and retry, and a 403 too unless SAP marks it as a CSRF
+	// failure: the identity preflight, which must not turn one wrong password
+	// into several failed logons.
 	noBasicAuthRetry bool
 }
 
@@ -361,8 +362,11 @@ func (t *Transport) request(ctx context.Context, path string, opts *RequestOptio
 		return t.retryRequest(ctx, path, opts)
 	}
 
-	// Handle CSRF token refresh on 403
-	if resp.StatusCode == http.StatusForbidden && isModifyingMethod(opts.Method) {
+	// Handle CSRF token refresh on 403. The identity preflight
+	// (noBasicAuthRetry) retries only a 403 that SAP marks as a CSRF failure:
+	// any other refusal is the answer, and asking again proves nothing.
+	if resp.StatusCode == http.StatusForbidden && isModifyingMethod(opts.Method) &&
+		(!opts.noBasicAuthRetry || strings.EqualFold(resp.Header.Get("X-CSRF-Token"), "Required")) {
 		// Try to refresh CSRF token and retry once. The refresh has to stay on
 		// the request's own session kind: for a stateful write it lands between
 		// the failed attempt and the retry, and an unmarked probe there retires
