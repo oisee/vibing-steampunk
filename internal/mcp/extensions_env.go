@@ -1,0 +1,350 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+
+	openrfc "github.com/oisee/open-rfc-go/rfc"
+
+	"github.com/oisee/vibing-steampunk/pkg/adt"
+	"github.com/oisee/vibing-steampunk/pkg/config"
+	"github.com/oisee/vibing-steampunk/pkg/mcpext"
+	"github.com/oisee/vibing-steampunk/pkg/saprfc"
+)
+
+// An extension handler gets a serverEnv bound to the action being run: the
+// gates below read that action's declared Class and Op on every call, so a
+// handler cannot borrow another action's rights or skip a check. Nothing here
+// hands out the ADT client, the RFC client, cookies, credentials or the
+// safety configuration.
+//
+// The checks come in two layers:
+//   - the class rules (CheckExtensionADT, CheckExtensionRFC,
+//     CheckExtensionJob) depend only on the action and the request, so
+//     mcpexttest's fake Env applies the very same functions;
+//   - the safety configuration (--read-only, --allowed-ops/--disallowed-ops,
+//     --block-free-sql, --allowed-packages) is applied by serverEnv on top.
+
+type serverEnv struct {
+	s      *Server
+	action mcpext.Action
+	ext    string
+}
+
+// extensionReadPOSTs are the POSTs a Read action may send: a subset of the
+// read-only invariant's readPOSTs, smaller on purpose -- no test runs, debug
+// verbs or unlocks until each has a scoped API.
+var extensionReadPOSTs = map[string]bool{
+	"/sap/bc/adt/datapreview/freestyle":                        true,
+	"/sap/bc/adt/datapreview/ddic":                             true,
+	"/sap/bc/adt/checkruns":                                    true,
+	"/sap/bc/adt/repository/informationsystem/usageReferences": true,
+	"/sap/bc/adt/repository/nodestructure":                     true,
+	"/sap/bc/adt/navigation/target":                            true,
+	"/sap/bc/adt/abapsource/prettyprinter":                     true,
+	"/sap/bc/adt/abapsource/typehierarchy":                     true,
+}
+
+// extensionReadPOSTPrefixes are read POSTs addressed below a path.
+var extensionReadPOSTPrefixes = []string{"/sap/bc/adt/abapsource/codecompletion/"}
+
+// extensionFreeSQLPOSTs take a caller's SQL statement: OpFreeSQL as well.
+var extensionFreeSQLPOSTs = map[string]bool{
+	"/sap/bc/adt/datapreview/freestyle": true,
+	"/sap/bc/adt/datapreview/ddic":      true,
+}
+
+// extensionReadFMs are the function modules a Read action may call.
+var extensionReadFMs = map[string]bool{
+	"RFC_PING":                   true,
+	"RFC_SYSTEM_INFO":            true,
+	"RFC_GET_FUNCTION_INTERFACE": true,
+	"DDIF_FIELDINFO_GET":         true,
+	"RFC_READ_TABLE":             true,
+}
+
+func extensionMethod(m string) string {
+	m = strings.ToUpper(strings.TrimSpace(m))
+	if m == "" {
+		return http.MethodGet
+	}
+	return m
+}
+
+// CheckExtensionADT applies the class rules to one Env.ADT request of the
+// action a: a local ADT path, only Accept and Content-Type headers, no sap-*
+// query parameter (the client, user and language are the server's), and for
+// a Read action only GET, HEAD and the core's read POSTs. It sends nothing.
+func CheckExtensionADT(a mcpext.Action, req mcpext.Request) error {
+	method := extensionMethod(req.Method)
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodDelete:
+	default:
+		return fmt.Errorf("extension ADT method %s is not supported", method)
+	}
+	if err := adt.CheckExtensionPath(req.Path); err != nil {
+		return err
+	}
+	for k := range req.Headers {
+		if !strings.EqualFold(k, "Accept") && !strings.EqualFold(k, "Content-Type") {
+			return fmt.Errorf("extension ADT header %q is not allowed", k)
+		}
+	}
+	for k := range req.Query {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(k)), "sap-") {
+			return fmt.Errorf("extension ADT query parameter %q is not allowed: the client, user and language are the server's", k)
+		}
+	}
+	if a.Class == mcpext.Read {
+		if method == http.MethodGet || method == http.MethodHead || (method == http.MethodPost && isExtensionReadPOST(req.Path)) {
+			return nil
+		}
+		return fmt.Errorf("read extension action refuses ADT %s %s", method, req.Path)
+	}
+	if method == http.MethodGet || method == http.MethodHead {
+		return nil
+	}
+	if a.Class != mcpext.Mutate && a.Class != mcpext.Execute {
+		return fmt.Errorf("extension action of unknown class %d refuses ADT %s", int(a.Class), method)
+	}
+	if req.Package != "" && a.Op != adt.OpCreate {
+		return fmt.Errorf("extension ADT: an explicit Package is only accepted for a create; give ObjectURL for an existing object")
+	}
+	if req.LockHandle != "" && !req.Stateful {
+		return fmt.Errorf("extension ADT: a lock handle needs a stateful request")
+	}
+	return nil
+}
+
+func isExtensionReadPOST(path string) bool {
+	if extensionReadPOSTs[path] {
+		return true
+	}
+	for _, p := range extensionReadPOSTPrefixes {
+		if strings.HasPrefix(path, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckExtensionRFC applies the class rules to one Env.RFC call of the action
+// a. The transport-import denylist comes first, for every class; a Read
+// action may then call only the core's read function modules.
+func CheckExtensionRFC(a mcpext.Action, fm string) error {
+	fm = strings.ToUpper(strings.TrimSpace(fm))
+	if err := adt.RefuseTransportImport(fm); err != nil {
+		return err
+	}
+	if fm == "" {
+		return fmt.Errorf("extension RFC: a function module name is required")
+	}
+	switch a.Class {
+	case mcpext.Read:
+		if !extensionReadFMs[fm] {
+			return fmt.Errorf("read extension action refuses RFC %s: not a core read function module", fm)
+		}
+	case mcpext.Mutate, mcpext.Execute:
+	default:
+		return fmt.Errorf("extension action of unknown class %d refuses RFC %s", int(a.Class), fm)
+	}
+	return nil
+}
+
+// CheckExtensionJob applies the class rules to Env.RunJob: Execute only.
+func CheckExtensionJob(a mcpext.Action) error {
+	if a.Class != mcpext.Execute {
+		return fmt.Errorf("RunJob needs an Execute action, not %s", a.Class)
+	}
+	return nil
+}
+
+func (e serverEnv) safety() *adt.SafetyConfig { return e.s.adtClient.Safety() }
+
+func (e serverEnv) opName(what string) string {
+	return "extension " + e.ext + " " + e.action.Key() + " " + what
+}
+
+func (e serverEnv) ADT(ctx context.Context, req mcpext.Request) (*mcpext.Response, error) {
+	if err := CheckExtensionADT(e.action, req); err != nil {
+		return nil, err
+	}
+	method := extensionMethod(req.Method)
+	if err := e.safety().CheckOperation(e.action.Op, e.opName("ADT")); err != nil {
+		return nil, err
+	}
+	if method == http.MethodPost && extensionFreeSQLPOSTs[req.Path] {
+		if err := e.safety().CheckOperation(adt.OpFreeSQL, e.opName("data preview")); err != nil {
+			return nil, err
+		}
+	}
+	var accept, contentType string
+	for k, v := range req.Headers {
+		if strings.EqualFold(k, "Accept") {
+			accept = v
+		} else {
+			contentType = v
+		}
+	}
+	var mutation *adt.MutationContext
+	if e.action.Class != mcpext.Read && method != http.MethodGet && method != http.MethodHead {
+		// The core mutation gate: the declared Op again, then the package
+		// allowlist, which resolves ObjectURL (or checks Package on a create)
+		// and refuses what it cannot verify.
+		mutation = &adt.MutationContext{Op: e.action.Op, OpName: e.opName("ADT " + method),
+			ObjectURL: req.ObjectURL, Package: req.Package, LockHandle: req.LockHandle}
+	}
+	r, err := e.s.adtClient.ExtensionRequest(ctx, method, req.Path, req.Query, accept, contentType, req.Body, req.Stateful, mutation)
+	if err != nil {
+		return nil, err
+	}
+	return &mcpext.Response{StatusCode: r.StatusCode, Headers: map[string][]string(r.Headers.Clone()), Body: r.Body}, nil
+}
+
+func (e serverEnv) RFC(ctx context.Context, fm string, params map[string]any) (_ map[string]any, rfcErr error) {
+	if err := CheckExtensionRFC(e.action, fm); err != nil {
+		return nil, err
+	}
+	fm = strings.ToUpper(strings.TrimSpace(fm))
+	if err := e.safety().CheckOperation(e.action.Op, e.opName("RFC "+fm)); err != nil {
+		return nil, err
+	}
+	// A WHERE clause is a free query on any table, whatever the class, as in
+	// SAP(action="rfc", op=read_table).
+	if fm == "RFC_READ_TABLE" && hasRFCOptions(params) {
+		if err := e.safety().CheckOperation(adt.OpFreeSQL, e.opName("RFC_READ_TABLE OPTIONS")); err != nil {
+			return nil, err
+		}
+	}
+	// No params: the server's own gateway and logon, never a per-call host,
+	// system number or destination.
+	c, release, err := e.s.rfcClientFor(ctx, map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	defer e.dropDeadRFC(ctx, &rfcErr)
+	r, err := c.Call(ctx, fm, openrfc.Params(params))
+	if err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec.UseNumber()
+	if err := dec.Decode(&out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// dropDeadRFC forgets the shared RFC client after its connection died, as
+// SAP(action="rfc") does, so one dead connection does not poison later calls.
+func (e serverEnv) dropDeadRFC(ctx context.Context, err *error) {
+	if *err != nil && (errors.Is(*err, openrfc.ErrTransport) || errors.Is(*err, openrfc.ErrClosed)) {
+		e.s.dropSharedRFC(ctx)
+	}
+}
+
+func hasRFCOptions(params map[string]any) bool {
+	for k, v := range params {
+		if !strings.EqualFold(k, "OPTIONS") {
+			continue
+		}
+		switch x := v.(type) {
+		case nil:
+			return false
+		case string:
+			return strings.TrimSpace(x) != ""
+		case []any:
+			return len(x) > 0
+		case []map[string]any:
+			return len(x) > 0
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+func (e serverEnv) RunJob(ctx context.Context, job mcpext.JobRequest) (_ *mcpext.JobResult, rfcErr error) {
+	if err := CheckExtensionJob(e.action); err != nil {
+		return nil, err
+	}
+	// The core's own job runner, gated as SAP(action="rfc", op=run).
+	if err := e.safety().CheckOperation(adt.OpWorkflow, e.opName("RunJob")); err != nil {
+		return nil, err
+	}
+	params := make([]saprfc.ReportParam, len(job.Params))
+	for i, p := range job.Params {
+		params[i] = saprfc.ReportParam{Name: p.Name, Kind: p.Kind, Sign: p.Sign, Option: p.Option, Low: p.Low, High: p.High}
+	}
+	c, release, err := e.s.rfcClientFor(ctx, map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	defer e.dropDeadRFC(ctx, &rfcErr)
+	r, err := saprfc.RunReportWith(ctx, c, saprfc.ReportRequest{Report: job.Report, JobName: job.JobName, Variant: job.Variant, Params: params, Wait: job.Wait})
+	if r == nil {
+		return nil, err
+	}
+	out := &mcpext.JobResult{Report: r.Report, JobName: r.JobName, JobCount: r.JobCount, Status: r.Status, StatusFor: r.StatusFor,
+		Spool: r.Spool, Started: r.Started, SpoolTruncated: r.SpoolTruncated}
+	for _, line := range r.JobLog {
+		out.JobLog = append(out.JobLog, mcpext.JobLogEntry{Date: line.Date, Time: line.Time, Type: line.Type, ID: line.ID, No: line.No, Text: line.Text, Program: line.Program})
+	}
+	return out, err
+}
+
+// System reports what the server knows without asking SAP: the pinned or
+// verified SID, the client and the logon user. No URL, password or cookie.
+func (e serverEnv) System() mcpext.SystemInfo {
+	out := mcpext.SystemInfo{Client: e.s.config.Client, User: e.s.config.Username}
+	if e.s.config.Expect != nil {
+		out.SID = e.s.config.Expect.SID
+	}
+	if _, verified, _ := e.s.adtClient.IdentityStatus(); verified != nil {
+		out.SID, out.Client, out.User = verified.SID, verified.Client, verified.User
+	}
+	return out
+}
+
+// Setting reads systems.<system>.extensions.<this extension>.<key> from
+// .vsp.json for the server's own system; another extension's block is not
+// reachable.
+func (e serverEnv) Setting(key string) (json.RawMessage, bool) {
+	cfg, _, err := config.LoadSystems()
+	if err != nil || cfg == nil {
+		return nil, false
+	}
+	_, sys, ok, err := e.s.ownSystem(cfg)
+	if err != nil || !ok {
+		return nil, false
+	}
+	for name, settings := range sys.Extensions {
+		if strings.EqualFold(name, e.ext) {
+			v, ok := settings[key]
+			if !ok {
+				return nil, false
+			}
+			b, err := json.Marshal(v)
+			return json.RawMessage(b), err == nil
+		}
+	}
+	return nil, false
+}
+
+func (e serverEnv) Logf(format string, args ...any) {
+	if e.s.config.Verbose {
+		fmt.Fprintf(os.Stderr, "[%s] %s\n", e.ext, fmt.Sprintf(format, args...))
+	}
+}
