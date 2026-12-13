@@ -10,11 +10,11 @@ import (
 
 // CheckExtensionPath refuses an extension ADT path that is not a plain local
 // /sap/bc/adt/ path: no query or fragment in it, no empty, "." or ".."
-// segment, no encoded dot or backslash that a server could turn into one.
+// segment, and no percent escape but %2f (the namespace slash), so nothing
+// the server decodes can turn into a dot, a backslash or another path than
+// the one the gates matched.
 func CheckExtensionPath(path string) error {
-	lower := strings.ToLower(path)
-	bad := !strings.HasPrefix(path, "/sap/bc/adt/") || strings.ContainsAny(path, "?#\\\x00") ||
-		strings.Contains(lower, "%2e") || strings.Contains(lower, "%5c") || strings.Contains(lower, "%00")
+	bad := !strings.HasPrefix(path, "/sap/bc/adt/") || strings.ContainsAny(path, "?#\\\x00") || hasOtherEscape(path)
 	if !bad {
 		segs := strings.Split(strings.TrimPrefix(path, "/"), "/")
 		for i, seg := range segs {
@@ -28,6 +28,18 @@ func CheckExtensionPath(path string) error {
 		return fmt.Errorf("extension ADT path %q must be a local /sap/bc/adt/ path", path)
 	}
 	return nil
+}
+
+// hasOtherEscape reports whether s holds a percent sign that is not the start
+// of %2f (either case).
+func hasOtherEscape(s string) bool {
+	for i := strings.IndexByte(s, '%'); i >= 0; i = strings.IndexByte(s, '%') {
+		if i+3 > len(s) || !strings.EqualFold(s[i:i+3], "%2f") {
+			return true
+		}
+		s = s[i+3:]
+	}
+	return false
 }
 
 // ExtensionRequest sends one read request for an extension (pkg/mcpext

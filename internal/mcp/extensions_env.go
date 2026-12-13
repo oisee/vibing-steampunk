@@ -360,10 +360,29 @@ func (e serverEnv) WriteSource(ctx context.Context, req mcpext.WriteRequest) (*m
 	return out, err
 }
 
+// checkExtensionObjectURL refuses an object URL a typed write could not
+// name safely: it must be a plain local ADT path (CheckExtensionPath: no dot
+// segments, no escape but %2f) with no XML-special character in it.
+func checkExtensionObjectURL(objectURL string) error {
+	if err := adt.CheckExtensionPath(objectURL); err != nil {
+		return err
+	}
+	if strings.ContainsAny(objectURL, "\"<>&'\\") {
+		return fmt.Errorf("extension object URL %q holds a character an object URL cannot have", objectURL)
+	}
+	return nil
+}
+
 func (e serverEnv) Activate(ctx context.Context, objectURL, name string) (*mcpext.ActivateResult, error) {
 	ctx, err := e.mutationGate(ctx, "Activate")
 	if err != nil {
 		return nil, err
+	}
+	if err := checkExtensionObjectURL(objectURL); err != nil {
+		return nil, err
+	}
+	if strings.ContainsAny(name, "\"<>&'") {
+		return nil, fmt.Errorf("extension Activate: object name %q holds an XML-special character", name)
 	}
 	r, err := e.s.adtClient.ActivateGated(ctx, objectURL, name)
 	if r == nil {
@@ -379,6 +398,9 @@ func (e serverEnv) Activate(ctx context.Context, objectURL, name string) (*mcpex
 func (e serverEnv) Delete(ctx context.Context, objectURL, transport string) error {
 	ctx, err := e.mutationGate(ctx, "Delete")
 	if err != nil {
+		return err
+	}
+	if err := checkExtensionObjectURL(objectURL); err != nil {
 		return err
 	}
 	note, err := e.s.adtClient.DeleteObjectGated(ctx, objectURL, transport)
@@ -477,6 +499,12 @@ func (e serverEnv) RunJob(ctx context.Context, job mcpext.JobRequest) (_ *mcpext
 	// The core's own job runner, gated as SAP(action="rfc", op=run).
 	if err := e.safety().CheckOperation(adt.OpWorkflow, e.opName("RunJob")); err != nil {
 		return nil, err
+	}
+	// A job runs whatever its report does, in any package: with
+	// --allowed-packages set it fails closed, as a non-read RFC call does.
+	// (A scratch report written to $TMP and then run could do anything.)
+	if len(e.safety().AllowedPackages) > 0 {
+		return nil, fmt.Errorf("extension RunJob is refused under --allowed-packages: a job cannot be checked against a package")
 	}
 	params := make([]saprfc.ReportParam, len(job.Params))
 	for i, p := range job.Params {

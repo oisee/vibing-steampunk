@@ -9,13 +9,14 @@ import (
 )
 
 func TestCheckExtensionPath(t *testing.T) {
-	for _, p := range []string{"/sap/bc/adt/programs/programs/zdemo", "/sap/bc/adt/programs/programs/%2fns%2fprog/source/main", "/sap/bc/adt/discovery/"} {
+	for _, p := range []string{"/sap/bc/adt/programs/programs/zdemo", "/sap/bc/adt/programs/programs/%2fns%2fprog/source/main", "/sap/bc/adt/discovery/", "/sap/bc/adt/programs/programs/%2FNS%2Fprog"} {
 		if err := CheckExtensionPath(p); err != nil {
 			t.Errorf("%q refused: %v", p, err)
 		}
 	}
 	for _, p := range []string{"", "sap/bc/adt/x", "/sap/opu/odata/x", "/sap/bc/adt/../../sap/opu", "/sap/bc/adt/./x", "/sap/bc/adt//x",
 		"/sap/bc/adt/x?sap-client=000", "/sap/bc/adt/x#f", "/sap/bc/adt/%2E%2E/x", "/sap/bc/adt/x\\..\\y", "/sap/bc/adt/x\x00", "/sap/bc/adt/x%00",
+		"/sap/bc/adt/%63ts/transportrequests", "/sap/bc/adt/x%41", "/sap/bc/adt/x%2", "/sap/bc/adt/x%", "/sap/bc/adt/x%2f%3c",
 		"//evil.example/sap/bc/adt/x", "http://evil.example/sap/bc/adt/x"} {
 		if err := CheckExtensionPath(p); err == nil {
 			t.Errorf("%q accepted", p)

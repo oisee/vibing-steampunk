@@ -582,3 +582,65 @@ func TestExtensionSettingIsNamespacedAndReadOnly(t *testing.T) {
 		t.Errorf("System() = %+v", sys)
 	}
 }
+
+// Activate and Delete name the object in XML or a URL: a dot segment, an
+// escape other than %2f, or an XML-special character is refused before the
+// wire.
+func TestExtensionTypedWritesRefuseUnsafeObjectURLs(t *testing.T) {
+	for _, u := range []string{
+		gateObjectURL + `"/><adtcore:objectReference adtcore:uri="/sap/bc/adt/programs/programs/zforeign`,
+		gateObjectURL + "<x>", gateObjectURL + "&amp;", gateObjectURL + "'",
+		"/sap/bc/adt/programs/programs/zdemo_report/../zforeign",
+		"/sap/bc/adt/oo/classes/zcl_demo/includes/%2e%2e/%2e%2e/zcl_foreign",
+		"/sap/bc/adt/programs/programs/zdemo%5creport",
+		"/sap/bc/adt/programs/programs/zdemo\\report",
+		"/sap/opu/odata/x",
+	} {
+		for name, call := range map[string]func(context.Context, mcpext.Env) error{
+			"Activate": func(ctx context.Context, e mcpext.Env) error {
+				_, err := e.Activate(ctx, u, "ZDEMO_REPORT")
+				return err
+			},
+			"Delete": func(ctx context.Context, e mcpext.Env) error { return e.Delete(ctx, u, "") },
+		} {
+			e, sap := adtGate(t, Config{}, mcpext.Mutate, adt.OpUpdate)
+			if err := call(context.Background(), e); err == nil {
+				t.Errorf("%s %q accepted", name, u)
+			}
+			if got := sap.take(); len(got) != 0 {
+				t.Errorf("%s %q sent %v", name, u, got)
+			}
+		}
+	}
+	e, sap := adtGate(t, Config{}, mcpext.Mutate, adt.OpUpdate)
+	if _, err := e.Activate(context.Background(), gateObjectURL, `ZDEMO"/><x a="`); err == nil {
+		t.Error("an XML-special object name was accepted")
+	}
+	if got := sap.take(); len(got) != 0 {
+		t.Errorf("refused activation sent %v", got)
+	}
+}
+
+// An escaped CTS path cannot slip past the transport read gate.
+func TestExtensionEscapedCTSPathRefused(t *testing.T) {
+	for _, p := range []string{"/sap/bc/adt/%63ts/transportrequests", "/sap/bc/adt/%43TS/transportrequests", "/sap/bc/adt/c%74s/transportrequests"} {
+		e, sap := adtGate(t, Config{}, mcpext.Read, adt.OpRead)
+		if _, err := e.ADT(context.Background(), mcpext.Request{Path: p}); err == nil {
+			t.Errorf("%s accepted", p)
+		}
+		if got := sap.take(); len(got) != 0 {
+			t.Errorf("%s sent %v", p, got)
+		}
+	}
+}
+
+// RunJob runs whatever its report does, in any package: under
+// --allowed-packages it fails closed before dialling.
+func TestExtensionRunJobFailsClosedUnderAllowedPackages(t *testing.T) {
+	e, dials := rfcGate(t, Config{AllowedPackages: []string{"$TMP"}}, mcpext.Execute, adt.OpWorkflow)
+	_, err := e.RunJob(rfcCtx(t), mcpext.JobRequest{Report: "ZDEMO_REPORT"})
+	wantRefusal(t, "RunJob under --allowed-packages", err, "--allowed-packages")
+	if n := dials(); n != 0 {
+		t.Errorf("refused job dialled %d time(s)", n)
+	}
+}
