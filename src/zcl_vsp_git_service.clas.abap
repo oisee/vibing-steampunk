@@ -1116,7 +1116,9 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
           lv_zip      TYPE xstring,
           ls_params   TYPE ty_import_params,
           ls_result   TYPE ty_result,
-          lv_key      TYPE indx-srtfd.
+          lv_key      TYPE indx-srtfd,
+          lv_found    TYPE abap_bool,
+          lv_old      TYPE abap_bool.
 
     CALL FUNCTION 'GET_JOB_RUNTIME_INFO'
       IMPORTING
@@ -1156,14 +1158,24 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
 
     " The zip and the parameters, taken once.
     lv_key = |VSPGITZ{ lv_jobcount }|.
-    IMPORT zip = lv_zip params = ls_params FROM DATABASE indx(zv) ID lv_key.
-    DATA(lv_found) = xsdbool( sy-subrc = 0 ).
+    " A ticket written by an older ZADT_VSP has another params layout.
+    TRY.
+        IMPORT zip = lv_zip params = ls_params FROM DATABASE indx(zv) ID lv_key.
+        lv_found = xsdbool( sy-subrc = 0 ).
+      CATCH cx_sy_import_mismatch_error.
+        lv_found = abap_true.
+        lv_old = abap_true.
+    ENDTRY.
     DELETE FROM DATABASE indx(zv) ID lv_key.
     COMMIT WORK.
     IF lv_found = abap_false.
       ls_result-outcome = `refused`.
       ls_result-code = `TICKET_MISSING`.
       ls_result-message = `The zip of this job is not in INDX(ZV); nothing was imported.`.
+    ELSEIF lv_old = abap_true.
+      ls_result-outcome = `refused`.
+      ls_result-code = `TICKET_MISMATCH`.
+      ls_result-message = `The ticket of this job does not fit this ZADT_VSP: it was written by an older ZADT_VSP. Re-run the import; nothing was imported.`.
     ELSEIF sha_b64( sha256( lv_zip ) ) <> condense( CONV string( iv_zip_sha ) )
         OR meta_sha( ls_params ) <> condense( CONV string( iv_meta_sha ) )
         OR ls_params-package <> ls_result-package.
