@@ -89,9 +89,9 @@ running. The checks happen before anything is sent.
 
 | Call | Read action | Mutate or Execute action |
 |------|-------------|--------------------------|
-| `ADT` | GET and HEAD, plus a core list of read POSTs (data preview, check runs, where-used, node structure, navigation, pretty printer, type hierarchy, code completion). Anything else is refused. Data preview also needs `OpFreeSQL`, so `--block-free-sql` refuses it. | GET and HEAD as for a read. A write runs the core mutation gate: the declared `Op` against the safety configuration, then, with `--allowed-packages`, the package check. The core resolves the package from `ObjectURL`, or checks `Package` on a create. A package it cannot verify is refused. In a stateful request the lookup runs in the same session, so it cannot break a lock (#91). |
+| `ADT` | GET and HEAD, plus a core list of read POSTs (data preview, check runs, where-used, node structure, navigation, pretty printer, type hierarchy, code completion). Anything else is refused. Data preview also needs `OpFreeSQL`, so `--block-free-sql` refuses it. | GET and HEAD as for a read. A write runs the core mutation gate: the declared `Op` against the safety configuration, then, with `--allowed-packages`, the package check. The core resolves the package from `ObjectURL`, or checks `Package` on a create. A package it cannot verify is refused. A write with `ObjectURL` must target it: `Path` is `ObjectURL` or below it, and an activation's body names only objects under it, so the package checked is the package of what is written. In a stateful request the lookup runs in the same session, so it cannot break a lock (#91). |
 | `RFC` | Only `RFC_PING`, `RFC_SYSTEM_INFO`, `RFC_GET_FUNCTION_INTERFACE`, `DDIF_FIELDINFO_GET` and `RFC_READ_TABLE`. | Any function module, after the declared `Op` is checked on every call, so `--disallowed-ops` works per operation. |
-| `RunJob` | Refused. | Execute only, and checked as `OpWorkflow`: refused under `--read-only` and with `--disallowed-ops W`. |
+| `RunJob` | Refused. | Execute only, and checked as `OpWorkflow`: refused under `--read-only` and with `--disallowed-ops W`. Never an import-dispatcher report (below). |
 
 For every class, `RFC_READ_TABLE` with non-empty `OPTIONS` is a free query
 and checks `OpFreeSQL`.
@@ -104,12 +104,20 @@ A Mutate or Execute action declares one that `--read-only` blocks
 
 ### vsp never runs a transport import
 
-`CTS_API_IMPORT_CHANGE_REQUEST`, `TMS_MGR_IMPORT_TR_REQUEST`, `TMS_TP_IMPORT`
-and every `CTS_*` or `TMS_*` function module whose name contains `_IMPORT`
-are refused for every class, before any other check, whatever the flags
-say. The same denylist guards the built-in `SAP(action="rfc", op=call)`,
-`vsp rfc call` and `CallRFC`. Adding a request to the import queue is
-allowed; the import stays a human step in STMS. An extension that imports
+These function modules start or schedule an import and are refused for every
+class, before any other check and before logon, whatever the flags say:
+`CTS_API_IMPORT_CHANGE_REQUEST`, `TMS_MGR_IMPORT_TR_REQUEST`,
+`TMS_UI_IMPORT_TR_REQUEST`, `TMS_TP_IMPORT` and `TRINT_TP_INTERFACE` (raw
+tp, import included). The reports that drive an import, `RDDIMPDP` and
+`RDDIMPDP_CLIENT_<nnn>`, are refused the same way on every report and job
+path. The lists are exact, not a pattern: reading the import queue (for
+example `TMS_MGR_READ_IMPORT_QUEUE`) and adding a request to it (for example
+`TMS_MGR_FORWARD_TR_REQUEST`) are not imports, and only the ordinary class
+gates apply to them. The import itself stays a human step in STMS.
+
+The same lists guard the built-in `SAP(action="rfc", op=call)` and
+`op=run`, `vsp rfc call` and `vsp rfc run`, `CallRFC` and `RunReport` over
+ZADT_VSP, and the XBP job runner itself. An extension that imports
 transports cannot be served by v0, and that is intended.
 
 ## Other guarantees
@@ -134,13 +142,27 @@ Extensions are trusted native code in the vsp process; the gates catch
 mistakes in calls through Env, they are not a sandbox. Review and pin the
 extensions compiled into a binary.
 
-`pkg/mcpext` v0 is additive-only: new methods and fields may come, nothing
-is removed or changes meaning, and every API change is recorded in the
-CHANGELOG.
+`pkg/mcpext` v0 is additive-only for callers: new methods and fields may
+come, nothing is removed or changes meaning, and every API change is
+recorded in the CHANGELOG. A method added to `Env` would break an `Env`
+implemented outside vsp, so an outside implementation (a test double, an
+adapter) embeds `mcpext.UnimplementedEnv`, or builds on `mcpexttest.Env`,
+which embeds it. A method added later then answers `ErrNotImplemented`
+until the implementation overrides it.
 
 ## Not supported
 
 Extensions are compiled in, not loaded at run time: Go plugins do not work on
 Windows. Outside v0: CLI subcommands, async tasks, raw or dedicated
-connections, ZADT_VSP access, and an exported mutation gate. In particular, a transport-import extension cannot be served
-by v0.
+connections, ZADT_VSP access, and an exported mutation gate.
+
+## The first four extensions on v0
+
+What the extensions proposed with #340 can and cannot do on v0:
+
+| Extension | Can do on v0 | Cannot do on v0 | Why |
+|---|---|---|---|
+| classic-badi | Read the classic BAdI tables through `RFC_READ_TABLE` and ADT GETs (Read actions). Create a scratch report in an allowed package (Mutate, `OpCreate` with `Package`). Run it with `RunJob` (Execute, `OpWorkflow`). | Use raw XMI/XBP sessions, call non-read function modules from a Read action, or use ZADT_VSP. | Raw clients are gone; a Read action gets only the core read FMs; `RunJob` covers the job path, cleanup included. |
+| idoc-types | The same read, scratch-report and job path. Segment and type metadata through `RFC_READ_TABLE`, `DDIF_FIELDINFO_GET` and `RFC_GET_FUNCTION_INTERFACE`. | Call IDoc BAPIs from a Read action, or hold a long dedicated RFC connection. | The read-FM allowlist; dedicated connections are not in v0. |
+| transport-import | Read system info, TPALOG and E070 rows (with `OPTIONS` only without `--block-free-sql`). From a Mutate or Execute action, read the import queue and add requests to it. | Start or schedule any import, run the import dispatcher, run async tasks, add CLI subcommands. | vsp never runs a transport import: the denylist runs first for every class. Async tasks and CLI subcommands are not in v0. |
+| forms | ADT reads. Writes and activation of form objects whose package the core resolves from `ObjectURL` (or a create with `Package`), under `--allowed-packages`. | Write an object whose package cannot be resolved under `--allowed-packages`, or use ZADT_VSP or CLI subcommands. | The package gate fails closed; ZADT_VSP and CLI subcommands are not in v0. |
