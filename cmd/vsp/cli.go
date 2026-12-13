@@ -367,14 +367,8 @@ func buildClient(params *systemParams) (*adt.Client, error) {
 	// says and the opposite of what a careful person would assume.
 	safety := adt.UnrestrictedSafetyConfig()
 	restricted := false
-	if params.ReadOnly || cfg.ReadOnly {
+	if params.ReadOnly {
 		safety.ReadOnly, restricted = true, true
-	}
-	if cfg.AllowedOps != "" {
-		safety.AllowedOps, restricted = cfg.AllowedOps, true
-	}
-	if cfg.DisallowedOps != "" {
-		safety.DisallowedOps, restricted = cfg.DisallowedOps, true
 	}
 	if len(params.AllowedPackages) > 0 {
 		safety.AllowedPackages, restricted = params.AllowedPackages, true

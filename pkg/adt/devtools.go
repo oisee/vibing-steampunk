@@ -173,11 +173,25 @@ type InactiveObjectRecord struct {
 	Transport *InactiveObject `json:"transport,omitempty"`
 }
 
+// ActivateExisting activates an existing object through the full mutation
+// gate: read-only and the operation filter first, then, with an allowed
+// package list, the package the object is in. Nothing is activated, and with
+// no package list nothing is sent, unless all of them pass. It is for a caller
+// that did not write the object itself (vsp source activate); the write
+// workflows gate the package at their write and call Activate.
+func (c *Client) ActivateExisting(ctx context.Context, objectURL, objectName string) (*ActivationResult, error) {
+	if err := c.checkMutation(ctx, MutationContext{Op: OpActivate, OpName: "Activate", ObjectURL: objectURL}); err != nil {
+		return nil, err
+	}
+	return c.Activate(ctx, objectURL, objectName)
+}
+
 // Activate activates one or more ABAP objects.
 // objectURL is the ADT URL of the object (e.g., "/sap/bc/adt/programs/programs/ZTEST")
 // objectName is the technical name (e.g., "ZTEST")
 func (c *Client) Activate(ctx context.Context, objectURL string, objectName string) (*ActivationResult, error) {
-	if err := c.checkMutation(ctx, MutationContext{Op: OpActivate, OpName: "Activate", ObjectURL: objectURL}); err != nil {
+	// Safety check
+	if err := c.checkSafety(OpActivate, "Activate"); err != nil {
 		return nil, err
 	}
 

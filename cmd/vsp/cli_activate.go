@@ -41,7 +41,7 @@ func runSourceActivate(cmd *cobra.Command, args []string) error {
 	}
 	ctx, cancel := withWriteBudget(cmd.Context(), budget)
 	defer cancel()
-	result, err := client.Activate(ctx, objectURL, name)
+	result, err := client.ActivateExisting(ctx, objectURL, name)
 	if err != nil {
 		return err
 	}
