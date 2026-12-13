@@ -33,29 +33,41 @@ type JobCall struct {
 	Refused error
 }
 
+// WriteCall records one typed write: Kind is CreateObject, WriteSource,
+// Activate or Delete; Target the object it names.
+type WriteCall struct {
+	Kind, Target string
+	Request      any
+	Refused      error
+}
+
 // Env is a fake mcpext.Env for a handler's own tests. Set the funcs the
 // handler uses; the rest answer "not configured".
 //
 // With Action set (its Class non-zero), the fake applies the core's class
-// rules for that action -- the same functions the server's Env runs: a Read
-// action gets only GET, HEAD and the core's read POSTs, only the core's read
-// function modules and no jobs; the transport-import denylist holds for
-// every class. The safety configuration (--read-only, --disallowed-ops,
+// rules for that action -- the same functions the server's Env runs: raw ADT
+// only GETs, HEADs and the core's read POSTs for every class; typed writes
+// only for Mutate and Execute; for a Read action only the core's read
+// function modules and no jobs; the RFC denylists for every class. The safety configuration (--read-only, --disallowed-ops,
 // --allowed-packages, ...) is the server's and is not modelled here.
 type Env struct {
 	// UnimplementedEnv answers any Env method added later until this fake
 	// implements it, so tests built on the fake keep compiling.
 	mcpext.UnimplementedEnv
-	Action     mcpext.Action
-	ADTFunc    func(context.Context, mcpext.Request) (*mcpext.Response, error)
-	RFCFunc    func(context.Context, string, map[string]any) (map[string]any, error)
-	JobFunc    func(context.Context, mcpext.JobRequest) (*mcpext.JobResult, error)
+	Action  mcpext.Action
+	ADTFunc func(context.Context, mcpext.Request) (*mcpext.Response, error)
+	RFCFunc func(context.Context, string, map[string]any) (map[string]any, error)
+	JobFunc func(context.Context, mcpext.JobRequest) (*mcpext.JobResult, error)
+	// WriteFunc answers every typed write the gate lets through; nil answers
+	// "not configured".
+	WriteFunc  func(context.Context, WriteCall) error
 	SystemInfo mcpext.SystemInfo
 	Settings   map[string]json.RawMessage
 	mu         sync.Mutex
 	ADTCalls   []ADTCall
 	RFCCalls   []RFCCall
 	JobCalls   []JobCall
+	WriteCalls []WriteCall
 	Logs       []string
 }
 
@@ -112,6 +124,44 @@ func (e *Env) RunJob(ctx context.Context, job mcpext.JobRequest) (*mcpext.JobRes
 	return e.JobFunc(ctx, job)
 }
 
+func (e *Env) write(ctx context.Context, c WriteCall) error {
+	if e.gated() {
+		c.Refused = mcp.CheckExtensionMutation(e.Action, c.Kind)
+	}
+	e.mu.Lock()
+	e.WriteCalls = append(e.WriteCalls, c)
+	e.mu.Unlock()
+	if c.Refused != nil {
+		return c.Refused
+	}
+	if e.WriteFunc == nil {
+		return fmt.Errorf("mcpexttest: no writes configured")
+	}
+	return e.WriteFunc(ctx, c)
+}
+
+func (e *Env) CreateObject(ctx context.Context, req mcpext.CreateRequest) error {
+	return e.write(ctx, WriteCall{Kind: "CreateObject", Target: req.Type + " " + req.Name, Request: req})
+}
+
+func (e *Env) WriteSource(ctx context.Context, req mcpext.WriteRequest) (*mcpext.WriteResult, error) {
+	if err := e.write(ctx, WriteCall{Kind: "WriteSource", Target: req.Type + " " + req.Name, Request: req}); err != nil {
+		return nil, err
+	}
+	return &mcpext.WriteResult{Success: true, Mode: req.Mode}, nil
+}
+
+func (e *Env) Activate(ctx context.Context, objectURL, name string) (*mcpext.ActivateResult, error) {
+	if err := e.write(ctx, WriteCall{Kind: "Activate", Target: objectURL}); err != nil {
+		return nil, err
+	}
+	return &mcpext.ActivateResult{Success: true}, nil
+}
+
+func (e *Env) Delete(ctx context.Context, objectURL, transport string) error {
+	return e.write(ctx, WriteCall{Kind: "Delete", Target: objectURL})
+}
+
 // Refusals lists every call the gate refused, one line each.
 func (e *Env) Refusals() []string {
 	e.mu.Lock()
@@ -125,6 +175,11 @@ func (e *Env) Refusals() []string {
 	for _, c := range e.RFCCalls {
 		if c.Refused != nil {
 			out = append(out, fmt.Sprintf("RFC %s: %v", c.FM, c.Refused))
+		}
+	}
+	for _, c := range e.WriteCalls {
+		if c.Refused != nil {
+			out = append(out, fmt.Sprintf("%s %s: %v", c.Kind, c.Target, c.Refused))
 		}
 	}
 	for _, c := range e.JobCalls {

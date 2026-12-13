@@ -27,6 +27,18 @@ func (UnimplementedEnv) ADT(context.Context, Request) (*Response, error) {
 	return nil, ErrNotImplemented
 }
 
+func (UnimplementedEnv) CreateObject(context.Context, CreateRequest) error { return ErrNotImplemented }
+
+func (UnimplementedEnv) WriteSource(context.Context, WriteRequest) (*WriteResult, error) {
+	return nil, ErrNotImplemented
+}
+
+func (UnimplementedEnv) Activate(context.Context, string, string) (*ActivateResult, error) {
+	return nil, ErrNotImplemented
+}
+
+func (UnimplementedEnv) Delete(context.Context, string, string) error { return ErrNotImplemented }
+
 func (UnimplementedEnv) RFC(context.Context, string, map[string]any) (map[string]any, error) {
 	return nil, ErrNotImplemented
 }

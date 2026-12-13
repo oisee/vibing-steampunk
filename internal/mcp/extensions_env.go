@@ -1,15 +1,13 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"encoding/xml"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 
 	openrfc "github.com/oisee/open-rfc-go/rfc"
@@ -26,12 +24,20 @@ import (
 // hands out the ADT client, the RFC client, cookies, credentials or the
 // safety configuration.
 //
+// v0 keeps raw ADT read-only for every class. Repository writes go through
+// typed methods that call the core's own gated client methods (CreateObject,
+// WriteSource, ActivateGated, DeleteObjectGated), so checkMutation, the
+// package allowlist, the transport checks, the lock session (#91) and the
+// operation filters apply exactly as they do for the built-in tools.
+//
 // The checks come in two layers:
 //   - the class rules (CheckExtensionADT, CheckExtensionRFC,
-//     CheckExtensionJob) depend only on the action and the request, so
-//     mcpexttest's fake Env applies the very same functions;
+//     CheckExtensionJob, CheckExtensionMutation) depend only on the action
+//     and the request, so mcpexttest's fake Env applies the very same
+//     functions;
 //   - the safety configuration (--read-only, --allowed-ops/--disallowed-ops,
-//     --block-free-sql, --allowed-packages) is applied by serverEnv on top.
+//     --block-free-sql, --allowed-packages, transports) is applied by
+//     serverEnv and by the core client methods on top.
 
 type serverEnv struct {
 	s      *Server
@@ -39,14 +45,14 @@ type serverEnv struct {
 	ext    string
 }
 
-// extensionReadPOSTs are the POSTs a Read action may send: a subset of the
-// read-only invariant's readPOSTs, smaller on purpose -- no test runs, debug
-// verbs or unlocks until each has a scoped API.
+// extensionReadPOSTs are the POSTs any action may send through raw ADT: a
+// subset of the read-only invariant's readPOSTs, smaller on purpose -- no
+// test runs, debug verbs, class runs or unlocks. Matched without case.
 var extensionReadPOSTs = map[string]bool{
 	"/sap/bc/adt/datapreview/freestyle":                        true,
 	"/sap/bc/adt/datapreview/ddic":                             true,
 	"/sap/bc/adt/checkruns":                                    true,
-	"/sap/bc/adt/repository/informationsystem/usageReferences": true,
+	"/sap/bc/adt/repository/informationsystem/usagereferences": true,
 	"/sap/bc/adt/repository/nodestructure":                     true,
 	"/sap/bc/adt/navigation/target":                            true,
 	"/sap/bc/adt/abapsource/prettyprinter":                     true,
@@ -62,15 +68,7 @@ var extensionFreeSQLPOSTs = map[string]bool{
 	"/sap/bc/adt/datapreview/ddic":      true,
 }
 
-// extensionGenericExecFMs run whatever code or command they are handed, so no
-// declared class or Op can describe them: refused for every class.
-var extensionGenericExecFMs = map[string]bool{
-	"RFC_ABAP_INSTALL_AND_RUN":    true, // generates and runs ABAP source passed in
-	"RFC_ABAP_INSTALL_AND_RUN_EX": true,
-	"SXPG_COMMAND_EXECUTE":        true, // runs an OS command
-	"SXPG_COMMAND_EXECUTE_LONG":   true,
-	"SXPG_CALL_SYSTEM":            true,
-}
+const extensionCTSPrefix = "/sap/bc/adt/cts/"
 
 // extensionReadFMs are the function modules a Read action may call.
 var extensionReadFMs = map[string]bool{
@@ -81,6 +79,50 @@ var extensionReadFMs = map[string]bool{
 	"RFC_READ_TABLE":             true,
 }
 
+// extensionDeniedFMs are refused for every class: they run code, commands,
+// jobs or transactions they are handed, or write programs, so no declared
+// class or operation describes them. Jobs go through RunJob, programs
+// through WriteSource.
+var extensionDeniedFMs = map[string]bool{
+	"RFC_ABAP_INSTALL_AND_RUN":    true, // generates and runs ABAP source passed in
+	"RFC_ABAP_INSTALL_AND_RUN_EX": true,
+	"SXPG_COMMAND_EXECUTE":        true, // OS commands
+	"SXPG_COMMAND_EXECUTE_LONG":   true,
+	"SXPG_CALL_SYSTEM":            true,
+	"JOB_OPEN":                    true, // background jobs outside RunJob
+	"JOB_SUBMIT":                  true,
+	"JOB_CLOSE":                   true,
+	"SUBST_START_REPORT_IN_BATCH": true,
+	"RPY_PROGRAM_INSERT":          true, // program writers outside WriteSource
+	"RPY_PROGRAM_UPDATE":          true,
+	"RPY_INCLUDE_INSERT":          true,
+	"RPY_INCLUDE_UPDATE":          true,
+	"RPY_FUNCTIONMODULE_INSERT":   true,
+	"RPY_FUNCTIONMODULE_UPDATE":   true,
+	"RS_FUNCTIONMODULE_INSERT":    true,
+	"RS_FUNCTION_POOL_INSERT":     true,
+	"INSERT_REPORT":               true,
+}
+
+// extensionFMName is the shape a function module name must have.
+var extensionFMName = regexp.MustCompile(`^[A-Z0-9_/]+$`)
+
+// extensionDeniedFM reports why a function module is refused to every
+// extension, or "" when it is not.
+func extensionDeniedFM(fm string) string {
+	switch {
+	case extensionDeniedFMs[fm]:
+		return "it runs code, jobs or commands, or writes programs, outside the gated Env methods"
+	case strings.HasPrefix(fm, "BAPI_XBP_"):
+		return "background jobs go through RunJob"
+	case strings.Contains(fm, "CALL_TRANSACTION"):
+		return "it runs a transaction"
+	case strings.HasPrefix(fm, "RPY_") && (strings.HasSuffix(fm, "_INSERT") || strings.HasSuffix(fm, "_UPDATE")):
+		return "it writes repository objects outside the gated Env methods"
+	}
+	return ""
+}
+
 func extensionMethod(m string) string {
 	m = strings.ToUpper(strings.TrimSpace(m))
 	if m == "" {
@@ -89,17 +131,16 @@ func extensionMethod(m string) string {
 	return m
 }
 
-// CheckExtensionADT applies the class rules to one Env.ADT request of the
-// action a: a local ADT path, only Accept and Content-Type headers, no sap-*
-// query parameter (the client, user and language are the server's), and for
-// a Read action only GET, HEAD and the core's read POSTs. It sends nothing.
+// CheckExtensionADT applies the class rules to one Env.ADT request. Raw ADT
+// is read-only for every class: GET, HEAD and the core's read POSTs, on a
+// local ADT path, with only Accept and Content-Type headers and no sap-*
+// query parameter (the client, user and language are the server's). It sends
+// nothing.
 func CheckExtensionADT(a mcpext.Action, req mcpext.Request) error {
-	method := extensionMethod(req.Method)
-	switch method {
-	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodDelete:
-	default:
-		return fmt.Errorf("extension ADT method %s is not supported", method)
+	if a.Class != mcpext.Read && a.Class != mcpext.Mutate && a.Class != mcpext.Execute {
+		return fmt.Errorf("extension action of unknown class %d refuses ADT", int(a.Class))
 	}
+	method := extensionMethod(req.Method)
 	if err := adt.CheckExtensionPath(req.Path); err != nil {
 		return err
 	}
@@ -113,241 +154,62 @@ func CheckExtensionADT(a mcpext.Action, req mcpext.Request) error {
 			return fmt.Errorf("extension ADT query parameter %q is not allowed: the client, user and language are the server's", k)
 		}
 	}
-	if a.Class == mcpext.Read {
-		if method == http.MethodGet || method == http.MethodHead || (method == http.MethodPost && isExtensionReadPOST(req.Path)) {
-			return nil
-		}
-		return fmt.Errorf("read extension action refuses ADT %s %s", method, req.Path)
-	}
-	if method == http.MethodGet || method == http.MethodHead {
+	if method == http.MethodGet || method == http.MethodHead || (method == http.MethodPost && isExtensionReadPOST(req.Path)) {
 		return nil
 	}
-	if a.Class != mcpext.Mutate && a.Class != mcpext.Execute {
-		return fmt.Errorf("extension action of unknown class %d refuses ADT %s", int(a.Class), method)
-	}
-	if req.LockHandle != "" && !req.Stateful {
-		return fmt.Errorf("extension ADT: a lock handle needs a stateful request")
-	}
-	if req.Package != "" {
-		return checkCreate(a, method, req)
-	}
-	if req.ObjectURL == "" && writesAnObject(method, req) {
-		return fmt.Errorf("extension ADT %s %s changes an existing object: give its ObjectURL, so the package gate judges it", method, req.Path)
-	}
-	if req.ObjectURL != "" {
-		return checkWriteTarget(req)
-	}
-	return nil
-}
-
-// writesAnObject reports whether a write changes an existing object: PUT,
-// DELETE, an _action (LOCK, UNLOCK, ...) or an activation.
-func writesAnObject(method string, req mcpext.Request) bool {
-	if method == http.MethodPut || method == http.MethodDelete || req.Path == extensionActivationPath {
-		return true
-	}
-	for k := range req.Query {
-		if strings.EqualFold(strings.TrimSpace(k), "_action") {
-			return true
-		}
-	}
-	return false
-}
-
-// checkCreate accepts an explicit Package only for what it can vouch for: a
-// create, that is an OpCreate action's POST to a collection, with no
-// ObjectURL and no _action, whose body's adtcore:packageRef names that very
-// package. Anything else would let the package of a new object vouch for an
-// existing one.
-func checkCreate(a mcpext.Action, method string, req mcpext.Request) error {
-	if a.Op != adt.OpCreate {
-		return fmt.Errorf("extension ADT: an explicit Package is only accepted for a create (OpCreate); give ObjectURL for an existing object")
-	}
-	if method != http.MethodPost || req.ObjectURL != "" || writesAnObject(method, req) || strings.HasPrefix(req.Path, extensionCTSPrefix) {
-		return fmt.Errorf("extension ADT: an explicit Package is only accepted for a POST that creates an object, not %s %s", method, req.Path)
-	}
-	refs, err := packageRefs(req.Body)
-	if err != nil {
-		return fmt.Errorf("extension ADT create: %w", err)
-	}
-	for _, r := range refs {
-		if !strings.EqualFold(strings.TrimSpace(r), strings.TrimSpace(req.Package)) {
-			return fmt.Errorf("extension ADT create: the body puts the object in package %s, not in Package %s", r, req.Package)
-		}
-	}
-	return nil
-}
-
-// packageRefs reads the adtcore:packageRef names of a create body. A body
-// that does not parse, or names no package, is refused.
-func packageRefs(body []byte) ([]string, error) {
-	dec := xml.NewDecoder(bytes.NewReader(body))
-	var refs []string
-	for {
-		tok, err := dec.Token()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("the body does not parse as XML: %w", err)
-		}
-		el, ok := tok.(xml.StartElement)
-		if !ok || !strings.EqualFold(el.Name.Local, "packageRef") {
-			continue
-		}
-		if el.Name.Space != adtCoreNS {
-			return nil, fmt.Errorf("packageRef in namespace %q cannot be checked", el.Name.Space)
-		}
-		name := ""
-		for _, at := range el.Attr {
-			if at.Name.Local == "name" && (at.Name.Space == adtCoreNS || at.Name.Space == "") {
-				name = at.Value
-			}
-		}
-		if name == "" {
-			return nil, fmt.Errorf("a packageRef names no package")
-		}
-		refs = append(refs, name)
-	}
-	if len(refs) == 0 {
-		return nil, fmt.Errorf("the body names no adtcore:packageRef to check against Package")
-	}
-	return refs, nil
-}
-
-const extensionCTSPrefix = "/sap/bc/adt/cts/"
-
-// extensionCorrNr lifts the transport request a write names (corrNr, in any
-// case) out of the query, so the core's transport checks see it. Two
-// different requests in one call are refused.
-func extensionCorrNr(req mcpext.Request) (string, error) {
-	tr := ""
-	for k, vs := range req.Query {
-		if !strings.EqualFold(strings.TrimSpace(k), "corrNr") {
-			continue
-		}
-		for _, v := range vs {
-			v = strings.ToUpper(strings.TrimSpace(v))
-			if v == "" {
-				continue
-			}
-			if tr != "" && tr != v {
-				return "", fmt.Errorf("extension ADT names two transport requests, %s and %s", tr, v)
-			}
-			tr = v
-		}
-	}
-	return tr, nil
-}
-
-// checkWriteTarget ties a write to the object the package gate judges: the
-// Path must be ObjectURL or sit below it, so the package checked is the
-// package of what is written. An activation names its objects in the body;
-// each of them must sit under ObjectURL.
-func checkWriteTarget(req mcpext.Request) error {
-	obj := strings.TrimRight(req.ObjectURL, "/")
-	if err := adt.CheckExtensionPath(obj); err != nil {
-		return fmt.Errorf("extension ADT ObjectURL: %w", err)
-	}
-	if req.Path == extensionActivationPath {
-		uris, err := activationURIs(req.Body)
-		if err != nil {
-			return fmt.Errorf("extension ADT activation: %w", err)
-		}
-		for _, u := range uris {
-			if !underObject(u, obj) {
-				return fmt.Errorf("extension ADT activation of %s is not under ObjectURL %s", u, obj)
-			}
-		}
-		return nil
-	}
-	if !underObject(req.Path, obj) {
-		return fmt.Errorf("extension ADT %s %s does not write ObjectURL %s: the package gate must judge the object written", extensionMethod(req.Method), req.Path, obj)
-	}
-	return nil
-}
-
-const extensionActivationPath = "/sap/bc/adt/activation"
-
-const adtCoreNS = "http://www.sap.com/adt/core"
-
-// activationURIs reads the objects an activation body names: every uri
-// attribute in the ADT core namespace, whatever its prefix or quoting. A body
-// that does not parse, a uri attribute outside that namespace, an object
-// reference without one, or a body naming nothing is refused: what cannot be
-// checked is not sent.
-func activationURIs(body []byte) ([]string, error) {
-	dec := xml.NewDecoder(bytes.NewReader(body))
-	var uris []string
-	for {
-		tok, err := dec.Token()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("the body does not parse as XML: %w", err)
-		}
-		el, ok := tok.(xml.StartElement)
-		if !ok {
-			continue
-		}
-		found := false
-		for _, at := range el.Attr {
-			if !strings.EqualFold(at.Name.Local, "uri") {
-				continue
-			}
-			if at.Name.Space != adtCoreNS {
-				return nil, fmt.Errorf("uri attribute %q of <%s> is not in the ADT core namespace, so it cannot be checked", at.Name.Space+":"+at.Name.Local, el.Name.Local)
-			}
-			uris = append(uris, at.Value)
-			found = true
-		}
-		if strings.EqualFold(el.Name.Local, "objectReference") && !found {
-			return nil, fmt.Errorf("an objectReference names no adtcore:uri, so it cannot be checked")
-		}
-	}
-	if len(uris) == 0 {
-		return nil, fmt.Errorf("the body names no object (adtcore:uri) to check against ObjectURL")
-	}
-	return uris, nil
-}
-
-// underObject reports whether path is obj or below it. ADT object URLs are
-// compared without case: SAP lower-cases names in them, callers do not
-// always.
-func underObject(path, obj string) bool {
-	if i := strings.IndexAny(path, "?#"); i >= 0 {
-		path = path[:i]
-	}
-	p, o := strings.ToLower(path), strings.ToLower(obj)
-	return p == o || strings.HasPrefix(p, o+"/")
+	return fmt.Errorf("extension ADT refuses %s %s: raw ADT is read-only; write with CreateObject, WriteSource, Activate or Delete", method, req.Path)
 }
 
 func isExtensionReadPOST(path string) bool {
-	if extensionReadPOSTs[path] {
+	p := strings.ToLower(path)
+	if extensionReadPOSTs[p] {
 		return true
 	}
-	for _, p := range extensionReadPOSTPrefixes {
-		if strings.HasPrefix(path, p) {
+	for _, pre := range extensionReadPOSTPrefixes {
+		if strings.HasPrefix(p, pre) {
 			return true
 		}
 	}
 	return false
 }
 
-// CheckExtensionRFC applies the class rules to one Env.RFC call of the action
-// a. The transport-import denylist comes first, for every class; a Read
-// action may then call only the core's read function modules.
-func CheckExtensionRFC(a mcpext.Action, fm string) error {
+// CheckExtensionMutation applies the class rules to a typed write: Mutate
+// and Execute actions only. The operation, package and transport checks are
+// the core client method's own.
+func CheckExtensionMutation(a mcpext.Action, what string) error {
+	if a.Class != mcpext.Mutate && a.Class != mcpext.Execute {
+		return fmt.Errorf("%s needs a Mutate or Execute action, not %s", what, a.Class)
+	}
+	return nil
+}
+
+// normalizeFM trims and upper-cases a function module name and refuses one
+// that is not made of A-Z, 0-9, _ and /.
+func normalizeFM(fm string) (string, error) {
 	fm = strings.ToUpper(strings.TrimSpace(fm))
+	if fm == "" {
+		return "", fmt.Errorf("extension RFC: a function module name is required")
+	}
+	if !extensionFMName.MatchString(fm) {
+		return "", fmt.Errorf("extension RFC: %q is not a function module name (A-Z, 0-9, _ and / only)", fm)
+	}
+	return fm, nil
+}
+
+// CheckExtensionRFC applies the class rules to one Env.RFC call of the action
+// a. The name must be well formed; the transport-import denylist and the
+// extension denylist come first, for every class; a Read action may then call
+// only the core's read function modules.
+func CheckExtensionRFC(a mcpext.Action, fm string) error {
+	fm, err := normalizeFM(fm)
+	if err != nil {
+		return err
+	}
 	if err := adt.RefuseTransportImport(fm); err != nil {
 		return err
 	}
-	if fm == "" {
-		return fmt.Errorf("extension RFC: a function module name is required")
-	}
-	if extensionGenericExecFMs[fm] {
-		return fmt.Errorf("extension RFC refuses %s: it runs arbitrary code, which no declared class or operation describes", fm)
+	if why := extensionDeniedFM(fm); why != "" {
+		return fmt.Errorf("extension RFC refuses %s: %s", fm, why)
 	}
 	switch a.Class {
 	case mcpext.Read:
@@ -387,26 +249,17 @@ func (e serverEnv) ADT(ctx context.Context, req mcpext.Request) (*mcpext.Respons
 	if err := e.safety().CheckOperation(e.action.Op, e.opName("ADT")); err != nil {
 		return nil, err
 	}
-	transport, err := extensionCorrNr(req)
-	if err != nil {
-		return nil, err
-	}
-	write := e.action.Class != mcpext.Read && method != http.MethodGet && method != http.MethodHead
-	op := e.action.Op
-	// Transport management is OpTransport whatever the action declared, so
-	// --enable-transports, --transport-read-only and --allowed-transports hold
-	// for it, as for the built-in transport tools.
-	if strings.HasPrefix(req.Path, extensionCTSPrefix) {
-		op = adt.OpTransport
-		if err := e.safety().CheckOperation(adt.OpTransport, e.opName("ADT "+req.Path)); err != nil {
-			return nil, err
-		}
-		if err := e.safety().CheckTransport(transport, e.opName("ADT "+req.Path), write); err != nil {
-			return nil, err
-		}
-	}
-	if method == http.MethodPost && extensionFreeSQLPOSTs[req.Path] {
+	lower := strings.ToLower(req.Path)
+	if method == http.MethodPost && extensionFreeSQLPOSTs[lower] {
 		if err := e.safety().CheckOperation(adt.OpFreeSQL, e.opName("data preview")); err != nil {
+			return nil, err
+		}
+	}
+	// Reading transport requests is a transport operation, as for the
+	// built-in transport tools: it needs --enable-transports (or
+	// --allow-transportable-edits for reads).
+	if strings.HasPrefix(lower, extensionCTSPrefix) {
+		if err := e.safety().CheckTransport("", e.opName("ADT "+req.Path), false); err != nil {
 			return nil, err
 		}
 	}
@@ -418,16 +271,7 @@ func (e serverEnv) ADT(ctx context.Context, req mcpext.Request) (*mcpext.Respons
 			contentType = v
 		}
 	}
-	var mutation *adt.MutationContext
-	if write {
-		// The core mutation gate: the operation again, then the package
-		// allowlist, which resolves ObjectURL (or checks Package on a create)
-		// and refuses what it cannot verify, then the transport: a corrNr
-		// needs --allow-transportable-edits and must pass --allowed-transports.
-		mutation = &adt.MutationContext{Op: op, OpName: e.opName("ADT " + method),
-			ObjectURL: req.ObjectURL, Package: req.Package, LockHandle: req.LockHandle, Transport: transport}
-	}
-	r, err := e.s.adtClient.ExtensionRequest(ctx, method, req.Path, req.Query, accept, contentType, req.Body, req.Stateful, mutation)
+	r, err := e.s.adtClient.ExtensionRequest(ctx, method, req.Path, req.Query, accept, contentType, req.Body, req.Stateful)
 	if err != nil {
 		return nil, err
 	}
@@ -463,20 +307,106 @@ var extensionResponseHeaderAllow = map[string]bool{
 	"Content-Type": true, "Content-Length": true, "Location": true, "Etag": true, "Last-Modified": true,
 }
 
+// The typed writes. Each checks the class, then the declared Op, then calls
+// the core client method, whose own gate checks its operation, the package
+// allowlist and the transport. The context drops any "package already
+// checked" mark first.
+
+func (e serverEnv) mutationGate(ctx context.Context, what string) (context.Context, error) {
+	if err := CheckExtensionMutation(e.action, what); err != nil {
+		return nil, err
+	}
+	if err := e.safety().CheckOperation(e.action.Op, e.opName(what)); err != nil {
+		return nil, err
+	}
+	return adt.WithoutMutationMarks(ctx), nil
+}
+
+func (e serverEnv) CreateObject(ctx context.Context, req mcpext.CreateRequest) error {
+	ctx, err := e.mutationGate(ctx, "CreateObject")
+	if err != nil {
+		return err
+	}
+	return e.s.adtClient.CreateObject(ctx, adt.CreateObjectOptions{
+		ObjectType: adt.CreatableObjectType(strings.ToUpper(strings.TrimSpace(req.Type))), Name: req.Name,
+		Description: req.Description, PackageName: req.Package, Transport: req.Transport, ParentName: req.Parent,
+	})
+}
+
+func (e serverEnv) WriteSource(ctx context.Context, req mcpext.WriteRequest) (*mcpext.WriteResult, error) {
+	ctx, err := e.mutationGate(ctx, "WriteSource")
+	if err != nil {
+		return nil, err
+	}
+	mode := adt.WriteSourceMode(strings.ToLower(strings.TrimSpace(req.Mode)))
+	switch mode {
+	case "", adt.WriteModeUpsert, adt.WriteModeCreate, adt.WriteModeUpdate:
+	default:
+		return nil, fmt.Errorf("WriteSource: mode %q is not upsert, create or update", req.Mode)
+	}
+	r, err := e.s.adtClient.WriteSource(ctx, strings.ToUpper(strings.TrimSpace(req.Type)), req.Name, req.Source, &adt.WriteSourceOptions{
+		Mode: mode, Package: req.Package, Description: req.Description, Transport: req.Transport,
+	})
+	if r == nil {
+		return nil, err
+	}
+	out := &mcpext.WriteResult{ObjectURL: r.ObjectURL, Mode: r.Mode, Transport: r.Transport, Success: r.Success}
+	if r.Activation != nil {
+		out.Messages = r.Activation.MessageLines(adt.ActivationMessageLimit)
+	}
+	if err == nil {
+		err = adt.WriteSourceResultError(r)
+	}
+	return out, err
+}
+
+func (e serverEnv) Activate(ctx context.Context, objectURL, name string) (*mcpext.ActivateResult, error) {
+	ctx, err := e.mutationGate(ctx, "Activate")
+	if err != nil {
+		return nil, err
+	}
+	r, err := e.s.adtClient.ActivateGated(ctx, objectURL, name)
+	if r == nil {
+		return nil, err
+	}
+	out := &mcpext.ActivateResult{Success: r.Success, Messages: r.MessageLines(adt.ActivationMessageLimit)}
+	if err == nil {
+		err = adt.ActivationResultError(r)
+	}
+	return out, err
+}
+
+func (e serverEnv) Delete(ctx context.Context, objectURL, transport string) error {
+	ctx, err := e.mutationGate(ctx, "Delete")
+	if err != nil {
+		return err
+	}
+	note, err := e.s.adtClient.DeleteObjectGated(ctx, objectURL, transport)
+	if err == nil && note != "" {
+		e.Logf("%s", note)
+	}
+	return err
+}
+
 func (e serverEnv) RFC(ctx context.Context, fm string, params map[string]any) (_ map[string]any, rfcErr error) {
 	if err := CheckExtensionRFC(e.action, fm); err != nil {
 		return nil, err
 	}
-	fm = strings.ToUpper(strings.TrimSpace(fm))
+	fm, _ = normalizeFM(fm)
 	if err := e.safety().CheckOperation(e.action.Op, e.opName("RFC "+fm)); err != nil {
 		return nil, err
 	}
-	// A function module does whatever it is written to do, so a call outside
-	// the read allowlist is also a workflow operation, as
-	// SAP(action="rfc", op=call) is: --disallowed-ops W refuses it.
 	if e.action.Class != mcpext.Read {
+		// A function module does whatever it is written to do, so a call
+		// outside the read allowlist is also a workflow operation, as
+		// SAP(action="rfc", op=call) is: --disallowed-ops W refuses it.
 		if err := e.safety().CheckOperation(adt.OpWorkflow, e.opName("RFC "+fm)); err != nil {
 			return nil, err
+		}
+		// RFC cannot be package-gated: with --allowed-packages set, a
+		// non-read call fails closed.
+		if len(e.safety().AllowedPackages) > 0 {
+			return nil, fmt.Errorf("extension RFC %s is refused under --allowed-packages: a function module call cannot be checked against a package", fm)
 		}
 	}
 	// A WHERE clause is a free query on any table, whatever the class, as in

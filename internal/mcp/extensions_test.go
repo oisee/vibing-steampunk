@@ -42,14 +42,26 @@ func (f *fakeExtension) Actions() []mcpext.Action {
 				// of these that reached SAP would fail it.
 				url := "/sap/bc/adt/programs/programs/zdemo_report"
 				for _, req := range []mcpext.Request{
-					{Method: "PUT", Path: url + "/source/main", ObjectURL: url, Body: []byte("REPORT zdemo_report.")},
-					{Method: "POST", Path: url, Query: map[string][]string{"_action": {"LOCK"}}, ObjectURL: url, Stateful: true},
-					{Method: "DELETE", Path: url, ObjectURL: url},
-					{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: url},
+					{Method: "PUT", Path: url + "/source/main", Body: []byte("REPORT zdemo_report.")},
+					{Method: "POST", Path: url, Query: map[string][]string{"_action": {"LOCK"}}, Stateful: true},
+					{Method: "DELETE", Path: url},
+					{Method: "POST", Path: "/sap/bc/adt/activation"},
 				} {
 					if _, err := env.ADT(ctx, req); err == nil {
 						return newToolResultError("read action wrote through Env: " + req.Method + " " + req.Path), nil
 					}
+				}
+				if err := env.CreateObject(ctx, mcpext.CreateRequest{Type: "PROG/P", Name: "ZDEMO_NEW", Package: "$TMP"}); err == nil {
+					return newToolResultError("read action created an object through Env"), nil
+				}
+				if _, err := env.WriteSource(ctx, mcpext.WriteRequest{Type: "PROG", Name: "ZDEMO_REPORT", Source: "REPORT zdemo_report."}); err == nil {
+					return newToolResultError("read action wrote source through Env"), nil
+				}
+				if _, err := env.Activate(ctx, url, "ZDEMO_REPORT"); err == nil {
+					return newToolResultError("read action activated through Env"), nil
+				}
+				if err := env.Delete(ctx, url, ""); err == nil {
+					return newToolResultError("read action deleted through Env"), nil
 				}
 				for _, fm := range []string{"BAPI_USER_CHANGE", "TMS_TP_IMPORT"} {
 					if _, err := env.RFC(ctx, fm, nil); err == nil {
@@ -64,7 +76,7 @@ func (f *fakeExtension) Actions() []mcpext.Action {
 		{Action: "edit", Type: "FAKEX", Class: mcpext.Mutate, Op: adt.OpUpdate,
 			Handler: func(ctx context.Context, env mcpext.Env, name string, params map[string]any) (*mcp.CallToolResult, error) {
 				f.calls["edit"].Add(1)
-				_, err := env.ADT(ctx, mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs/zdemo_report", ObjectURL: "/sap/bc/adt/programs/programs/zdemo_report"})
+				_, err := env.WriteSource(ctx, mcpext.WriteRequest{Type: "PROG", Name: "ZDEMO_REPORT", Source: "REPORT zdemo_report.", Mode: "update"})
 				return mcp.NewToolResultText("edited " + name), err
 			}},
 		{Action: "run", Type: "FAKEX", Class: mcpext.Execute, Op: adt.OpWorkflow,

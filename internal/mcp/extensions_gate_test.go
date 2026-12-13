@@ -62,27 +62,46 @@ func wantRefusal(t *testing.T, what string, err error, substr string) {
 	}
 }
 
-func TestExtensionReadEnvRefusesWrites(t *testing.T) {
+// Raw ADT is read-only for every class. These are the critic's exploits
+// (writes a Package or ObjectURL could vouch for) and the core's own
+// non-read POSTs (test runs, class runs, activation runs).
+func TestExtensionRawADTIsReadOnlyForEveryClass(t *testing.T) {
+	foreign := "/sap/bc/adt/oo/classes/zcl_foreign"
 	for _, req := range []mcpext.Request{
-		{Method: "PUT", Path: gateObjectURL + "/source/main", ObjectURL: gateObjectURL},
-		{Method: "POST", Path: gateObjectURL, ObjectURL: gateObjectURL},
-		{Method: "DELETE", Path: gateObjectURL, ObjectURL: gateObjectURL},
+		{Method: "PUT", Path: gateObjectURL + "/source/main"},
+		{Method: "POST", Path: gateObjectURL, Query: url.Values{"_action": {"LOCK"}}, Stateful: true},
+		{Method: "DELETE", Path: gateObjectURL},
+		{Method: "PATCH", Path: gateObjectURL},
+		{Method: "POST", Path: "/sap/bc/adt/programs/programs", Body: []byte(`<adtcore:packageRef xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZFOREIGN" name="$TMP"/>`)},
 		{Method: "POST", Path: "/sap/bc/adt/activation"},
+		{Method: "POST", Path: "/sap/bc/adt/activation/"},
+		{Method: "POST", Path: "/sap/bc/adt/activation/runs"},
+		{Method: "POST", Path: foreign + "/includes"},
+		{Method: "POST", Path: "/sap/bc/adt/oo/classrun/zcl_foreign"},
 		{Method: "POST", Path: "/sap/bc/adt/abapunit/testruns"},
+		{Method: "POST", Path: "/sap/bc/adt/cts/transportrequests"},
+		{Method: "POST", Path: "/sap/bc/adt/CTS/transportrequests"},
 	} {
-		e, sap := adtGate(t, Config{}, mcpext.Read, adt.OpRead)
-		_, err := e.ADT(context.Background(), req)
-		wantRefusal(t, req.Method+" "+req.Path, err, "read extension action refuses")
-		if got := sap.take(); len(got) != 0 {
-			t.Errorf("%s %s: refused read sent %v", req.Method, req.Path, got)
+		for _, a := range []struct {
+			class mcpext.Class
+			op    adt.OperationType
+		}{{mcpext.Read, adt.OpRead}, {mcpext.Mutate, adt.OpCreate}, {mcpext.Execute, adt.OpWorkflow}} {
+			e, sap := adtGate(t, Config{AllowedPackages: []string{"$TMP"}, EnableTransports: true}, a.class, a.op)
+			_, err := e.ADT(context.Background(), req)
+			wantRefusal(t, a.class.String()+" "+req.Method+" "+req.Path, err, "refuses")
+			if got := sap.take(); len(got) != 0 {
+				t.Errorf("%s %s %s: refused write sent %v", a.class, req.Method, req.Path, got)
+			}
 		}
 	}
-	// The control: a read GET and an allowlisted read POST go out.
+	// The control: reads go out, the read-POST allowlist matched without case.
 	for _, req := range []mcpext.Request{
 		{Method: "GET", Path: gateObjectURL},
+		{Method: "HEAD", Path: gateObjectURL},
 		{Method: "POST", Path: "/sap/bc/adt/checkruns"},
+		{Method: "POST", Path: "/sap/bc/adt/repository/informationsystem/usageReferences"},
 	} {
-		e, sap := adtGate(t, Config{}, mcpext.Read, adt.OpRead)
+		e, sap := adtGate(t, Config{}, mcpext.Mutate, adt.OpUpdate)
 		if _, err := e.ADT(context.Background(), req); err != nil {
 			t.Errorf("%s %s: %v", req.Method, req.Path, err)
 		}
@@ -112,251 +131,114 @@ func TestExtensionADTRefusesForeignPathsHeadersAndClient(t *testing.T) {
 	}
 }
 
-func TestExtensionMutateEnvRefusedUnderReadOnlyBeforeTheWire(t *testing.T) {
-	// The router refuses a Mutate action under --read-only before its
-	// handler; the Env refuses again if it is reached some other way.
-	e, sap := adtGate(t, Config{ReadOnly: true}, mcpext.Mutate, adt.OpUpdate)
-	_, err := e.ADT(context.Background(), mcpext.Request{Method: "PUT", Path: gateObjectURL + "/source/main", ObjectURL: gateObjectURL})
-	wantRefusal(t, "ADT PUT", err, "blocked by safety configuration")
-	if got := sap.take(); len(got) != 0 {
-		t.Errorf("refused write sent %v", got)
+// /sap/bc/adt/cts/ (any case) is transport management: reading it needs
+// --enable-transports, as for the built-in transport tools.
+func TestExtensionCTSReadNeedsTransports(t *testing.T) {
+	for _, path := range []string{"/sap/bc/adt/cts/transportrequests", "/sap/bc/adt/CTS/transportrequests"} {
+		e, sap := adtGate(t, Config{}, mcpext.Read, adt.OpRead)
+		_, err := e.ADT(context.Background(), mcpext.Request{Path: path})
+		wantRefusal(t, path, err, "transport")
+		if got := sap.take(); len(got) != 0 {
+			t.Errorf("%s: refused read sent %v", path, got)
+		}
+	}
+	e, sap := adtGate(t, Config{EnableTransports: true}, mcpext.Read, adt.OpRead)
+	if _, err := e.ADT(context.Background(), mcpext.Request{Path: "/sap/bc/adt/cts/transportrequests"}); err != nil {
+		t.Errorf("with --enable-transports: %v", err)
+	}
+	if len(sap.take()) == 0 {
+		t.Error("the transport read never reached SAP")
 	}
 }
 
-func TestExtensionADTChecksDeclaredOperation(t *testing.T) {
-	e, sap := adtGate(t, Config{DisallowedOps: "U"}, mcpext.Mutate, adt.OpUpdate)
-	_, err := e.ADT(context.Background(), mcpext.Request{Method: "PUT", Path: gateObjectURL + "/source/main", ObjectURL: gateObjectURL})
-	wantRefusal(t, "--disallowed-ops U", err, "blocked by safety configuration")
-	if got := sap.take(); len(got) != 0 {
-		t.Errorf("refused write sent %v", got)
-	}
-	// Another op is not affected by U.
-	e, _ = adtGate(t, Config{DisallowedOps: "U"}, mcpext.Mutate, adt.OpActivate)
-	if _, err := e.ADT(context.Background(), mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL,
-		Body: []byte(`<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core"><adtcore:objectReference adtcore:uri="` + gateObjectURL + `" adtcore:name="ZDEMO_REPORT"/></adtcore:objectReferences>`)}); err != nil {
-		t.Errorf("activation with only U disallowed: %v", err)
-	}
-}
-
-func TestExtensionPackageGate(t *testing.T) {
-	put := mcpext.Request{Method: "PUT", Path: gateObjectURL + "/source/main", ObjectURL: gateObjectURL}
-	cases := []struct {
-		name    string
-		allowed []string
-		absent  bool
-		op      adt.OperationType
-		req     mcpext.Request
-		refusal string // empty: the write goes out
-	}{
-		{"create outside the allowlist", []string{"ZIN"}, false, adt.OpCreate,
-			mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs", Package: "ZOUT", Body: createBody("ZOUT")}, "ZOUT"},
-		{"create inside the allowlist", []string{"$TMP"}, false, adt.OpCreate,
-			mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs", Package: "$TMP", Body: createBody("$TMP")}, ""},
-		{"existing object outside the allowlist", []string{"ZIN"}, false, adt.OpUpdate, put, "$TMP"},
-		{"existing object inside the allowlist", []string{"$TMP"}, false, adt.OpUpdate, put, ""},
-		{"no ObjectURL: unverifiable", []string{"$TMP"}, false, adt.OpUpdate,
-			mcpext.Request{Method: "POST", Path: gateObjectURL + "/includes"}, "requires either ObjectURL or Package"},
-		{"package not found: unverifiable", []string{"$TMP"}, true, adt.OpUpdate, put, "resolving package"},
-		{"an existing object cannot claim a package", []string{"$TMP"}, false, adt.OpUpdate,
-			mcpext.Request{Method: "PUT", Path: gateObjectURL + "/source/main", Package: "$TMP"}, "only accepted for a create"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			e, sap := adtGate(t, Config{AllowedPackages: c.allowed}, mcpext.Mutate, c.op)
-			sap.absent.Store(c.absent)
-			_, err := e.ADT(context.Background(), c.req)
-			got := writes(sap.take())
-			if c.refusal == "" {
-				if err != nil || len(got) != 1 || got[0].Method != c.req.Method {
-					t.Errorf("want the write to go out: err=%v writes=%v", err, got)
-				}
-				return
-			}
-			wantRefusal(t, c.name, err, c.refusal)
-			if len(got) != 0 {
-				t.Errorf("refused write sent %v", got)
-			}
-		})
+// typedCalls are the typed writes, each against gateObjectURL (ZDEMO_REPORT,
+// which the fake SAP puts in $TMP) or a create in pkg.
+func typedCalls(pkg string) map[string]func(context.Context, mcpext.Env) error {
+	return map[string]func(context.Context, mcpext.Env) error{
+		"CreateObject": func(ctx context.Context, e mcpext.Env) error {
+			return e.CreateObject(ctx, mcpext.CreateRequest{Type: "PROG/P", Name: "ZDEMO_NEW", Package: pkg, Description: "demo"})
+		},
+		"WriteSource": func(ctx context.Context, e mcpext.Env) error {
+			_, err := e.WriteSource(ctx, mcpext.WriteRequest{Type: "PROG", Name: "ZDEMO_REPORT", Source: "REPORT zdemo_report.", Mode: "update"})
+			return err
+		},
+		"Activate": func(ctx context.Context, e mcpext.Env) error {
+			_, err := e.Activate(ctx, gateObjectURL, "ZDEMO_REPORT")
+			return err
+		},
+		"Delete": func(ctx context.Context, e mcpext.Env) error { return e.Delete(ctx, gateObjectURL, "") },
 	}
 }
 
-func createBody(pkg string) []byte {
-	return []byte(`<program:abapProgram xmlns:program="http://www.sap.com/adt/programs/programs" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZNEW">` +
-		`<adtcore:packageRef adtcore:name="` + pkg + `"/></program:abapProgram>`)
+func TestExtensionTypedWritesNeedAMutateOrExecuteAction(t *testing.T) {
+	for name, call := range typedCalls("$TMP") {
+		e, sap := adtGate(t, Config{}, mcpext.Read, adt.OpRead)
+		wantRefusal(t, "Read "+name, call(context.Background(), e), "needs a Mutate or Execute action")
+		if got := sap.take(); len(got) != 0 {
+			t.Errorf("Read %s sent %v", name, got)
+		}
+	}
 }
 
-// An explicit Package vouches only for the object a create makes: it cannot
-// carry a write to an existing object past the package gate.
-func TestExtensionPackageOnlyVouchesForACreate(t *testing.T) {
-	other := "/sap/bc/adt/programs/programs/zother"
-	for name, c := range map[string]struct {
-		req mcpext.Request
-		ok  bool
-	}{
-		"create with a matching packageRef": {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs", Package: "$TMP", Body: createBody("$TMP")}, true},
-		"DELETE a foreign object":           {mcpext.Request{Method: "DELETE", Path: other, Package: "$TMP"}, false},
-		"PUT a foreign object":              {mcpext.Request{Method: "PUT", Path: other + "/source/main", Package: "$TMP"}, false},
-		"LOCK a foreign object":             {mcpext.Request{Method: "POST", Path: other, Query: url.Values{"_ACTION": {"LOCK"}}, Package: "$TMP", Stateful: true}, false},
-		"activate a foreign object":         {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", Package: "$TMP", Body: []byte(`<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core"><adtcore:objectReference adtcore:uri="` + other + `"/></adtcore:objectReferences>`)}, false},
-		"body in another package":           {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs", Package: "$TMP", Body: createBody("ZFOREIGN")}, false},
-		"body naming no package":            {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs", Package: "$TMP", Body: []byte(`<x/>`)}, false},
-		"Package and ObjectURL":             {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs", Package: "$TMP", ObjectURL: gateObjectURL, Body: createBody("$TMP")}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			e, sap := adtGate(t, Config{AllowedPackages: []string{"$TMP"}}, mcpext.Mutate, adt.OpCreate)
-			_, err := e.ADT(context.Background(), c.req)
-			got := writes(sap.take())
-			if c.ok {
-				if err != nil || len(got) != 1 {
-					t.Errorf("want the create to go out: err=%v writes=%v", err, got)
-				}
-				return
-			}
-			if err == nil || len(got) != 0 {
-				t.Errorf("want a refusal before the wire: err=%v writes=%v", err, got)
-			}
-		})
-	}
-	// Without --allowed-packages there is no package gate, but a write to an
-	// existing object still has to name it.
-	for _, req := range []mcpext.Request{
-		{Method: "PUT", Path: other + "/source/main"},
-		{Method: "DELETE", Path: other},
-		{Method: "POST", Path: other, Query: url.Values{"_action": {"LOCK"}}, Stateful: true},
-		{Method: "POST", Path: "/sap/bc/adt/activation", Body: []byte(`<x/>`)},
-	} {
-		e, sap := adtGate(t, Config{}, mcpext.Mutate, adt.OpUpdate)
-		_, err := e.ADT(context.Background(), req)
-		wantRefusal(t, req.Method+" "+req.Path+" without ObjectURL", err, "give its ObjectURL")
+func TestExtensionTypedWritesRefusedUnderReadOnlyBeforeTheWire(t *testing.T) {
+	for name, call := range typedCalls("$TMP") {
+		e, sap := adtGate(t, Config{ReadOnly: true}, mcpext.Mutate, adt.OpUpdate)
+		wantRefusal(t, name, call(context.Background(), e), "blocked by safety configuration")
 		if got := writes(sap.take()); len(got) != 0 {
-			t.Errorf("%s %s: sent %v", req.Method, req.Path, got)
+			t.Errorf("%s: refused write sent %v", name, got)
 		}
 	}
 }
 
-// The package gate judges ObjectURL, so a write must go to ObjectURL or below
-// it; otherwise an allowed object's package would vouch for another one.
-func TestExtensionWriteMustTargetItsObjectURL(t *testing.T) {
-	other := "/sap/bc/adt/programs/programs/zother"
-	act := func(uris ...string) []byte {
-		var b strings.Builder
-		b.WriteString(`<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core">`)
-		for _, u := range uris {
-			b.WriteString(`<adtcore:objectReference adtcore:uri="` + u + `"/>`)
+// The declared Op is checked, and so is the core method's own operation:
+// --disallowed-ops A refuses Activate even from an action declaring U.
+func TestExtensionTypedWritesCheckBothOperations(t *testing.T) {
+	e, sap := adtGate(t, Config{DisallowedOps: "U"}, mcpext.Mutate, adt.OpUpdate)
+	wantRefusal(t, "declared U disallowed", typedCalls("$TMP")["Activate"](context.Background(), e), "blocked by safety configuration")
+	e2, sap2 := adtGate(t, Config{DisallowedOps: "A"}, mcpext.Mutate, adt.OpUpdate)
+	wantRefusal(t, "core A disallowed", typedCalls("$TMP")["Activate"](context.Background(), e2), "blocked by safety configuration")
+	e3, sap3 := adtGate(t, Config{DisallowedOps: "D"}, mcpext.Mutate, adt.OpUpdate)
+	wantRefusal(t, "core D disallowed", typedCalls("$TMP")["Delete"](context.Background(), e3), "blocked by safety configuration")
+	for _, s := range []*fakeSAP{sap, sap2, sap3} {
+		if got := writes(s.take()); len(got) != 0 {
+			t.Errorf("refused write sent %v", got)
 		}
-		b.WriteString(`</adtcore:objectReferences>`)
-		return []byte(b.String())
-	}
-	for name, c := range map[string]struct {
-		req mcpext.Request
-		ok  bool
-	}{
-		"source of the object":       {mcpext.Request{Method: "PUT", Path: gateObjectURL + "/source/main", ObjectURL: gateObjectURL}, true},
-		"the object itself":          {mcpext.Request{Method: "DELETE", Path: gateObjectURL, ObjectURL: gateObjectURL}, true},
-		"another object":             {mcpext.Request{Method: "PUT", Path: other + "/source/main", ObjectURL: gateObjectURL}, false},
-		"a sibling sharing a prefix": {mcpext.Request{Method: "PUT", Path: gateObjectURL + "x/source/main", ObjectURL: gateObjectURL}, false},
-		"activation of the object":   {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL, Body: act(gateObjectURL)}, true},
-		"activation of another":      {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL, Body: act(gateObjectURL, other)}, false},
-		"single quotes, other prefix": {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL,
-			Body: []byte(`<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core" xmlns:a='http://www.sap.com/adt/core'><adtcore:objectReference adtcore:uri="` + gateObjectURL + `"/><a:objectReference a:uri='` + other + `'/></adtcore:objectReferences>`)}, false},
-		"uri outside the core namespace": {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL,
-			Body: []byte(`<x:objectReferences xmlns:x="urn:other" xmlns:adtcore="http://www.sap.com/adt/core"><x:objectReference x:uri="` + other + `" adtcore:uri="` + gateObjectURL + `"/></x:objectReferences>`)}, false},
-		"object reference without uri": {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL,
-			Body: []byte(`<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core"><adtcore:objectReference adtcore:uri="` + gateObjectURL + `"/><adtcore:objectReference adtcore:name="ZOTHER"/></adtcore:objectReferences>`)}, false},
-		"body that does not parse": {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL,
-			Body: []byte(`<adtcore:objectReference xmlns:adtcore="http://www.sap.com/adt/core" adtcore:uri="` + gateObjectURL + `"`)}, false},
-		"activation naming nothing": {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			e, sap := adtGate(t, Config{AllowedPackages: []string{"$TMP"}}, mcpext.Mutate, adt.OpUpdate)
-			_, err := e.ADT(context.Background(), c.req)
-			got := writes(sap.take())
-			if c.ok {
-				if err != nil || len(got) != 1 {
-					t.Errorf("want the write to go out: err=%v writes=%v", err, got)
-				}
-				return
-			}
-			if err == nil || len(got) != 0 {
-				t.Errorf("want a refusal before the wire: err=%v writes=%v", err, got)
-			}
-		})
 	}
 }
 
-// A corrNr in the query is the write's transport: the core's transport
-// checks apply to it, whatever the parameter's case.
-func TestExtensionWriteTransportIsChecked(t *testing.T) {
-	put := func(key, tr string) mcpext.Request {
-		return mcpext.Request{Method: "PUT", Path: gateObjectURL + "/source/main", ObjectURL: gateObjectURL, Query: url.Values{key: {tr}}}
+// The core methods' package gate: outside --allowed-packages every typed
+// write is refused before it writes; inside, it goes out.
+func TestExtensionTypedWritesHonourAllowedPackages(t *testing.T) {
+	for name, call := range typedCalls("ZFOREIGN") {
+		e, sap := adtGate(t, Config{AllowedPackages: []string{"ZIN"}}, mcpext.Mutate, adt.OpUpdate)
+		err := call(context.Background(), e)
+		if err == nil {
+			t.Errorf("%s outside the allowlist accepted", name)
+		}
+		if got := writes(sap.take()); len(got) != 0 {
+			t.Errorf("%s: refused write sent %v", name, got)
+		}
 	}
-	for name, c := range map[string]struct {
-		cfg     Config
-		req     mcpext.Request
-		refusal string
-	}{
-		"transportable edits not allowed": {Config{}, put("corrNr", "DEVK900123"), "editing transportable objects is disabled"},
-		"upper-case key":                  {Config{}, put("CORRNR", "DEVK900123"), "editing transportable objects is disabled"},
-		"outside --allowed-transports":    {Config{AllowTransportableEdits: true, AllowedTransports: []string{"DEVK8*"}}, put("corrnr", "DEVK900123"), "allowed transports"},
-		"two requests":                    {Config{AllowTransportableEdits: true}, mcpext.Request{Method: "PUT", Path: gateObjectURL + "/source/main", ObjectURL: gateObjectURL, Query: url.Values{"corrNr": {"DEVK900123"}, "CORRNR": {"DEVK900124"}}}, "two transport requests"},
-		"allowed":                         {Config{AllowTransportableEdits: true, AllowedTransports: []string{"DEVK9*"}}, put("corrNr", "DEVK900123"), ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			e, sap := adtGate(t, c.cfg, mcpext.Mutate, adt.OpUpdate)
-			_, err := e.ADT(context.Background(), c.req)
-			got := writes(sap.take())
-			if c.refusal == "" {
-				if err != nil || len(got) != 1 {
-					t.Errorf("want the write to go out: err=%v writes=%v", err, got)
-				}
-				return
-			}
-			wantRefusal(t, name, err, c.refusal)
-			if len(got) != 0 {
-				t.Errorf("refused write sent %v", got)
-			}
-		})
+	for _, name := range []string{"CreateObject", "Activate", "Delete"} {
+		e, sap := adtGate(t, Config{AllowedPackages: []string{"$TMP"}}, mcpext.Mutate, adt.OpUpdate)
+		_ = typedCalls("$TMP")[name](context.Background(), e)
+		if got := writes(sap.take()); len(got) == 0 {
+			t.Errorf("%s inside the allowlist never wrote", name)
+		}
 	}
 }
 
-// /sap/bc/adt/cts/ is transport management: OpTransport whatever the action
-// declared, so it needs --enable-transports.
-func TestExtensionCTSIsATransportOperation(t *testing.T) {
-	create := mcpext.Request{Method: "POST", Path: "/sap/bc/adt/cts/transportrequests"}
-	list := mcpext.Request{Method: "GET", Path: "/sap/bc/adt/cts/transportrequests"}
-	for name, c := range map[string]struct {
-		cfg   Config
-		class mcpext.Class
-		op    adt.OperationType
-		req   mcpext.Request
-		ok    bool
-	}{
-		"create, transports off":      {Config{}, mcpext.Mutate, adt.OpUpdate, create, false},
-		"list, transports off":        {Config{}, mcpext.Read, adt.OpRead, list, false},
-		"create, transport read-only": {Config{EnableTransports: true, TransportReadOnly: true}, mcpext.Mutate, adt.OpUpdate, create, false},
-		"create, transports on":       {Config{EnableTransports: true}, mcpext.Mutate, adt.OpUpdate, create, true},
-		"list, transports on":         {Config{EnableTransports: true}, mcpext.Read, adt.OpRead, list, true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			e, sap := adtGate(t, c.cfg, c.class, c.op)
-			_, err := e.ADT(context.Background(), c.req)
-			got := sap.take()
-			if c.ok {
-				if err != nil || len(got) == 0 {
-					t.Errorf("want it to go out: err=%v sent=%v", err, got)
-				}
-				return
-			}
-			wantRefusal(t, name, err, "transport")
-			if len(got) != 0 {
-				t.Errorf("refused call sent %v", got)
-			}
-		})
+// A transport named for a write goes through the core's transportable-edit
+// check.
+func TestExtensionTypedWriteTransportIsChecked(t *testing.T) {
+	e, sap := adtGate(t, Config{}, mcpext.Mutate, adt.OpUpdate)
+	err := e.Delete(context.Background(), gateObjectURL, "DEVK900123")
+	wantRefusal(t, "Delete with a transport", err, "transportable")
+	if got := writes(sap.take()); len(got) != 0 {
+		t.Errorf("refused write sent %v", got)
 	}
 }
 
-// SAP's session material stays with the core: an extension sees only the
-// content and caching headers and harmless sap-adt-* ones.
 func TestExtensionResponseHeadersAreAllowlisted(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -397,28 +279,6 @@ func TestExtensionResponseHeadersAreAllowlisted(t *testing.T) {
 
 // #91: a write inside an extension's stateful lock chain must not send a
 // stateless package lookup between the LOCK and the write.
-func TestExtensionStatefulWriteLooksUpPackageInItsSession(t *testing.T) {
-	for name, handle := range map[string]string{"with LockHandle": "FAKELOCKHANDLE", "handle only in the query": ""} {
-		t.Run(name, func(t *testing.T) {
-			e, sap := adtGate(t, Config{AllowedPackages: []string{"$TMP"}}, mcpext.Mutate, adt.OpUpdate)
-			_, err := e.ADT(context.Background(), mcpext.Request{Method: "PUT", Path: gateObjectURL + "/source/main",
-				Query: url.Values{"lockHandle": {"FAKELOCKHANDLE"}}, ObjectURL: gateObjectURL, LockHandle: handle, Stateful: true})
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := sap.take()
-			if len(got) < 2 {
-				t.Fatalf("want the package lookup and the write, got %v", got)
-			}
-			for _, r := range got {
-				if !strings.EqualFold(r.SessionType, "stateful") {
-					t.Errorf("%s went out %q inside the lock chain", r, r.SessionType)
-				}
-			}
-		})
-	}
-}
-
 func TestExtensionDataPreviewIsFreeSQL(t *testing.T) {
 	e, sap := adtGate(t, Config{BlockFreeSQL: true}, mcpext.Read, adt.OpQuery)
 	_, err := e.ADT(context.Background(), mcpext.Request{Method: "POST", Path: "/sap/bc/adt/datapreview/freestyle", Body: []byte("SELECT * FROM T000")})
@@ -529,21 +389,68 @@ func TestExtensionRunJobRefusesImportReports(t *testing.T) {
 	}
 }
 
-// Function modules that run code or commands they are handed are refused for
-// every class, even with every flag open.
-func TestExtensionRFCRefusesGenericExecution(t *testing.T) {
-	for _, fm := range []string{"RFC_ABAP_INSTALL_AND_RUN", "rfc_abap_install_and_run_ex", "SXPG_COMMAND_EXECUTE", "SXPG_CALL_SYSTEM"} {
+// Function modules that run code, commands, jobs or transactions they are
+// handed, or write programs, are refused for every class, even with every
+// flag open. Includes the critic's job-step bypass of the import-report
+// denylist (BAPI_XBP_JOB_ADD_ABAP_STEP with RDDIMPDP).
+func TestExtensionRFCDenylist(t *testing.T) {
+	for _, fm := range []string{
+		"RFC_ABAP_INSTALL_AND_RUN", "rfc_abap_install_and_run_ex", "SXPG_COMMAND_EXECUTE", "SXPG_CALL_SYSTEM",
+		"BAPI_XBP_JOB_ADD_ABAP_STEP", "BAPI_XBP_JOB_ADD_EXT_STEP", "BAPI_XBP_JOB_START_ASAP", "JOB_OPEN", "JOB_SUBMIT", "JOB_CLOSE",
+		"SUBST_START_REPORT_IN_BATCH", "ABAP4_CALL_TRANSACTION", "RFC_CALL_TRANSACTION_USING", "RPY_PROGRAM_INSERT", "RPY_PROGRAM_UPDATE", "RPY_DYNPRO_INSERT",
+	} {
 		for _, a := range []struct {
 			class mcpext.Class
 			op    adt.OperationType
 		}{{mcpext.Read, adt.OpRead}, {mcpext.Mutate, adt.OpUpdate}, {mcpext.Execute, adt.OpWorkflow}} {
 			e, dials := rfcGate(t, Config{EnableTransports: true, AllowTransportableEdits: true}, a.class, a.op)
-			_, err := e.RFC(rfcCtx(t), fm, nil)
-			wantRefusal(t, a.class.String()+" "+fm, err, "runs arbitrary code")
+			_, err := e.RFC(rfcCtx(t), fm, map[string]any{"REPORT": "RDDIMPDP"})
+			wantRefusal(t, a.class.String()+" "+fm, err, "extension RFC refuses")
 			if n := dials(); n != 0 {
 				t.Errorf("%s %s dialled %d time(s)", a.class, fm, n)
 			}
 		}
+	}
+}
+
+// Function module names are trimmed and upper-cased, and must be made of
+// A-Z, 0-9, _ and /.
+func TestExtensionRFCNameMustBeWellFormed(t *testing.T) {
+	for _, fm := range []string{"RFC_PING\x00", "RFC PING", "RFC_PING;X", "RFC-PING", "", "  ", "TMS_TP_IMPORT\t"} {
+		e, dials := rfcGate(t, Config{}, mcpext.Execute, adt.OpWorkflow)
+		if _, err := e.RFC(rfcCtx(t), fm, nil); err == nil {
+			t.Errorf("%q accepted", fm)
+		}
+		if n := dials(); n != 0 {
+			t.Errorf("%q dialled %d time(s)", fm, n)
+		}
+	}
+	// The control: a lower-case, padded name is normalised and goes out.
+	e, dials := rfcGate(t, Config{}, mcpext.Read, adt.OpRead)
+	_, _ = e.RFC(rfcCtx(t), "  rfc_ping ", nil)
+	if n := dials(); n == 0 {
+		t.Error("a normalised RFC_PING never reached the gateway")
+	}
+}
+
+// RFC cannot be package-gated: under --allowed-packages a Mutate or Execute
+// call fails closed; a Read action's read FMs are unaffected.
+func TestExtensionRFCFailsClosedUnderAllowedPackages(t *testing.T) {
+	for _, a := range []struct {
+		class mcpext.Class
+		op    adt.OperationType
+	}{{mcpext.Mutate, adt.OpUpdate}, {mcpext.Execute, adt.OpWorkflow}} {
+		e, dials := rfcGate(t, Config{AllowedPackages: []string{"$TMP"}}, a.class, a.op)
+		_, err := e.RFC(rfcCtx(t), "BAPI_USER_CHANGE", nil)
+		wantRefusal(t, a.class.String(), err, "--allowed-packages")
+		if n := dials(); n != 0 {
+			t.Errorf("%s: refused FM dialled %d time(s)", a.class, n)
+		}
+	}
+	r, dials := rfcGate(t, Config{AllowedPackages: []string{"$TMP"}}, mcpext.Read, adt.OpRead)
+	_, _ = r.RFC(rfcCtx(t), "RFC_PING", nil)
+	if n := dials(); n == 0 {
+		t.Error("a read FM under --allowed-packages never reached the gateway")
 	}
 }
 

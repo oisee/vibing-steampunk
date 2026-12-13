@@ -92,16 +92,16 @@ func (a Action) Key() string {
 	return a.Action + " " + a.Type
 }
 
-// Request is one ADT call. Headers are restricted to Accept and Content-Type.
-// Package is for creates; existing objects must supply ObjectURL so the core
-// resolves their package. LockHandle marks a write inside a stateful lock.
+// Request is one raw ADT call, and raw ADT is read-only: GET, HEAD, or one of
+// the core's read POSTs. Headers are restricted to Accept and Content-Type.
+// Writes go through the typed Env methods (CreateObject, WriteSource,
+// Activate, Delete), which run the core's own gated client methods.
 type Request struct {
-	Method, Path                   string
-	Query                          url.Values
-	Headers                        map[string]string
-	Body                           []byte
-	Stateful                       bool
-	ObjectURL, Package, LockHandle string
+	Method, Path string
+	Query        url.Values
+	Headers      map[string]string
+	Body         []byte
+	Stateful     bool
 }
 
 type Response struct {
@@ -125,12 +125,46 @@ type JobResult struct {
 	Started, SpoolTruncated                             bool
 }
 
+// CreateRequest creates one repository object through the core's
+// CreateObject. Type is the ADT creation type, e.g. "PROG/P" or "CLAS/OC";
+// Parent is the function group of a function module.
+type CreateRequest struct {
+	Type, Name, Package, Description, Transport, Parent string
+}
+
+// WriteRequest writes (and activates) one object's source through the core's
+// WriteSource. Type is PROG, CLAS, INTF, ...; Mode is "upsert" (default),
+// "create" or "update"; Package and Description are for a create.
+type WriteRequest struct {
+	Type, Name, Source, Mode, Package, Description, Transport string
+}
+
+// WriteResult is what WriteSource reports.
+type WriteResult struct {
+	ObjectURL, Mode, Transport string
+	Success                    bool
+	Messages                   []string
+}
+
+// ActivateResult is what Activate reports.
+type ActivateResult struct {
+	Success  bool
+	Messages []string
+}
+
 // Versioned optionally reports an extension's own version.
 type Versioned interface{ Version() string }
 
-// Env is bound to one action invocation and gates every transport call.
+// Env is bound to one action invocation and gates every call. Raw ADT and
+// RFC are for reading (and, from Mutate/Execute actions, gated RFC calls);
+// repository writes are the typed methods, open to Mutate and Execute
+// actions and gated exactly like the built-in tools.
 type Env interface {
 	ADT(ctx context.Context, req Request) (*Response, error)
+	CreateObject(ctx context.Context, req CreateRequest) error
+	WriteSource(ctx context.Context, req WriteRequest) (*WriteResult, error)
+	Activate(ctx context.Context, objectURL, name string) (*ActivateResult, error)
+	Delete(ctx context.Context, objectURL, transport string) error
 	RFC(ctx context.Context, fm string, params map[string]any) (map[string]any, error)
 	RunJob(ctx context.Context, job JobRequest) (*JobResult, error)
 	System() SystemInfo

@@ -93,8 +93,21 @@ func TestFakeRecordsEveryAttempt(t *testing.T) {
 	if _, err := x.RFC(context.Background(), "TMS_TP_IMPORT", nil); err == nil {
 		t.Error("gated fake let an Execute action import a transport")
 	}
-	if n := len(g.Refusals()); n != 3 {
-		t.Errorf("Refusals() = %d lines, want 3", n)
+	if err := g.CreateObject(context.Background(), mcpext.CreateRequest{Type: "PROG/P", Name: "ZX", Package: "$TMP"}); err == nil {
+		t.Error("gated fake let a Read action create an object")
+	}
+	if n := len(g.Refusals()); n != 4 {
+		t.Errorf("Refusals() = %d lines, want 4", n)
+	}
+	m := &Env{Action: mcpext.Action{Class: mcpext.Mutate, Op: adt.OpUpdate}, WriteFunc: func(context.Context, WriteCall) error { return nil }}
+	if _, err := m.WriteSource(context.Background(), mcpext.WriteRequest{Type: "PROG", Name: "ZX", Source: "REPORT zx."}); err != nil {
+		t.Errorf("gated fake refused a Mutate action's WriteSource: %v", err)
+	}
+	if _, err := m.ADT(context.Background(), mcpext.Request{Method: "PUT", Path: "/sap/bc/adt/programs/programs/zx/source/main"}); err == nil {
+		t.Error("gated fake let a Mutate action PUT through raw ADT")
+	}
+	if len(m.WriteCalls) != 1 || m.WriteCalls[0].Kind != "WriteSource" {
+		t.Errorf("WriteCalls = %+v", m.WriteCalls)
 	}
 
 	srv := core.NewServer(&core.Config{BaseURL: "http://127.0.0.1:1", Username: "u", Password: "p", Client: "000", Extensions: []mcpext.Extension{readWriter{}}})

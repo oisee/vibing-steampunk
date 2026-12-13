@@ -15,16 +15,30 @@ func TestCheckExtensionPath(t *testing.T) {
 		}
 	}
 	for _, p := range []string{"", "sap/bc/adt/x", "/sap/opu/odata/x", "/sap/bc/adt/../../sap/opu", "/sap/bc/adt/./x", "/sap/bc/adt//x",
-		"/sap/bc/adt/x?sap-client=000", "/sap/bc/adt/x#f", "/sap/bc/adt/%2E%2E/x", "/sap/bc/adt/x\\..\\y", "//evil.example/sap/bc/adt/x", "http://evil.example/sap/bc/adt/x"} {
+		"/sap/bc/adt/x?sap-client=000", "/sap/bc/adt/x#f", "/sap/bc/adt/%2E%2E/x", "/sap/bc/adt/x\\..\\y", "/sap/bc/adt/x\x00", "/sap/bc/adt/x%00",
+		"//evil.example/sap/bc/adt/x", "http://evil.example/sap/bc/adt/x"} {
 		if err := CheckExtensionPath(p); err == nil {
 			t.Errorf("%q accepted", p)
 		}
 	}
 }
 
-// A context marked "package already checked" for the object must not let an
-// extension's write skip its own package lookup.
-func TestExtensionRequestIgnoresAPackageCheckedMark(t *testing.T) {
+func TestExtensionRequestRefusesWrites(t *testing.T) {
+	rec := &adtRecorder{}
+	client := newStubbedClient(t, rec, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	for _, m := range []string{http.MethodPut, http.MethodDelete, http.MethodPatch} {
+		if _, err := client.ExtensionRequest(context.Background(), m, "/sap/bc/adt/programs/programs/zdemo", nil, "", "", nil, false); err == nil {
+			t.Errorf("%s accepted", m)
+		}
+	}
+	if got := rec.snapshot(); len(got) != 0 {
+		t.Errorf("refused requests sent %v", got)
+	}
+}
+
+// ActivateGated runs the package gate (Activate alone does not), and a
+// "package already checked" mark is dropped by WithoutMutationMarks.
+func TestActivateGatedChecksThePackage(t *testing.T) {
 	rec := &adtRecorder{}
 	client := newStubbedClient(t, rec, func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "informationsystem/search") {
@@ -34,15 +48,17 @@ func TestExtensionRequestIgnoresAPackageCheckedMark(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}, WithAllowedPackages("$TMP"))
 	const obj = "/sap/bc/adt/programs/programs/zdemo_other"
-	ctx := withMutationPackageChecked(context.Background(), obj)
-	_, err := client.ExtensionRequest(ctx, http.MethodPut, obj+"/source/main", nil, "", "text/plain", []byte("REPORT x."), false,
-		&MutationContext{Op: OpUpdate, OpName: "extension test", ObjectURL: obj})
-	if err == nil {
-		t.Fatal("a forged mark let the write past the package gate")
+	for name, ctx := range map[string]context.Context{
+		"plain":       context.Background(),
+		"forged mark": WithoutMutationMarks(withMutationPackageChecked(context.Background(), obj)),
+	} {
+		if _, err := client.ActivateGated(ctx, obj, "ZDEMO_OTHER"); err == nil {
+			t.Errorf("%s: activation outside the allowlist accepted", name)
+		}
 	}
 	for _, c := range rec.snapshot() {
-		if c.method == http.MethodPut {
-			t.Errorf("refused write sent %s", c)
+		if strings.Contains(c.path, "activation") {
+			t.Errorf("refused activation sent %s", c)
 		}
 	}
 }
