@@ -429,6 +429,14 @@ func (e serverEnv) RFC(ctx context.Context, fm string, params map[string]any) (_
 	if err := e.safety().CheckOperation(e.action.Op, e.opName("RFC "+fm)); err != nil {
 		return nil, err
 	}
+	// A function module does whatever it is written to do, so a call outside
+	// the read allowlist is also a workflow operation, as
+	// SAP(action="rfc", op=call) is: --disallowed-ops W refuses it.
+	if e.action.Class != mcpext.Read {
+		if err := e.safety().CheckOperation(adt.OpWorkflow, e.opName("RFC "+fm)); err != nil {
+			return nil, err
+		}
+	}
 	// A WHERE clause is a free query on any table, whatever the class, as in
 	// SAP(action="rfc", op=read_table).
 	if fm == "RFC_READ_TABLE" && hasRFCOptions(params) {

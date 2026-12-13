@@ -503,6 +503,23 @@ func TestExtensionRFCChecksDeclaredOperationBeforeDial(t *testing.T) {
 	}
 }
 
+// A Mutate or Execute RFC call is a workflow operation too, as rfc op=call
+// is: --disallowed-ops W refuses it whatever Op the action declared.
+func TestExtensionRFCIsAWorkflowOperation(t *testing.T) {
+	e, dials := rfcGate(t, Config{DisallowedOps: "W"}, mcpext.Mutate, adt.OpUpdate)
+	_, err := e.RFC(rfcCtx(t), "BAPI_USER_CHANGE", nil)
+	wantRefusal(t, "Mutate RFC with W disallowed", err, "blocked by safety configuration")
+	if n := dials(); n != 0 {
+		t.Errorf("refused FM dialled %d time(s)", n)
+	}
+	// A Read action's read FMs are not workflow operations.
+	r, dials := rfcGate(t, Config{DisallowedOps: "W"}, mcpext.Read, adt.OpRead)
+	_, _ = r.RFC(rfcCtx(t), "RFC_PING", nil)
+	if n := dials(); n == 0 {
+		t.Error("RFC_PING from a Read action never reached the gateway")
+	}
+}
+
 func TestExtensionRunJob(t *testing.T) {
 	t.Run("read-only", func(t *testing.T) {
 		e, dials := rfcGate(t, Config{ReadOnly: true}, mcpext.Execute, adt.OpWorkflow)
