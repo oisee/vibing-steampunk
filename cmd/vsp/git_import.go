@@ -43,7 +43,9 @@ dependencies, an object of another package, a package move, potential data
 loss and an unsupported object type refuse the import. Empty tables with a
 data-loss warning are accepted automatically. To accept a non-empty table's
 warning, name it with --accept-data-loss TABL:ZNAME (repeatable); each accepted
-entry and unused override is reported. A local object the
+entry and unused override is reported. The emptiness check runs in the
+import job just before abapGit writes, not under a lock, so a row inserted
+in between is lost without a check. A local object the
 zip does not have is never deleted.
 
 Refused under read_only/SAP_READ_ONLY. The package, and every package the

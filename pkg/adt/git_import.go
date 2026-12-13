@@ -331,6 +331,8 @@ type GitImportOptions struct {
 	Package string
 	// AcceptDataLoss names individual TABL objects whose data-loss warning the
 	// caller accepts. Empty tables are accepted automatically by the service.
+	// The emptiness check runs in the job just before abapGit writes, not
+	// under a lock: a row inserted in between is lost without a check.
 	AcceptDataLoss []string
 	// RepoName names the offline repository created for the package; the
 	// package name when empty. An existing repository keeps its name.
