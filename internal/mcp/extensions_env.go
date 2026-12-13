@@ -160,8 +160,14 @@ func CheckExtensionADT(a mcpext.Action, req mcpext.Request) error {
 	return fmt.Errorf("extension ADT refuses %s %s: raw ADT is read-only; write with CreateObject, WriteSource, Activate or Delete", method, req.Path)
 }
 
+// isExtensionReadPOST reports whether path is a read POST both as written
+// and as the server routes it (%2f decoded to "/"), so an escaped slash can
+// neither reach a read POST from elsewhere nor leave one.
 func isExtensionReadPOST(path string) bool {
-	p := strings.ToLower(path)
+	return matchesExtensionReadPOST(strings.ToLower(path)) && matchesExtensionReadPOST(adt.DecodedExtensionPath(path))
+}
+
+func matchesExtensionReadPOST(p string) bool {
 	if extensionReadPOSTs[p] {
 		return true
 	}
@@ -171,6 +177,13 @@ func isExtensionReadPOST(path string) bool {
 		}
 	}
 	return false
+}
+
+// extensionPathIs reports whether path, as written or as the server routes
+// it, satisfies match: the deny-side checks (free SQL, transports) take
+// either form.
+func extensionPathIs(path string, match func(string) bool) bool {
+	return match(strings.ToLower(path)) || match(adt.DecodedExtensionPath(path))
 }
 
 // CheckExtensionMutation applies the class rules to a typed write: Mutate
@@ -249,8 +262,7 @@ func (e serverEnv) ADT(ctx context.Context, req mcpext.Request) (*mcpext.Respons
 	if err := e.safety().CheckOperation(e.action.Op, e.opName("ADT")); err != nil {
 		return nil, err
 	}
-	lower := strings.ToLower(req.Path)
-	if method == http.MethodPost && extensionFreeSQLPOSTs[lower] {
+	if method == http.MethodPost && extensionPathIs(req.Path, func(p string) bool { return extensionFreeSQLPOSTs[p] }) {
 		if err := e.safety().CheckOperation(adt.OpFreeSQL, e.opName("data preview")); err != nil {
 			return nil, err
 		}
@@ -258,7 +270,7 @@ func (e serverEnv) ADT(ctx context.Context, req mcpext.Request) (*mcpext.Respons
 	// Reading transport requests is a transport operation, as for the
 	// built-in transport tools: it needs --enable-transports (or
 	// --allow-transportable-edits for reads).
-	if strings.HasPrefix(lower, extensionCTSPrefix) {
+	if extensionPathIs(req.Path, func(p string) bool { return strings.HasPrefix(p, extensionCTSPrefix) }) {
 		if err := e.safety().CheckTransport("", e.opName("ADT "+req.Path), false); err != nil {
 			return nil, err
 		}

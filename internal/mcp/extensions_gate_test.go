@@ -644,3 +644,45 @@ func TestExtensionRunJobFailsClosedUnderAllowedPackages(t *testing.T) {
 		t.Errorf("refused job dialled %d time(s)", n)
 	}
 }
+
+// %2f decodes to "/" on the server, so the gates match the decoded path: a
+// dot segment hidden behind it cannot turn a read POST into an activation, and
+// an escaped slash cannot hide /cts/ from the transport check.
+func TestExtensionEscapedSlashCannotBendThePath(t *testing.T) {
+	for _, req := range []mcpext.Request{
+		{Method: "POST", Path: "/sap/bc/adt/abapsource/codecompletion/..%2f../activation/runs"},
+		{Method: "POST", Path: "/sap/bc/adt/abapsource/codecompletion/..%2F..%2Factivation%2Fruns"},
+		{Method: "POST", Path: "/sap/bc/adt/abapsource/codecompletion/%2e%2e/%2e%2e/activation/runs"},
+		{Method: "POST", Path: "/sap/bc/adt/abapsource/codecompletion%2f..%2f..%2factivation/runs"},
+		{Method: "POST", Path: "/sap/bc/adt/abapsource%2fcodecompletion/proposal"},
+		{Method: "POST", Path: "/sap/bc/adt%2fcheckruns"},
+		{Method: "POST", Path: "/sap/bc/adt/datapreview%2ffreestyle"},
+		{Method: "GET", Path: "/sap/bc/adt/x/..%2fcts/transportrequests"},
+	} {
+		for _, class := range []mcpext.Class{mcpext.Read, mcpext.Mutate, mcpext.Execute} {
+			e, sap := adtGate(t, Config{ReadOnly: class == mcpext.Read}, class, adt.OpRead)
+			if _, err := e.ADT(context.Background(), req); err == nil {
+				t.Errorf("%s %s %s accepted", class, req.Method, req.Path)
+			}
+			if got := sap.take(); len(got) != 0 {
+				t.Errorf("%s %s %s sent %v", class, req.Method, req.Path, got)
+			}
+		}
+	}
+	for _, p := range []string{"/sap/bc/adt%2fcts/transportrequests", "/sap/bc/adt%2Fcts%2ftransportrequests", "/sap/bc/adt/CTS%2ftransportrequests"} {
+		e, sap := adtGate(t, Config{}, mcpext.Read, adt.OpRead)
+		_, err := e.ADT(context.Background(), mcpext.Request{Path: p})
+		wantRefusal(t, p, err, "transport")
+		if got := sap.take(); len(got) != 0 {
+			t.Errorf("%s sent %v", p, got)
+		}
+	}
+	// The control: a namespaced object read still goes out.
+	e, sap := adtGate(t, Config{ReadOnly: true}, mcpext.Read, adt.OpRead)
+	if _, err := e.ADT(context.Background(), mcpext.Request{Path: "/sap/bc/adt/oo/classes/%2fns%2fcl_demo/source/main"}); err != nil {
+		t.Errorf("namespaced read: %v", err)
+	}
+	if len(sap.take()) == 0 {
+		t.Error("namespaced read never reached SAP")
+	}
+}

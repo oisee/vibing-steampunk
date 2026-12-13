@@ -12,7 +12,9 @@ import (
 // /sap/bc/adt/ path: no query or fragment in it, no empty, "." or ".."
 // segment, and no percent escape but %2f (the namespace slash), so nothing
 // the server decodes can turn into a dot, a backslash or another path than
-// the one the gates matched.
+// the one the gates matched. %2f decodes to "/" (the transport sends it so),
+// so the dot-segment check runs on the decoded path too: ..%2f.. is two dot
+// segments. Gates that match a path match DecodedExtensionPath.
 func CheckExtensionPath(path string) error {
 	bad := !strings.HasPrefix(path, "/sap/bc/adt/") || strings.ContainsAny(path, "?#\\\x00") || hasOtherEscape(path)
 	if !bad {
@@ -24,10 +26,25 @@ func CheckExtensionPath(path string) error {
 			}
 		}
 	}
+	if !bad {
+		for _, seg := range strings.Split(DecodedExtensionPath(path), "/") {
+			if seg == "." || seg == ".." {
+				bad = true
+				break
+			}
+		}
+	}
 	if bad {
 		return fmt.Errorf("extension ADT path %q must be a local /sap/bc/adt/ path", path)
 	}
 	return nil
+}
+
+// DecodedExtensionPath is path, lower-cased, with %2f decoded to "/": the
+// path the server routes once CheckExtensionPath has passed it (%2f is the
+// only escape it lets through).
+func DecodedExtensionPath(path string) string {
+	return strings.ReplaceAll(strings.ToLower(path), "%2f", "/")
 }
 
 // hasOtherEscape reports whether s holds a percent sign that is not the start
