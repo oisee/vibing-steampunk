@@ -62,13 +62,31 @@ func forbiddenAPCStatements(src string) []string {
 	return bad
 }
 
+// apcKnownAsync lists the forbidden-looking statements that run in APC on
+// purpose. The legacy rfc runReport (ZCL_VSP_RFC_SERVICE) has started the
+// report with an aRFC (STARTING NEW TASK) since 2026-01, so it runs in a
+// dialog work process, and `vsp debug` relies on that to catch breakpoints.
+// Each entry names its object and must match exactly one statement there.
+var apcKnownAsync = map[string]*regexp.Regexp{
+	"ZCL_VSP_RFC_SERVICE": regexp.MustCompile(`^CALL\s+FUNCTION\s+RFC_ABAP_INSTALL_AND_RUN\s+STARTING\s+NEW\s+TASK\s+LV_TASK\b`),
+}
+
 func TestAPCClassesUseNoForbiddenStatements(t *testing.T) {
 	for _, obj := range GetObjects() {
 		if obj.Type == "PROG" {
 			continue
 		}
+		allowed := apcKnownAsync[obj.Name]
+		exempted := 0
 		for _, statement := range forbiddenAPCStatements(obj.Source) {
+			if allowed != nil && allowed.MatchString(strings.Join(strings.Fields(strings.ReplaceAll(strings.ToUpper(statement), "'", " ")), " ")) {
+				exempted++
+				continue
+			}
 			t.Errorf("%s: %q is forbidden in APC (APC_ILLEGAL_STATEMENT)", obj.Name, statement)
+		}
+		if allowed != nil && exempted != 1 {
+			t.Errorf("%s: the known aRFC exemption matched %d statements, want exactly 1", obj.Name, exempted)
 		}
 	}
 }
