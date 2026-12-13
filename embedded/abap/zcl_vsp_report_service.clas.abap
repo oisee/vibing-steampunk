@@ -194,6 +194,14 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    " Jobcounts repeat across days and job names, and VSPA rows live a day.
+    " Drop any row a former job left under this jobcount before ours exist.
+    DATA lv_stale_key TYPE indx_srtfd.
+    lv_stale_key = |VSPA{ lv_jobcount }|.
+    DELETE FROM DATABASE indx(zv) ID lv_stale_key.
+    lv_stale_key = |VSPR{ lv_jobcount }|.
+    DELETE FROM DATABASE indx(zv) ID lv_stale_key.
+
     " Step 2: Add ABAP step. SUBMIT is forbidden in APC, so the step is
     " ZVSP_REPORT_RUNNER, which SUBMITs the report in the batch work
     " process with ALV capture and reads its request from INDX.
@@ -210,7 +218,7 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
     ls_indx-aedat = lv_created_date.
     TRY.
         EXPORT report = lv_report variant = lv_variant params = lt_rsparams max_rows = lv_max_rows
-          created_at = lv_created_at TO DATABASE indx(zv) FROM ls_indx ID lv_key.
+          jobname = lv_jobname created_at = lv_created_at TO DATABASE indx(zv) FROM ls_indx ID lv_key.
       CATCH cx_root INTO DATA(lx_store).
         drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = lv_key ).
         rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'REQUEST_STORE_ERROR' iv_message = lx_store->get_text( ) ).
@@ -439,8 +447,13 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
       " ALV captured by ZVSP_REPORT_RUNNER, if the report had one
       DATA lv_alv TYPE string.
       DATA lv_alv_key TYPE indx_srtfd.
+      DATA lv_alv_jobname TYPE btcjob.
       lv_alv_key = |VSPA{ lv_jobcount }|.
-      IMPORT alv = lv_alv FROM DATABASE indx(zv) ID lv_alv_key.
+      IMPORT alv = lv_alv jobname = lv_alv_jobname FROM DATABASE indx(zv) ID lv_alv_key.
+      " The row is keyed by jobcount alone: it is ours only if the job name matches.
+      IF sy-subrc <> 0 OR lv_alv_jobname <> lv_jobname.
+        CLEAR lv_alv.
+      ENDIF.
     ENDIF.
 
     DATA(lv_data) = zcl_vsp_utils=>json_obj( zcl_vsp_utils=>json_join( VALUE #(

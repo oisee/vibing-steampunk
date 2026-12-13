@@ -6,7 +6,8 @@
 *& process, with ALV capture. The request (report, variant or selection
 *& table, max rows) is handed over in INDX(ZV) under VSPR<jobcount>. The
 *& report's list goes to this step's spool; a captured ALV goes back as
-*& JSON under VSPA<jobcount>, read by getJobStatus.
+*& JSON under VSPA<jobcount>, read by getJobStatus. Jobcounts repeat, so
+*& both rows carry the job name and are honoured only when it matches.
 *&---------------------------------------------------------------------*
 REPORT zvsp_report_runner.
 
@@ -18,6 +19,7 @@ DATA: gv_jobname  TYPE btcjob,
       gt_params   TYPE TABLE OF rsparams,
       gt_list     TYPE TABLE OF abaplist,
       gv_key      TYPE indx_srtfd,
+      gv_req_job  TYPE btcjob,
       gr_data     TYPE REF TO data,
       gv_json     TYPE string.
 
@@ -37,11 +39,14 @@ START-OF-SELECTION.
 
   gv_key = |VSPR{ gv_jobcount }|.
   IMPORT report = gv_report variant = gv_variant params = gt_params max_rows = gv_max_rows
-    FROM DATABASE indx(zv) ID gv_key.
+    jobname = gv_req_job FROM DATABASE indx(zv) ID gv_key.
   IF sy-subrc <> 0.
     MESSAGE |No run request for job { gv_jobname }/{ gv_jobcount }| TYPE 'E'.
   ENDIF.
   DELETE FROM DATABASE indx(zv) ID gv_key.
+  IF gv_req_job <> gv_jobname.
+    MESSAGE |Run request under { gv_jobcount } belongs to job { gv_req_job }, not { gv_jobname }| TYPE 'E'.
+  ENDIF.
   IF gv_max_rows <= 0.
     gv_max_rows = 1000.
   ENDIF.
@@ -140,6 +145,6 @@ START-OF-SELECTION.
     CONVERT TIME STAMP gv_created_at TIME ZONE 'UTC'
       INTO DATE gv_created_date TIME gv_created_time.
     gs_indx-aedat = gv_created_date.
-    EXPORT alv = gv_json created_at = gv_created_at
+    EXPORT alv = gv_json jobname = gv_jobname created_at = gv_created_at
       TO DATABASE indx(zv) FROM gs_indx ID gv_key.
   ENDIF.
