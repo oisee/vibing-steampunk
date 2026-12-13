@@ -1448,3 +1448,54 @@ func TestGitDeleteURLTakesTheObjectNotItsPart(t *testing.T) {
 		t.Error("gitHitIsObject")
 	}
 }
+
+// delete_repo with no objects: an already empty package and its offline
+// repository go, with every repository and package rule unchanged; without
+// delete_repo, no objects is refused before anything is read.
+func TestDeleteGitObjectsNoObjectsWithDeleteRepo(t *testing.T) {
+	uris := map[string]string{"$ZDEMO_TMP": "/sap/bc/adt/packages/%24ZDEMO_TMP"}
+	pkgOf := map[string]string{"$ZDEMO_TMP": "$ZDEMO_TMP"}
+	empty := func(repo bool) map[string]any { return pkgContents("$ZDEMO_TMP", nil, nil, repo) }
+	cases := []struct {
+		name        string
+		contents    []map[string]any
+		deleteRepo  bool
+		wantErr     string
+		wantActions string
+		wantDeletes int
+		repoDeleted bool
+		pkgDeleted  bool
+	}{
+		{"empty, offline repository: both go", []map[string]any{empty(true), empty(true), empty(false)}, true,
+			"", "package_objects,package_objects,delete_repo,package_objects", 1, true, true},
+		{"not empty: both stay", []map[string]any{pkgContents("$ZDEMO_TMP", [][2]string{{"PROG", "ZDEMO_KEEP"}}, nil, true)}, true,
+			"", "package_objects,package_objects", 0, false, false},
+		{"online repository: refused", []map[string]any{online(empty(true))}, true,
+			"never unregisters an online repository", "package_objects", 0, false, false},
+		{"no delete_repo: refused unread", []map[string]any{empty(true)}, false,
+			"no objects to delete", "", 0, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rec := &adtRecorder{}
+			cl := newStubbedClient(t, rec, gitDeleteRoute(pkgOf, uris, nil), WithAllowedPackages("$ZDEMO_TMP"))
+			ws := &fakeGitWS{contents: c.contents}
+			res, err := cl.DeleteGitObjectsWith(context.Background(), ws, "$ZDEMO_TMP", nil, GitDeleteOptions{DeleteRepo: c.deleteRepo})
+			switch {
+			case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
+				t.Fatalf("error %v, want %q", err, c.wantErr)
+			case c.wantErr == "" && err != nil:
+				t.Fatal(err)
+			}
+			if a := strings.Join(ws.actions(), ","); a != c.wantActions {
+				t.Errorf("git actions %q, want %q", a, c.wantActions)
+			}
+			if n := len(deletedPaths(rec.snapshot())); n != c.wantDeletes {
+				t.Errorf("%d DELETEs, want %d", n, c.wantDeletes)
+			}
+			if res != nil && (res.RepoDeleted != c.repoDeleted || res.PackageDeleted != c.pkgDeleted) {
+				t.Errorf("repo deleted %t (%s), package deleted %t (%s)", res.RepoDeleted, res.RepoNote, res.PackageDeleted, res.PackageNote)
+			}
+		})
+	}
+}

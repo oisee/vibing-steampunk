@@ -1643,8 +1643,10 @@ func (c *Client) DeleteGitObjectsWith(ctx context.Context, ws GitService, pkg st
 		return nil, err
 	}
 	p, _ := NormalizeGitPackage(pkg)
-	if len(items) == 0 {
-		return nil, errors.New("no objects to delete")
+	// No objects is only for delete_repo: an empty package and its offline
+	// repository, with every check below unchanged.
+	if len(items) == 0 && !deleteRepo {
+		return nil, errors.New("no objects to delete (none is allowed only with delete_repo, for an already empty package)")
 	}
 	expectRepo, err := opts.ExpectRepo.normalized(deleteRepo)
 	if err != nil {

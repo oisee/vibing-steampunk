@@ -38,7 +38,7 @@ The result says which under "transport" and why under "transportNote". SAP no lo
 The description — SE38's title — of an existing object, without touching its source:
   SAP(action="edit", target="PROG ZDEMO_XFER", params={"type": "set_description", "description": "DPL snapshot transfer"})
       PROG, INCL, CLAS, INTF, FUGR, FUNC (with "parent"), TABL, DDLS; without "description" it reads the current one.
-      deploy_from_file and write_program take "description" too and write it after the source.
+      deploy_from_file takes "description" at creation and updates it for existing objects once the source is written, even if activation then fails; write_program writes it after the source.
 
 write_labels is not implemented and refuses. What it used to send was a
 four-field document to a resource that takes the data element's whole

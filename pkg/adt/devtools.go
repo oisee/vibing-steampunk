@@ -69,7 +69,7 @@ func (c *Client) postCheckRun(ctx context.Context, objectURL string, content str
       </chkrun:artifact>
     </chkrun:artifacts>
   </chkrun:checkObject>
-</chkrun:checkObjectList>`, checkObjectURI, artifactURI, encodedContent)
+</chkrun:checkObjectList>`, escapeXML(checkObjectURI), escapeXML(artifactURI), encodedContent)
 
 	resp, err := c.transport.Request(ctx, "/sap/bc/adt/checkruns?reporters=abapCheckRun", &RequestOptions{
 		Method:      http.MethodPost,
@@ -173,6 +173,19 @@ type InactiveObjectRecord struct {
 	Transport *InactiveObject `json:"transport,omitempty"`
 }
 
+// ActivateExisting activates an existing object through the full mutation
+// gate: read-only and the operation filter first, then, with an allowed
+// package list, the package the object is in. Nothing is activated, and with
+// no package list nothing is sent, unless all of them pass. It is for a caller
+// that did not write the object itself (vsp source activate); the write
+// workflows gate the package at their write and call Activate.
+func (c *Client) ActivateExisting(ctx context.Context, objectURL, objectName string) (*ActivationResult, error) {
+	if err := c.checkMutation(ctx, MutationContext{Op: OpActivate, OpName: "Activate", ObjectURL: objectURL}); err != nil {
+		return nil, err
+	}
+	return c.Activate(ctx, objectURL, objectName)
+}
+
 // Activate activates one or more ABAP objects.
 // objectURL is the ADT URL of the object (e.g., "/sap/bc/adt/programs/programs/ZTEST")
 // objectName is the technical name (e.g., "ZTEST")
@@ -185,7 +198,7 @@ func (c *Client) Activate(ctx context.Context, objectURL string, objectName stri
 	body := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core">
   <adtcore:objectReference adtcore:uri="%s" adtcore:name="%s"/>
-</adtcore:objectReferences>`, objectURL, objectName)
+</adtcore:objectReferences>`, escapeXML(objectURL), escapeXML(objectName))
 
 	resp, err := c.transport.Request(ctx, "/sap/bc/adt/activation?method=activate&preauditRequested=true", &RequestOptions{
 		Method:      http.MethodPost,
@@ -552,7 +565,7 @@ func (c *Client) ActivateMultiple(ctx context.Context, objects []ObjectRef) (*Ac
 	sb.WriteString("<adtcore:objectReferences xmlns:adtcore=\"http://www.sap.com/adt/core\">\n")
 	for _, obj := range objects {
 		sb.WriteString(fmt.Sprintf("  <adtcore:objectReference adtcore:uri=\"%s\" adtcore:name=\"%s\"/>\n",
-			obj.URI, obj.Name))
+			escapeXML(obj.URI), escapeXML(obj.Name)))
 	}
 	sb.WriteString("</adtcore:objectReferences>")
 
@@ -902,7 +915,7 @@ func (c *Client) RunUnitTests(ctx context.Context, objectURL string, flags *Unit
 </aunit:runConfiguration>`,
 		flags.Harmless, flags.Dangerous, flags.Critical,
 		flags.Short, flags.Medium, flags.Long,
-		objectURL)
+		escapeXML(objectURL))
 
 	resp, err := c.transport.Request(ctx, "/sap/bc/adt/abapunit/testruns", &RequestOptions{
 		Method:      http.MethodPost,
@@ -1262,7 +1275,7 @@ func (c *Client) CreateATCRun(ctx context.Context, worklistID string, objectURL 
 			</adtcore:objectReferences>
 		</objectSet>
 	</objectSets>
-</atc:run>`, maxResults, objectURL)
+</atc:run>`, maxResults, escapeXML(objectURL))
 
 	resp, err := c.transport.Request(ctx, fmt.Sprintf("/sap/bc/adt/atc/runs?worklistId=%s", worklistID), &RequestOptions{
 		Method:      http.MethodPost,

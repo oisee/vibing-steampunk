@@ -399,7 +399,7 @@ func (c *Client) SetPrettyPrinterSettings(ctx context.Context, settings *PrettyP
 <prettyprintersettings:PrettyPrinterSettings
 xmlns:prettyprintersettings="http://www.sap.com/adt/prettyprintersettings"
 prettyprintersettings:indentation="%t" prettyprintersettings:style="%s"/>`,
-		settings.Indentation, settings.Style)
+		settings.Indentation, escapeXML(string(settings.Style)))
 
 	_, err := c.transport.Request(ctx, "/sap/bc/adt/abapsource/prettyprinter/settings", &RequestOptions{
 		Method:      http.MethodPut,

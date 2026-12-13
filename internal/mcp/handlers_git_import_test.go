@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -339,6 +341,66 @@ func TestGitDeleteOptionsKeepOrder(t *testing.T) {
 		}
 		if opts.KeepOrder != c.want {
 			t.Errorf("keep_order %#v: KeepOrder %t, want %t", c.v, opts.KeepOrder, c.want)
+		}
+	}
+}
+
+// delete_repo with no objects (absent, [] or "") gets past parsing to the
+// repository rules; without delete_repo it is still refused undialled.
+func TestGitDeleteObjectsNoObjectsWithDeleteRepo(t *testing.T) {
+	for _, objects := range []any{nil, []any{}, ""} {
+		s, ws := gitServer(t, nil)
+		ws.pkg = map[string]any{"package": "$ZDEMO_TMP", "exists": true,
+			"repo": map[string]any{"key": "000000000002", "name": "upstream", "offline": false}}
+		params := map[string]any{"package": "$ZDEMO_TMP", "delete_repo": true}
+		if objects != nil {
+			params["objects"] = objects
+		}
+		res := callGit(t, s, "git_delete_objects", params)
+		if !res.IsError || !strings.Contains(uploadResultText(res), "online") {
+			t.Errorf("%#v: want the online-repository refusal, got %s", objects, uploadResultText(res))
+		}
+		if got := strings.Join(ws.calls(), ","); got != "git.package_objects" {
+			t.Errorf("%#v: calls %s", objects, got)
+		}
+
+		s, ws = gitServer(t, nil)
+		delete(params, "delete_repo")
+		if res := callGit(t, s, "git_delete_objects", params); !res.IsError || ws.dials != 0 {
+			t.Errorf("%#v without delete_repo: error %t, dials %d", objects, res.IsError, ws.dials)
+		}
+	}
+}
+
+// An import that stopped partway names the zip's objects that never
+// arrived, read back with GETs only.
+func TestGitImportZipNamesObjectsNotCreated(t *testing.T) {
+	var mu sync.Mutex
+	var methods []string
+	sap := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		methods = append(methods, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		if r.URL.Path == "/sap/bc/adt/programs/programs/zdemo_report" {
+			_, _ = w.Write([]byte("<x/>"))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`<exc:exception xmlns:exc="http://www.sap.com/abapxml/types/communicationframework"/>`))
+	}))
+	defer sap.Close()
+	s, ws := gitServer(t, func(c *Config) { c.BaseURL = sap.URL })
+	ws.result = map[string]any{"outcome": "failed", "package": "$ZDEMO", "message": "DDIC error"}
+	res := callGit(t, s, "git_import_zip", map[string]any{"package": "$ZDEMO", "file_path": gitDemoZip(t), "wait_seconds": 10.0})
+	text := uploadResultText(res)
+	if !res.IsError || !strings.Contains(text, "not created: DEVC $ZDEMO, DEVC $ZDEMO_SUB, DEVC $ZDEMO_SUB_X, PROG ZDEMO_SUB, PROG ZDEMO_X\"") {
+		t.Errorf("got %s", text)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, m := range methods {
+		if !strings.HasPrefix(m, "GET ") {
+			t.Errorf("%s: the check only reads", m)
 		}
 	}
 }

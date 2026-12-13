@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
@@ -45,7 +46,10 @@ data-loss warning, name it with --accept-data-loss TABL:ZNAME (repeatable),
 empty or not: a table found empty can gain rows before abapGit writes, so
 emptiness is never taken as consent. Each accepted entry and unused override
 is reported. A local object the
-zip does not have is never deleted.
+zip does not have is never deleted. After an import that failed or has
+errors (abapGit stops at the first DDIC error), each object of the zip (at
+most 200) is read back with a GET, and "not created: TYPE NAME, ..." lists
+the ones that never arrived.
 
 Refused under read_only/SAP_READ_ONLY. The package, and every package the
 zip's folders map to, must pass allowed_packages. A transportable package
@@ -121,6 +125,11 @@ as for any write); a local ($) package takes none.
 			out.Status, werr = client.WaitGitImport(wctx, ws, started.JobCount)
 			cancel()
 			waitErr = gitWaitError(started.Job, started.JobCount, werr, ctx.Err())
+			if adt.GitImportNeedsZipCheck(out.Status) {
+				// abapGit stops at the first DDIC error: which of the zip's
+				// objects never arrived (read-only GETs, bounded).
+				out.ZipCheck = client.CheckGitZipObjects(ctx, plan.Objects)
+			}
 		}
 		if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
 			if err := printJSON(out); err != nil {
@@ -137,6 +146,9 @@ as for any write); a local ($) package takes none.
 			}
 			if out.Status != nil {
 				printGitImportStatus(out.Status)
+				if out.ZipCheck != nil {
+					fmt.Fprintln(os.Stderr, "  "+out.ZipCheck.Summary())
+				}
 			} else {
 				fmt.Fprintf(os.Stderr, "  outcome: vsp git import-status %s\n", started.JobCount)
 			}
@@ -152,6 +164,9 @@ as for any write); a local ($) package takes none.
 type gitImportOutput struct {
 	Started *adt.GitImportStarted `json:"started"`
 	Status  *adt.GitImportStatus  `json:"status,omitempty"`
+	// ZipCheck: after a failed or partial import, which of the zip's
+	// objects exist.
+	ZipCheck *adt.GitZipCheck `json:"zipCheck,omitempty"`
 }
 
 func parseGitAcceptDataLossFlags(flags []string) ([]string, error) {
@@ -295,7 +310,7 @@ then it is unregistered only when it is an offline repository and the
 package is empty after the deletes. An online repository is never
 unregistered: --delete-repo with one is refused before anything is deleted.
 
-Only the version you saw: --expect "TYPE NAME sha256=<h>" (or stamp=<v>),
+Only the version you saw: --expect-version "TYPE NAME sha256=<h>" (or stamp=<v>),
 with the values "vsp git object-versions" reported, deletes that object
 only while it is still that version. vsp takes the ADT lock, reads the
 version again while it holds it, and deletes only on a match; otherwise
@@ -314,7 +329,7 @@ here), then SRVB, SRVD, BDEF, DCLS/DDLX, DDLS, then SHLP/ENQU, TTYP, TABL,
 DTEL, DOMA; within a type, in the order given. An append structure is
 not ordered before the table it extends: list it first. --keep-order
 deletes them exactly in the order given. The "order" line lists every
-delete attempt, a retried object twice. Each --expect is read right before its own
+delete attempt, a retried object twice. Each --expect-version is read right before its own
 delete, after the deletes ahead of it: a sha256 read before the call is of
 the state before any of them, and deleting a data element before the table
 that uses it changes the table's sha256.
@@ -326,11 +341,29 @@ and --transport.
   vsp -s devsys git delete-objects --package '$ZDEMO' "PROG ZDEMO_REPORT" "CLAS ZCL_DEMO"
   vsp -s devsys git delete-objects --package '$ZDEMO' --delete-repo "PROG ZDEMO_REPORT"
   vsp -s devsys git delete-objects --package '$ZDEMO' "CLAS ZCL_DEMO" \
-      --expect "CLAS ZCL_DEMO sha256=<sha256 from object-versions --sha256>"`,
-	Args: cobra.MinimumNArgs(1),
+      --expect-version "CLAS ZCL_DEMO sha256=<sha256 from object-versions --sha256>"
+  vsp -s devsys git delete-objects --package '$ZDEMO' --delete-repo   # already empty: repository and package only
+
+--expect is the global identity pin (SID[.CLIENT][/USER]) here as everywhere.
+The old spelling --expect "TYPE NAME ..." for a version still works for one
+release, with a warning; a value without a blank is always the pin.`,
+	Args: func(cmd *cobra.Command, args []string) error {
+		// No objects only with --delete-repo: an already empty package and
+		// its offline repository.
+		if del, _ := cmd.Flags().GetBool("delete-repo"); del {
+			return nil
+		}
+		return cobra.MinimumNArgs(1)(cmd, args)
+	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		pkg, _ := cmd.Flags().GetString("package")
 		transport, _ := cmd.Flags().GetString("transport")
+		// Before anything reads the pin: an --expect that is the identity
+		// pin goes to the pin, never to the version list.
+		expects, err := gitDeleteVersionExpects(cmd, os.Stderr)
+		if err != nil {
+			return err
+		}
 		params, err := resolveSystemParams(cmd)
 		if err != nil {
 			return err
@@ -345,11 +378,12 @@ and --transport.
 		if err = client.CheckGitDelete(pkg, transport); err != nil {
 			return err
 		}
-		items, err := adt.ParseGitDeleteItems(args)
-		if err != nil {
-			return err
+		var items []adt.GitDeleteItem
+		if len(args) > 0 {
+			if items, err = adt.ParseGitDeleteItems(args); err != nil {
+				return err
+			}
 		}
-		expects, _ := cmd.Flags().GetStringArray("expect")
 		if err = adt.ApplyGitExpectFlags(items, expects); err != nil {
 			return err
 		}
@@ -406,8 +440,8 @@ and --transport.
 
 var gitObjectVersionsCmd = &cobra.Command{
 	Use:   `object-versions --package <PACKAGE> "TYPE NAME" ...`,
-	Short: "Read objects' version stamps (and sha256) to pass to delete-objects --expect (read-only; needs ZADT_VSP)",
-	Long: `Read the version of objects of a package -- what delete-objects --expect
+	Short: "Read objects' version stamps (and sha256) to pass to delete-objects --expect-version (read-only; needs ZADT_VSP)",
+	Long: `Read the version of objects of a package -- what delete-objects --expect-version
 compares, under the ADT lock, before it deletes. Changes nothing.
 
 --sha256 reads the SHA-256 over the object's abapGit serialisation in its
@@ -471,6 +505,36 @@ and other parts (the README lists them). Its resolution is a second.
 	},
 }
 
+// gitDeleteVersionExpects returns delete-objects' version expectations:
+// --expect-version, plus the old --expect spelling of one. The local
+// --expect shadows the global identity pin, so a value of it without a
+// blank -- a pin is SID[.CLIENT][/USER], a version is "TYPE NAME k=v" -- is
+// the pin and goes to expectFlag, where every later read of the pin finds
+// it. Two different pins are refused rather than one being dropped.
+func gitDeleteVersionExpects(cmd *cobra.Command, warn io.Writer) ([]string, error) {
+	expects, _ := cmd.Flags().GetStringArray("expect-version")
+	legacy, _ := cmd.Flags().GetStringArray("expect")
+	for _, v := range legacy {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		if len(strings.Fields(v)) > 1 {
+			fmt.Fprintf(warn, "warning: --expect %q as an object version is deprecated and goes away in the next release: use --expect-version\n", v)
+			expects = append(expects, v)
+			continue
+		}
+		if cur := strings.TrimSpace(expectFlag); cur != "" && !strings.EqualFold(cur, v) {
+			return nil, fmt.Errorf("two identity pins: --expect %q and --expect %q", cur, v)
+		}
+		if _, err := adt.ParseIdentityPin(v); err != nil {
+			return nil, fmt.Errorf("--expect: %w (an object version goes in --expect-version \"TYPE NAME sha256=<h>\")", err)
+		}
+		expectFlag = v
+	}
+	return expects, nil
+}
+
 func errNote(e string) string {
 	if e == "" {
 		return ""
@@ -502,7 +566,11 @@ func init() {
 	gitDeleteObjectsCmd.Flags().Bool("delete-repo", false, "Also unregister the package's abapGit repository: only an offline one, only once the package is empty")
 	gitDeleteObjectsCmd.Flags().Bool("json", false, "Emit JSON")
 	gitDeleteObjectsCmd.Flags().Bool("keep-order", false, "Delete in the order given, not users before what they use")
-	gitDeleteObjectsCmd.Flags().StringArray("expect", nil, `Delete "TYPE NAME" only while it is still this version: "TYPE NAME sha256=<h>" and/or "stamp=<v>"; with both, sha256 decides (repeatable)`)
+	gitDeleteObjectsCmd.Flags().StringArray("expect-version", nil, `Delete "TYPE NAME" only while it is still this version: "TYPE NAME sha256=<h>" and/or "stamp=<v>"; with both, sha256 decides (repeatable)`)
+	// The old spelling of --expect-version. It shadows the global --expect,
+	// so gitDeleteVersionExpects hands a pin-shaped value back to the pin.
+	gitDeleteObjectsCmd.Flags().StringArray("expect", nil, "Identity pin SID[.CLIENT][/USER] (deprecated here for a version: use --expect-version)")
+	_ = gitDeleteObjectsCmd.Flags().MarkHidden("expect")
 	gitDeleteObjectsCmd.Flags().String("expect-repo-key", "", "With --delete-repo: drop the repository row only when its key is this")
 	gitDeleteObjectsCmd.Flags().String("expect-repo-name", "", "With --delete-repo: drop the repository row only when its name is this")
 	gitObjectVersionsCmd.Flags().String("package", "", "The package (required)")

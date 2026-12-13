@@ -550,3 +550,20 @@ func TestTestIncludeMissing(t *testing.T) {
 		}
 	}
 }
+
+func TestClassIncludeForAbapGitSuffix(t *testing.T) {
+	want := map[string]ClassIncludeType{
+		"locals_def": ClassIncludeDefinitions, "locals_imp": ClassIncludeImplementations,
+		"macros": ClassIncludeMacros, "testclasses": ClassIncludeTestClasses,
+	}
+	for in, w := range want {
+		if got, ok := ClassIncludeForAbapGitSuffix(in); !ok || got != w {
+			t.Errorf("%s: got %q, %v; want %q", in, got, ok, w)
+		}
+	}
+	for _, in := range []string{"", "main", "locals", "definitions"} {
+		if got, ok := ClassIncludeForAbapGitSuffix(in); ok {
+			t.Errorf("%q mapped to %q; want no include", in, got)
+		}
+	}
+}
