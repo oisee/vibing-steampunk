@@ -31,6 +31,13 @@ CLASS zcl_vsp_report_service DEFINITION
       IMPORTING is_message         TYPE zif_vsp_service=>ty_message
       RETURNING VALUE(rs_response) TYPE zif_vsp_service=>ty_response.
 
+    METHODS sweep_report_rows.
+
+    METHODS drop_failed_job
+      IMPORTING iv_jobname  TYPE btcjob
+                iv_jobcount TYPE btcjobcnt
+                iv_key      TYPE indx_srtfd.
+
 ENDCLASS.
 
 
@@ -67,6 +74,7 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD handle_run_report.
+    sweep_report_rows( ).
     " Background Job approach - works in APC/ICF context
     " Uses XBP BAPIs to schedule immediate job execution
     DATA: lv_report    TYPE progname,
@@ -167,13 +175,21 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
             external_user_name = lv_extuser
           IMPORTING
             jobcount           = lv_jobcount
-            return             = ls_ret.
+            return             = ls_ret
+          EXCEPTIONS
+            OTHERS             = 1.
       CATCH cx_sy_dyn_call_illegal_type INTO DATA(lx_open).
+        IF lv_jobcount IS NOT INITIAL.
+          drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = space ).
+        ENDIF.
         rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_OPEN_TYPE_ERROR' iv_message = |JOB_OPEN: { lx_open->get_text( ) }| ).
         RETURN.
     ENDTRY.
 
-    IF ls_ret-type = 'E'.
+    IF sy-subrc <> 0 OR ls_ret-type = 'E'.
+      IF lv_jobcount IS NOT INITIAL.
+        drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = space ).
+      ENDIF.
       rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_OPEN_ERROR' iv_message = |{ ls_ret-message }| ).
       RETURN.
     ENDIF.
@@ -182,52 +198,99 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
     " ZVSP_REPORT_RUNNER, which SUBMITs the report in the batch work
     " process with ALV capture and reads its request from INDX.
     DATA lv_key TYPE indx_srtfd.
+    DATA ls_indx TYPE indx.
     lv_key = |VSPR{ lv_jobcount }|.
-    EXPORT report = lv_report variant = lv_variant params = lt_rsparams max_rows = lv_max_rows
-      TO DATABASE indx(zv) ID lv_key.
+    ls_indx-usera = sy-uname.
+    DATA lv_created_at TYPE timestampl.
+    DATA lv_created_date TYPE d.
+    DATA lv_created_time TYPE t.
+    GET TIME STAMP FIELD lv_created_at.
+    CONVERT TIME STAMP lv_created_at TIME ZONE 'UTC'
+      INTO DATE lv_created_date TIME lv_created_time.
+    ls_indx-aedat = lv_created_date.
+    TRY.
+        EXPORT report = lv_report variant = lv_variant params = lt_rsparams max_rows = lv_max_rows
+          created_at = lv_created_at TO DATABASE indx(zv) FROM ls_indx ID lv_key.
+      CATCH cx_root INTO DATA(lx_store).
+        drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = lv_key ).
+        rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'REQUEST_STORE_ERROR' iv_message = lx_store->get_text( ) ).
+        RETURN.
+    ENDTRY.
+    IF sy-subrc <> 0.
+      drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = lv_key ).
+      rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'REQUEST_STORE_ERROR' iv_message = 'Could not store report request' ).
+      RETURN.
+    ENDIF.
 
     CLEAR ls_ret.
-    CALL FUNCTION 'BAPI_XBP_JOB_ADD_ABAP_STEP'
-      EXPORTING
-        jobname            = lv_jobname
-        jobcount           = lv_jobcount
-        external_user_name = lv_extuser
-        abap_program_name  = 'ZVSP_REPORT_RUNNER'
-      IMPORTING
-        return             = ls_ret.
+    TRY.
+        CALL FUNCTION 'BAPI_XBP_JOB_ADD_ABAP_STEP'
+          EXPORTING
+            jobname            = lv_jobname
+            jobcount           = lv_jobcount
+            external_user_name = lv_extuser
+            abap_program_name  = 'ZVSP_REPORT_RUNNER'
+          IMPORTING
+            return             = ls_ret
+          EXCEPTIONS
+            OTHERS             = 1.
+      CATCH cx_root INTO DATA(lx_step).
+        drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = lv_key ).
+        rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_STEP_ERROR' iv_message = lx_step->get_text( ) ).
+        RETURN.
+    ENDTRY.
 
-    IF ls_ret-type = 'E'.
+    IF sy-subrc <> 0 OR ls_ret-type = 'E'.
+      drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = lv_key ).
       rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_STEP_ERROR' iv_message = |{ ls_ret-message }| ).
       RETURN.
     ENDIF.
 
     " Step 3: Close job
     CLEAR ls_ret.
-    CALL FUNCTION 'BAPI_XBP_JOB_CLOSE'
-      EXPORTING
-        jobname            = lv_jobname
-        jobcount           = lv_jobcount
-        external_user_name = lv_extuser
-      IMPORTING
-        return             = ls_ret.
+    TRY.
+        CALL FUNCTION 'BAPI_XBP_JOB_CLOSE'
+          EXPORTING
+            jobname            = lv_jobname
+            jobcount           = lv_jobcount
+            external_user_name = lv_extuser
+          IMPORTING
+            return             = ls_ret
+          EXCEPTIONS
+            OTHERS             = 1.
+      CATCH cx_root INTO DATA(lx_close).
+        drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = lv_key ).
+        rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_CLOSE_ERROR' iv_message = lx_close->get_text( ) ).
+        RETURN.
+    ENDTRY.
 
-    IF ls_ret-type = 'E'.
+    IF sy-subrc <> 0 OR ls_ret-type = 'E'.
+      drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = lv_key ).
       rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_CLOSE_ERROR' iv_message = |{ ls_ret-message }| ).
       RETURN.
     ENDIF.
 
     " Step 4: Start job immediately (target_server is required but can be blank for default)
     CLEAR ls_ret.
-    CALL FUNCTION 'BAPI_XBP_JOB_START_IMMEDIATELY'
-      EXPORTING
-        jobname            = lv_jobname
-        jobcount           = lv_jobcount
-        external_user_name = lv_extuser
-        target_server      = space
-      IMPORTING
-        return             = ls_ret.
+    TRY.
+        CALL FUNCTION 'BAPI_XBP_JOB_START_IMMEDIATELY'
+          EXPORTING
+            jobname            = lv_jobname
+            jobcount           = lv_jobcount
+            external_user_name = lv_extuser
+            target_server      = space
+          IMPORTING
+            return             = ls_ret
+          EXCEPTIONS
+            OTHERS             = 1.
+      CATCH cx_root INTO DATA(lx_start).
+        drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = lv_key ).
+        rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_START_ERROR' iv_message = lx_start->get_text( ) ).
+        RETURN.
+    ENDTRY.
 
-    IF ls_ret-type = 'E'.
+    IF sy-subrc <> 0 OR ls_ret-type = 'E'.
+      drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = lv_key ).
       rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_START_ERROR' iv_message = |{ ls_ret-message }| ).
       RETURN.
     ENDIF.
@@ -241,6 +304,58 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
     ) ) ).
 
     rs_response = zcl_vsp_utils=>build_success( iv_id = is_message-id iv_data = lv_data ).
+  ENDMETHOD.
+
+  METHOD drop_failed_job.
+    " The job is still ours: an unreleased step must not keep its request.
+    IF iv_key IS NOT INITIAL.
+      DELETE FROM DATABASE indx(zv) ID iv_key.
+    ENDIF.
+    CALL FUNCTION 'BP_JOB_DELETE'
+      EXPORTING
+        jobname    = iv_jobname
+        jobcount   = iv_jobcount
+        forcedmode = 'X'
+      EXCEPTIONS
+        OTHERS     = 1.
+    COMMIT WORK.
+  ENDMETHOD.
+
+  METHOD sweep_report_rows.
+    " INDX has a creation date but no creation time. Inspect at most 100
+    " rows per request and use the exported UTC timestamp for the 24h edge.
+    DATA lv_now TYPE timestampl.
+    GET TIME STAMP FIELD lv_now.
+    DATA lv_today TYPE d.
+    DATA lv_time TYPE t.
+    CONVERT TIME STAMP lv_now TIME ZONE 'UTC' INTO DATE lv_today TIME lv_time.
+    DATA(lv_yesterday) = CONV d( lv_today - 1 ).
+    SELECT srtfd, aedat FROM indx INTO TABLE @DATA(lt_rows)
+      UP TO 100 ROWS
+      WHERE relid = 'ZV' AND aedat <= @lv_yesterday
+        AND ( srtfd LIKE 'VSPR%' OR srtfd LIKE 'VSPA%' )
+      ORDER BY aedat.
+    LOOP AT lt_rows INTO DATA(ls_row).
+      DATA lv_created_at TYPE timestampl.
+      CLEAR lv_created_at.
+      IMPORT created_at = lv_created_at FROM DATABASE indx(zv) ID ls_row-srtfd.
+      IF lv_created_at IS INITIAL.
+        " Rows written before timestamps were added are safe after a full day.
+        IF ls_row-aedat >= lv_yesterday.
+          CONTINUE.
+        ENDIF.
+      ELSE.
+        DATA lv_created_date TYPE d.
+        DATA lv_created_time TYPE t.
+        CONVERT TIME STAMP lv_created_at TIME ZONE 'UTC'
+          INTO DATE lv_created_date TIME lv_created_time.
+        IF lv_created_date > lv_yesterday OR
+           ( lv_created_date = lv_yesterday AND lv_created_time > lv_time ).
+          CONTINUE.
+        ENDIF.
+      ENDIF.
+      DELETE FROM DATABASE indx(zv) ID ls_row-srtfd.
+    ENDLOOP.
   ENDMETHOD.
 
   METHOD handle_get_job_status.
@@ -326,9 +441,6 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
       DATA lv_alv_key TYPE indx_srtfd.
       lv_alv_key = |VSPA{ lv_jobcount }|.
       IMPORT alv = lv_alv FROM DATABASE indx(zv) ID lv_alv_key.
-      IF sy-subrc = 0.
-        DELETE FROM DATABASE indx(zv) ID lv_alv_key.
-      ENDIF.
     ENDIF.
 
     DATA(lv_data) = zcl_vsp_utils=>json_obj( zcl_vsp_utils=>json_join( VALUE #(

@@ -131,5 +131,15 @@ START-OF-SELECTION.
     ) ) ).
 
     gv_key = |VSPA{ gv_jobcount }|.
-    EXPORT alv = gv_json TO DATABASE indx(zv) ID gv_key.
+    DATA gs_indx TYPE indx.
+    gs_indx-usera = sy-uname.
+    DATA gv_created_at TYPE timestampl.
+    DATA gv_created_date TYPE d.
+    DATA gv_created_time TYPE t.
+    GET TIME STAMP FIELD gv_created_at.
+    CONVERT TIME STAMP gv_created_at TIME ZONE 'UTC'
+      INTO DATE gv_created_date TIME gv_created_time.
+    gs_indx-aedat = gv_created_date.
+    EXPORT alv = gv_json created_at = gv_created_at
+      TO DATABASE indx(zv) FROM gs_indx ID gv_key.
   ENDIF.
