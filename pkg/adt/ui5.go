@@ -363,7 +363,7 @@ func (c *Client) UI5CreateApp(ctx context.Context, appName, description, package
     adtcore:name="%s"
     adtcore:description="%s"
     adtcore:packageName="%s">
-</bsp:application>`, appName, escapeXMLAttr(description), packageName)
+</bsp:application>`, escapeXML(appName), escapeXML(description), escapeXML(packageName))
 
 	params := url.Values{}
 	if transport != "" {
@@ -414,14 +414,4 @@ func (c *Client) UI5DeleteApp(ctx context.Context, appName, transport string) er
 	}
 
 	return nil
-}
-
-// escapeXMLAttr escapes special characters for XML attribute values.
-func escapeXMLAttr(s string) string {
-	s = strings.ReplaceAll(s, "&", "&amp;")
-	s = strings.ReplaceAll(s, "<", "&lt;")
-	s = strings.ReplaceAll(s, ">", "&gt;")
-	s = strings.ReplaceAll(s, "\"", "&quot;")
-	s = strings.ReplaceAll(s, "'", "&apos;")
-	return s
 }

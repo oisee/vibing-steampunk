@@ -505,9 +505,9 @@ func TestXmlEscape(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		result := xmlEscape(tt.input)
+		result := escapeXML(tt.input)
 		if result != tt.expected {
-			t.Errorf("xmlEscape(%q) = %q, expected %q", tt.input, result, tt.expected)
+			t.Errorf("escapeXML(%q) = %q, expected %q", tt.input, result, tt.expected)
 		}
 	}
 }

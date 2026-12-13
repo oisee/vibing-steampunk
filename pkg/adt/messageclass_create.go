@@ -24,9 +24,9 @@ func messageClassCreateBody(opts CreateObjectOptions, typeInfo objectTypeInfo, r
 </%s>`,
 		typeInfo.rootName, typeInfo.namespace,
 		escapeXML(opts.Description),
-		strings.ToUpper(opts.Name),
-		opts.ObjectType,
-		lang, lang,
+		escapeXML(strings.ToUpper(opts.Name)),
+		escapeXML(string(opts.ObjectType)),
+		escapeXML(lang), escapeXML(lang),
 		escapeXML(responsible),
 		escapeXML(strings.ToUpper(opts.PackageName)),
 		typeInfo.rootName)
