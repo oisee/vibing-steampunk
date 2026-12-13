@@ -105,3 +105,17 @@ func TestReportRowsAreBoundToTheJobName(t *testing.T) {
 		t.Error("runner exports the ALV without its job name")
 	}
 }
+
+// A data cluster spans several INDX lines (SRTF2 0, 1, ...). The sweep reads
+// at most 100 rows, so it must select line 0 only: otherwise one big ALV
+// fills the batch and is "deleted" once per line.
+func TestReportSweepCountsEachClusterOnce(t *testing.T) {
+	svc := abapStatements(ZclVspReportService)
+	sel := stmtIndex(svc, 0, "from indx", "up to 100 rows")
+	if sel < 0 {
+		t.Fatal("the INDX sweep no longer selects UP TO 100 ROWS; update this test")
+	}
+	if !strings.Contains(strings.ToLower(svc[sel]), "srtf2 = 0") {
+		t.Errorf("the sweep selects every cluster line: %q", svc[sel])
+	}
+}

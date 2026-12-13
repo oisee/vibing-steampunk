@@ -332,6 +332,8 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
   METHOD sweep_report_rows.
     " INDX has a creation date but no creation time. Inspect at most 100
     " rows per request and use the exported UTC timestamp for the 24h edge.
+    " A cluster spans several INDX lines (SRTF2 0, 1, ...): read line 0 only,
+    " so each cluster counts once against the limit.
     DATA lv_now TYPE timestampl.
     GET TIME STAMP FIELD lv_now.
     DATA lv_today TYPE d.
@@ -342,6 +344,7 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
       UP TO 100 ROWS
       WHERE relid = 'ZV' AND aedat <= @lv_yesterday
         AND ( srtfd LIKE 'VSPR%' OR srtfd LIKE 'VSPA%' )
+        AND srtf2 = 0
       ORDER BY aedat.
     LOOP AT lt_rows INTO DATA(ls_row).
       DATA lv_created_at TYPE timestampl.
