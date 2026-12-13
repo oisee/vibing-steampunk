@@ -2,6 +2,9 @@ package mcpexttest
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -21,13 +24,79 @@ func (readWriter) Actions() []mcpext.Action {
 	}}}
 }
 
+type demo struct{}
+
+func (demo) Name() string { return "demo" }
+func (demo) Help() string { return "A demo extension." }
+func (demo) Actions() []mcpext.Action {
+	h := func(ctx context.Context, env mcpext.Env, name string, params map[string]any) (*mcp.CallToolResult, error) {
+		if _, err := env.ADT(ctx, mcpext.Request{Path: "/sap/bc/adt/programs/programs/" + strings.ToLower(name)}); err != nil {
+			return nil, err
+		}
+		if v, ok := env.Setting("greeting"); ok {
+			var g string
+			_ = json.Unmarshal(v, &g)
+			return mcpext.Text(g + " " + name), nil
+		}
+		return mcpext.Text("hello " + name), nil
+	}
+	return []mcpext.Action{
+		{Action: "read", Type: "DEMOX", Class: mcpext.Read, Op: adt.OpRead, Handler: h},
+		{Action: "edit", Type: "DEMOX", Class: mcpext.Mutate, Op: adt.OpUpdate, Handler: h},
+		{Action: "run", Type: "DEMOX", Class: mcpext.Execute, Op: adt.OpWorkflow, Handler: h},
+	}
+}
+
+func TestCheckPassesAWellBehavedExtension(t *testing.T) {
+	Check(t, demo{})
+}
+
+// Check must fail a Read action whose handler tries to write.
+func TestCheckFailsAReadActionThatWrites(t *testing.T) {
+	rec := &recordingTB{TB: t}
+	checkReadHandler(rec, readWriter{}, readWriter{}.Actions()[0])
+	if len(rec.errors) == 0 || !strings.Contains(rec.errors[0], "ADT PUT") {
+		t.Fatalf("Check passed a Read action that sends PUT: %v", rec.errors)
+	}
+}
+
+type recordingTB struct {
+	testing.TB
+	errors []string
+}
+
+func (r *recordingTB) Helper() {}
+func (r *recordingTB) Errorf(format string, args ...any) {
+	r.errors = append(r.errors, strings.TrimSpace(strings.ReplaceAll(fmt.Sprintf(format, args...), "\n", " ")))
+}
+
 func TestFakeRecordsEveryAttempt(t *testing.T) {
 	e := &Env{}
 	a := readWriter{}.Actions()[0]
 	_, _ = a.Handler(context.Background(), e, "ZX", nil)
-	if len(e.ADTCalls) != 1 || e.ADTCalls[0].Request.Method != "PUT" {
-		t.Fatalf("recorded calls: %#v", e.ADTCalls)
+	if len(e.ADTCalls) != 1 || e.ADTCalls[0].Request.Method != "PUT" || e.ADTCalls[0].Refused != nil {
+		t.Fatalf("ungated fake: recorded calls: %#v", e.ADTCalls)
 	}
+	// Gated: the same core class rules as the server's Env.
+	g := &Env{Action: a}
+	_, err := a.Handler(context.Background(), g, "ZX", nil)
+	if err == nil || len(g.ADTCalls) != 1 || g.ADTCalls[0].Refused == nil {
+		t.Fatalf("gated fake let a Read action PUT: %v %#v", err, g.ADTCalls)
+	}
+	if _, err := g.RFC(context.Background(), "BAPI_USER_CHANGE", nil); err == nil {
+		t.Error("gated fake let a Read action call BAPI_USER_CHANGE")
+	}
+	if _, err := g.RunJob(context.Background(), mcpext.JobRequest{Report: "ZX"}); err == nil {
+		t.Error("gated fake let a Read action run a job")
+	}
+	x := &Env{Action: mcpext.Action{Class: mcpext.Execute, Op: adt.OpWorkflow}}
+	if _, err := x.RFC(context.Background(), "TMS_TP_IMPORT", nil); err == nil {
+		t.Error("gated fake let an Execute action import a transport")
+	}
+	if n := len(g.Refusals()); n != 3 {
+		t.Errorf("Refusals() = %d lines, want 3", n)
+	}
+
 	srv := core.NewServer(&core.Config{BaseURL: "http://127.0.0.1:1", Username: "u", Password: "p", Client: "000", Extensions: []mcpext.Extension{readWriter{}}})
 	tool := srv.GetMCPServer().ListTools()["SAP"]
 	res, err := tool.Handler(context.Background(), mcp.CallToolRequest{Params: mcp.CallToolParams{Name: "SAP", Arguments: map[string]any{"action": "read", "target": "READWRITER ZX"}}})
@@ -35,3 +104,20 @@ func TestFakeRecordsEveryAttempt(t *testing.T) {
 		t.Fatal("READ action reached a write through the core Env")
 	}
 }
+
+func TestFakeEnvServesAHandler(t *testing.T) {
+	env := &Env{Settings: map[string]json.RawMessage{"greeting": json.RawMessage(`"servus"`)},
+		ADTFunc: func(context.Context, mcpext.Request) (*mcpext.Response, error) {
+			return &mcpext.Response{StatusCode: 200}, nil
+		}}
+	res, err := demo{}.Actions()[0].Handler(context.Background(), env, "ZX", nil)
+	if err != nil || res.IsError || !strings.Contains(textOf(res), "servus ZX") {
+		t.Fatalf("handler: %v %v", res, err)
+	}
+	env.Logf("n=%d", 1)
+	if len(env.Logs) != 1 || env.Logs[0] != "n=1" {
+		t.Errorf("Logs = %v", env.Logs)
+	}
+}
+
+func textOf(res *mcp.CallToolResult) string { return text(res) }
