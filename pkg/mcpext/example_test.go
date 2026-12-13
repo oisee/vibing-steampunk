@@ -27,8 +27,7 @@ func (greeter) Actions() []mcpext.Action {
 		Class:  mcpext.Read,
 		Op:     adt.OpRead,
 		Handler: func(ctx context.Context, env mcpext.Env, name string, params map[string]any) (*mcp.CallToolResult, error) {
-			// env.ADT() is the server's own client; a write through it passes
-			// the same mutation gate as any built-in write.
+			// A handler may call env.ADT(ctx, req); the core gates each call.
 			return mcp.NewToolResultText(fmt.Sprintf("hello, %s", name)), nil
 		},
 	}}
