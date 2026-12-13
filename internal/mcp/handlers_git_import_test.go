@@ -23,9 +23,10 @@ import (
 
 // gitFakeWS answers ZADT_VSP's git domain and records every call.
 type gitFakeWS struct {
-	mu      sync.Mutex
-	actions []string
-	dials   int
+	mu          sync.Mutex
+	actions     []string
+	beginParams map[string]any
+	dials       int
 	// result is what import_status reports once the job is done.
 	result map[string]any
 	// pkg is what package_objects reports.
@@ -46,6 +47,7 @@ func (f *gitFakeWS) SendDomainRequest(_ context.Context, domain, action string, 
 	var data any
 	switch action {
 	case "import_zip:begin":
+		f.beginParams = params
 		data = map[string]any{"assembly_id": "A1", "package": params["package"], "system": "XYZ", "client": "100"}
 	case "import_zip:commit":
 		if f.commitErr != nil {
@@ -83,8 +85,10 @@ func gitServer(t *testing.T, cfg func(*Config)) (*Server, *gitFakeWS) {
 	s := NewServer(c)
 	ws := &gitFakeWS{result: map[string]any{
 		"outcome": "imported", "package": "$ZDEMO", "repo_key": "000000000007", "repo_name": "demo", "repo_created": true,
-		"log":   []any{map[string]any{"type": "W", "text": "a warning", "obj_type": "PROG", "obj_name": "ZDEMO_REPORT"}},
-		"tadir": []any{map[string]any{"pgmid": "R3TR", "object": "PROG", "obj_name": "ZDEMO_REPORT", "devclass": "$ZDEMO", "created": true}},
+		"log":                []any{map[string]any{"type": "W", "text": "a warning", "obj_type": "PROG", "obj_name": "ZDEMO_REPORT"}},
+		"tadir":              []any{map[string]any{"pgmid": "R3TR", "object": "PROG", "obj_name": "ZDEMO_REPORT", "devclass": "$ZDEMO", "created": true}},
+		"accepted_data_loss": []any{map[string]any{"obj_type": "TABL", "obj_name": "ZDEMO_TABLE", "reason": "empty table, accepted by caller", "has_rows": false}},
+		"ignored_data_loss":  []string{"TABL ZDEMO_OTHER"},
 	}}
 	s.gitWS = func(context.Context) (adt.GitService, error) {
 		ws.mu.Lock()
@@ -154,6 +158,8 @@ func TestGitImportZipGates(t *testing.T) {
 		"no zip":                       {nil, map[string]any{"package": "$ZDEMO"}, "zip is required"},
 		"both":                         {nil, map[string]any{"package": "$ZDEMO", "file_path": zipPath, "zip_base64": "AAAA"}, "not both"},
 		"no package":                   {nil, map[string]any{"file_path": zipPath}, "package is required"},
+		"malformed data loss entry":    {nil, map[string]any{"package": "$ZDEMO", "file_path": zipPath, "accept_data_loss": []any{"TABL:*"}}, "TABL ZNAME"},
+		"data loss not an array":       {nil, map[string]any{"package": "$ZDEMO", "file_path": zipPath, "accept_data_loss": "all"}, "must be an array"},
 		"missing file":                 {nil, map[string]any{"package": "$ZDEMO", "file_path": filepath.Join(t.TempDir(), "none.zip")}, "zip:"},
 		// The file does not exist: the refusal must come before it is read.
 		"transportable, no transport, choice off": {func(c *Config) { c.AllowTransportableEdits = true; c.TransportChoice = "off" },
@@ -175,7 +181,7 @@ func TestGitImportZipGates(t *testing.T) {
 
 func TestGitImportZipHappyPath(t *testing.T) {
 	s, ws := gitServer(t, func(c *Config) { c.AllowedPackages = []string{"$ZDEMO*"} })
-	res := callGit(t, s, "git_import_zip", map[string]any{"package": "$zdemo", "file_path": gitDemoZip(t), "repo_name": "demo", "wait_seconds": 10.0})
+	res := callGit(t, s, "git_import_zip", map[string]any{"package": "$zdemo", "file_path": gitDemoZip(t), "repo_name": "demo", "wait_seconds": 10.0, "accept_data_loss": []any{"tabl zdemo_table"}})
 	text := uploadResultText(res)
 	if res.IsError {
 		t.Fatalf("error: %s", text)
@@ -192,6 +198,18 @@ func TestGitImportZipHappyPath(t *testing.T) {
 	}
 	if log, _ := out["log"].([]any); len(log) != 1 {
 		t.Errorf("log %v", out["log"])
+	}
+	if accepted, _ := out["acceptedDataLoss"].([]any); len(accepted) != 1 || accepted[0].(map[string]any)["reason"] != "empty table, accepted by caller" {
+		t.Errorf("accepted %v", out["acceptedDataLoss"])
+	}
+	if would, ok := out["wouldAcceptDataLoss"].([]any); !ok || len(would) != 0 {
+		t.Errorf("an imported result has nothing it would accept: %v", out["wouldAcceptDataLoss"])
+	}
+	if ignored, _ := out["ignoredDataLoss"].([]any); len(ignored) != 1 {
+		t.Errorf("ignored %v", out["ignoredDataLoss"])
+	}
+	if got := ws.beginParams["accept_data_loss"]; got != "TABL ZDEMO_TABLE" {
+		t.Errorf("begin override %v", ws.beginParams["accept_data_loss"])
 	}
 	calls := strings.Join(ws.calls(), ",")
 	if !strings.HasPrefix(calls, "git.import_zip:begin,git.import_zip:chunk,git.import_zip:commit,git.import_status") {

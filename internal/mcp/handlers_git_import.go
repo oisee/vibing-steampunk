@@ -63,6 +63,10 @@ func (s *Server) handleGitImportZip(ctx context.Context, request mcp.CallToolReq
 	if err := s.adtClient.CheckGitImportPolicy(pkg, transport, overwrite); err != nil {
 		return newToolResultError(err.Error()), nil
 	}
+	acceptDataLoss, err := adt.ParseGitAcceptDataLoss(args["accept_data_loss"])
+	if err != nil {
+		return newToolResultError(err.Error()), nil
+	}
 
 	filePath := getStringParam(args, "file_path")
 	b64 := getStringParam(args, "zip_base64")
@@ -70,7 +74,6 @@ func (s *Server) handleGitImportZip(ctx context.Context, request mcp.CallToolReq
 		b64 = getStringParam(args, "base64")
 	}
 	var data []byte
-	var err error
 	switch {
 	case filePath != "" && b64 != "":
 		return newToolResultError("give the zip either as file_path or as zip_base64, not both"), nil
@@ -106,6 +109,7 @@ func (s *Server) handleGitImportZip(ctx context.Context, request mcp.CallToolReq
 	}
 	started, err := s.adtClient.StartGitImport(ctx, ws, data, adt.GitImportOptions{
 		Package: pkg, RepoName: getStringParam(args, "repo_name"), Overwrite: overwrite, Transport: transport,
+		AcceptDataLoss: acceptDataLoss,
 	})
 	var unconfirmed *adt.GitImportUnconfirmedError
 	if errors.As(err, &unconfirmed) {
@@ -183,6 +187,9 @@ func gitImportStatusResult(out map[string]any, st *adt.GitImportStatus, werr err
 			out["log"] = r.Log
 			out["tadir"] = r.Tadir
 			out["decisions"] = r.Decisions
+			out["acceptedDataLoss"] = r.AcceptedDataLoss
+			out["wouldAcceptDataLoss"] = r.WouldAcceptDataLoss
+			out["ignoredDataLoss"] = r.IgnoredDataLoss
 			if r.Transport != "" {
 				out["transport"] = r.Transport
 			}
