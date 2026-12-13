@@ -172,3 +172,27 @@ func TestRFCWritable_CallReachesGateway(t *testing.T) {
 		t.Errorf("call never reached the gateway (err %v)", err)
 	}
 }
+
+// vsp never runs a transport import, not even on a writable system with
+// transports enabled: rfc call refuses the import FMs before logon.
+func TestRFCCall_TransportImportRefusedBeforeLogon(t *testing.T) {
+	s := rfcTestServer(t, false)
+	s.adtClient.Safety().EnableTransports = true
+	for _, fm := range []string{"TMS_TP_IMPORT", "CTS_API_IMPORT_CHANGE_REQUEST", "tms_mgr_import_tr_request"} {
+		t.Run(fm, func(t *testing.T) {
+			port, dials := fakeGateway(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, handled, err := s.routeRFCAction(ctx, "rfc", fm, "", rfcParams(t, port, map[string]any{"op": "call"}))
+			if !handled {
+				t.Fatal("rfc action not handled")
+			}
+			if err == nil || !strings.Contains(err.Error(), "never runs a transport import") {
+				t.Fatalf("want the transport-import refusal, got %v", err)
+			}
+			if n := dials(); n != 0 {
+				t.Errorf("refused import dialled the gateway %d time(s)", n)
+			}
+		})
+	}
+}

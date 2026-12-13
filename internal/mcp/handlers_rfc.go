@@ -86,6 +86,9 @@ func (s *Server) routeRFCAction(ctx context.Context, action, objectType, objectN
 	// the interface metadata, TFDIR/TADIR/CVERS and RFC_READ_TABLE rows, and
 	// RFC_SIMULATE_AUTH_CHECK.
 	if op == "call" {
+		if err := adt.RefuseTransportImport(name); err != nil {
+			return nil, true, err
+		}
 		if err := s.adtClient.Safety().CheckOperation(adt.OpWorkflow, "RFCCall"); err != nil {
 			return nil, true, err
 		}

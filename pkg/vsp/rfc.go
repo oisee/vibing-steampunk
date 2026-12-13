@@ -78,6 +78,9 @@ var rfcCallCmd = &cobra.Command{
 inline, with --file, or on stdin; values are coerced to each parameter's type.`,
 	Args: cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := adt.RefuseTransportImport(args[0]); err != nil {
+			return err
+		}
 		if err := rfcWriteGate(cmd, "RFCCall"); err != nil {
 			return err
 		}

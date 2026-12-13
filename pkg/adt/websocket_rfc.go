@@ -25,6 +25,9 @@ type RFCResult struct {
 // initial, which is how a default of 'X' is turned off); a map or slice
 // goes to a structure or table as JSON, deserialized on the ABAP side.
 func (c *DebugWebSocketClient) CallRFC(ctx context.Context, function string, params map[string]any) (*RFCResult, error) {
+	if err := RefuseTransportImport(function); err != nil {
+		return nil, err
+	}
 	if !c.IsConnected() {
 		return nil, fmt.Errorf("not connected")
 	}

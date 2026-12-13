@@ -253,3 +253,20 @@ func TestRFCCLI_ReadTableOtherwiseReachesTheGateway(t *testing.T) {
 		})
 	}
 }
+
+// vsp never runs a transport import: rfc call refuses the import FMs on a
+// writable system before it dials the gateway.
+func TestRFCCLI_CallRefusesTransportImport(t *testing.T) {
+	for _, fm := range []string{"TMS_TP_IMPORT", "cts_api_import_change_request"} {
+		t.Run(fm, func(t *testing.T) {
+			dials := rfcCLITestEnv(t, false)
+			err := rfcCallCmd.RunE(rfcCallCmd, []string{fm, `{}`})
+			if err == nil || !strings.Contains(err.Error(), "never runs a transport import") {
+				t.Fatalf("want the transport-import refusal, got %v", err)
+			}
+			if n := dials(); n != 0 {
+				t.Errorf("refused import dialled the gateway %d time(s)", n)
+			}
+		})
+	}
+}
