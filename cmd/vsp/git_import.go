@@ -298,11 +298,19 @@ and --transport.
   vsp -s devsys git delete-objects --package '$ZDEMO' --delete-repo "PROG ZDEMO_REPORT"
   vsp -s devsys git delete-objects --package '$ZDEMO' "CLAS ZCL_DEMO" \
       --expect-version "CLAS ZCL_DEMO sha256=<sha256 from object-versions --sha256>"
+  vsp -s devsys git delete-objects --package '$ZDEMO' --delete-repo   # already empty: repository and package only
 
 --expect is the global identity pin (SID[.CLIENT][/USER]) here as everywhere.
 The old spelling --expect "TYPE NAME ..." for a version still works for one
 release, with a warning; a value without a blank is always the pin.`,
-	Args: cobra.MinimumNArgs(1),
+	Args: func(cmd *cobra.Command, args []string) error {
+		// No objects only with --delete-repo: an already empty package and
+		// its offline repository.
+		if del, _ := cmd.Flags().GetBool("delete-repo"); del {
+			return nil
+		}
+		return cobra.MinimumNArgs(1)(cmd, args)
+	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		pkg, _ := cmd.Flags().GetString("package")
 		transport, _ := cmd.Flags().GetString("transport")
@@ -326,9 +334,11 @@ release, with a warning; a value without a blank is always the pin.`,
 		if err = client.CheckGitDelete(pkg, transport); err != nil {
 			return err
 		}
-		items, err := adt.ParseGitDeleteItems(args)
-		if err != nil {
-			return err
+		var items []adt.GitDeleteItem
+		if len(args) > 0 {
+			if items, err = adt.ParseGitDeleteItems(args); err != nil {
+				return err
+			}
 		}
 		if err = adt.ApplyGitExpectFlags(items, expects); err != nil {
 			return err

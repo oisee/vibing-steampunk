@@ -324,3 +324,30 @@ func TestGitDeleteOptionsKeepOrder(t *testing.T) {
 		}
 	}
 }
+
+// delete_repo with no objects (absent, [] or "") gets past parsing to the
+// repository rules; without delete_repo it is still refused undialled.
+func TestGitDeleteObjectsNoObjectsWithDeleteRepo(t *testing.T) {
+	for _, objects := range []any{nil, []any{}, ""} {
+		s, ws := gitServer(t, nil)
+		ws.pkg = map[string]any{"package": "$ZDEMO_TMP", "exists": true,
+			"repo": map[string]any{"key": "000000000002", "name": "upstream", "offline": false}}
+		params := map[string]any{"package": "$ZDEMO_TMP", "delete_repo": true}
+		if objects != nil {
+			params["objects"] = objects
+		}
+		res := callGit(t, s, "git_delete_objects", params)
+		if !res.IsError || !strings.Contains(uploadResultText(res), "online") {
+			t.Errorf("%#v: want the online-repository refusal, got %s", objects, uploadResultText(res))
+		}
+		if got := strings.Join(ws.calls(), ","); got != "git.package_objects" {
+			t.Errorf("%#v: calls %s", objects, got)
+		}
+
+		s, ws = gitServer(t, nil)
+		delete(params, "delete_repo")
+		if res := callGit(t, s, "git_delete_objects", params); !res.IsError || ws.dials != 0 {
+			t.Errorf("%#v without delete_repo: error %t, dials %d", objects, res.IsError, ws.dials)
+		}
+	}
+}

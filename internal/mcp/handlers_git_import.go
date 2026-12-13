@@ -248,17 +248,21 @@ func (s *Server) handleGitDeleteObjects(ctx context.Context, request mcp.CallToo
 	if err := s.adtClient.CheckGitDelete(pkg, transport); err != nil {
 		return newToolResultError(err.Error()), nil
 	}
+	opts, err := gitDeleteOptions(args, transport)
+	if err != nil {
+		return newToolResultError(err.Error()), nil
+	}
 	raw, ok := args["objects"]
 	if !ok {
 		raw = args["object"]
 	}
-	items, err := adt.ParseGitDeleteItems(raw)
-	if err != nil {
-		return newToolResultError(err.Error()), nil
-	}
-	opts, err := gitDeleteOptions(args, transport)
-	if err != nil {
-		return newToolResultError(err.Error()), nil
+	var items []adt.GitDeleteItem
+	// With delete_repo, no objects: only the repository and the package of
+	// an already empty package.
+	if !opts.DeleteRepo || !emptyGitObjects(raw) {
+		if items, err = adt.ParseGitDeleteItems(raw); err != nil {
+			return newToolResultError(err.Error()), nil
+		}
 	}
 	ws, err := s.gitService(ctx)
 	if err != nil {
@@ -274,6 +278,22 @@ func (s *Server) handleGitDeleteObjects(ctx context.Context, request mcp.CallToo
 		return out, nil
 	}
 	return newToolResultJSON(res), nil
+}
+
+// emptyGitObjects reports an objects argument that names nothing: absent,
+// an empty list, or a blank string.
+func emptyGitObjects(raw any) bool {
+	switch v := raw.(type) {
+	case nil:
+		return true
+	case []any:
+		return len(v) == 0
+	case []string:
+		return len(v) == 0
+	case string:
+		return strings.Trim(v, " ,\t") == ""
+	}
+	return false
 }
 
 // gitDeleteOptions reads git_delete_objects' options: delete_repo,

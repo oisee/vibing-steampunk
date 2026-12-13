@@ -209,3 +209,17 @@ func TestNoSubcommandFlagShadowsAGlobalSafetyFlag(t *testing.T) {
 	}
 	walk(rootCmd)
 }
+
+// delete-objects takes no objects only with --delete-repo.
+func TestGitDeleteObjectsArgs(t *testing.T) {
+	restoreCommandFlags(t)
+	if err := gitDeleteObjectsCmd.Args(gitDeleteObjectsCmd, nil); err == nil {
+		t.Error("no objects and no --delete-repo was accepted")
+	}
+	if err := gitDeleteObjectsCmd.Flags().Set("delete-repo", "true"); err != nil {
+		t.Fatal(err)
+	}
+	if err := gitDeleteObjectsCmd.Args(gitDeleteObjectsCmd, nil); err != nil {
+		t.Errorf("--delete-repo with no objects: %v", err)
+	}
+}
