@@ -42,6 +42,9 @@ func (c *Client) ExtensionRequest(ctx context.Context, method, path string, quer
 	if err := CheckExtensionPath(path); err != nil {
 		return nil, err
 	}
+	// An extension's call never inherits a "package already checked" mark
+	// from whatever context it runs in: its own lookup always runs.
+	ctx = context.WithValue(ctx, mutationPackageCheckedKey{}, map[string]struct{}(nil))
 	if mutation != nil {
 		m := *mutation
 		if stateful && m.LockHandle == "" {
