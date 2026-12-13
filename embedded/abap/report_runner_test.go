@@ -158,7 +158,7 @@ func TestReportRowsAreBoundToTheJobName(t *testing.T) {
 	if rdel < 0 || rdel < rcheck {
 		t.Error("runner deletes its request before checking the stored job name")
 	}
-	if stmtIndex(run, rdel+1, "commit work") != rdel+1 || rdel+1 > submit {
+	if rdel+1 >= len(run) || strings.ToLower(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(run[rdel+1]), "."))) != "commit work" || rdel+1 >= submit {
 		t.Error("runner must COMMIT its request delete before the SUBMIT: an aborting report rolls the delete back")
 	}
 	rexp := stmtIndex(run, 0, "export alv =", "to database indx(zv)")
