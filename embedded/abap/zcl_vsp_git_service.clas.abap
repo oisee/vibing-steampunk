@@ -649,7 +649,9 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
       SPLIT lv_accept_raw AT ',' INTO TABLE lt_accept.
     ENDIF.
     LOOP AT lt_accept INTO DATA(lv_accept).
-      FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\z' IN lv_accept.
+      " ABAP runs PCRE in extended mode: a literal space in the pattern is
+      " ignored, so the separator is written as \x20.
+      FIND PCRE '^TABL\x20Z[A-Z0-9_]{1,29}\z' IN lv_accept.
       IF sy-subrc <> 0.
         rs_response = err( iv_id = is_message-id iv_code = 'INVALID_PARAM'
                            iv_message = |accept_data_loss entry '{ lv_accept }' must be TABL ZNAME| ).

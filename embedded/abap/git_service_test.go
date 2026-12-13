@@ -385,7 +385,7 @@ var (
 		"DATA(LV_ACCEPT_RAW) = TO_UPPER( ZCL_VSP_UTILS=>EXTRACT_PARAM( IV_PARAMS = LV_PARAMS IV_NAME = 'ACCEPT_DATA_LOSS' ) )",
 		"IF LV_ACCEPT_RAW IS NOT INITIAL", "SPLIT LV_ACCEPT_RAW AT ',' INTO TABLE LT_ACCEPT", "ENDIF",
 		"LOOP AT LT_ACCEPT INTO DATA(LV_ACCEPT)",
-		"FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\\Z' IN LV_ACCEPT", "IF SY-SUBRC <> 0",
+		"FIND PCRE '^TABL\\x20Z[A-Z0-9_]{1,29}\\Z' IN LV_ACCEPT", "IF SY-SUBRC <> 0",
 		"RS_RESPONSE = ERR( IV_ID = IS_MESSAGE-ID IV_CODE = 'INVALID_PARAM' *", "RETURN", "ENDIF", "ENDLOOP",
 	}
 
@@ -796,8 +796,8 @@ func checkGitPolicy(stmts []string) []string {
 		bad = append(bad, `data_loss_has_rows must check the name against exactly '^[A-Z][A-Z0-9_]{0,29}\z' first`)
 	}
 	begin := methodStatements(stmts, "IMPORT_BEGIN")
-	if countVerbatim(begin, `FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\z' IN lv_accept`) != 1 {
-		bad = append(bad, `import_begin must check each accept_data_loss entry against exactly '^TABL Z[A-Z0-9_]{1,29}\z'`)
+	if countVerbatim(begin, `FIND PCRE '^TABL\x20Z[A-Z0-9_]{1,29}\z' IN lv_accept`) != 1 {
+		bad = append(bad, `import_begin must check each accept_data_loss entry against exactly '^TABL\x20Z[A-Z0-9_]{1,29}\z'`)
 	}
 	// LT_ACCEPT is filled by the SPLIT, checked entry by entry, sorted and
 	// de-duplicated, then handed over whole: nothing else touches it.
@@ -1138,11 +1138,12 @@ func TestGitServiceGuardBites(t *testing.T) {
 			"    DELETE ADJACENT DUPLICATES FROM lt_accept.\n    INSERT lv_accept_raw INTO TABLE lt_accept.\n"},
 		"data loss: params entry appended": {"    DELETE ADJACENT DUPLICATES FROM lt_accept.\n",
 			"    DELETE ADJACENT DUPLICATES FROM lt_accept.\n    APPEND lv_accept_raw TO ls_params-accept_data_loss.\n"},
-		"data loss: any name counted":                  {"    FIND PCRE '^[A-Z][A-Z0-9_]{0,29}\\z' IN iv_name.", "    FIND PCRE '.*' IN iv_name."},
-		"data loss: name pattern allows a newline":     {"    FIND PCRE '^[A-Z][A-Z0-9_]{0,29}\\z' IN iv_name.", "    FIND PCRE '^[A-Z][A-Z0-9_]{0,29}\\Z' IN iv_name."},
-		"data loss: override pattern allows a newline": {"      FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\\z' IN lv_accept.", "      FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\\Z' IN lv_accept."},
-		"data loss: entries left undecided":            {"        <ls_loss_ok>-decision = 'Y'.", ""},
-		"data loss: wildcard override":                 {"      FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\\z' IN lv_accept.", "      FIND PCRE '^TABL Z[A-Z0-9_*]{1,29}\\z' IN lv_accept."},
+		"data loss: any name counted":                                                      {"    FIND PCRE '^[A-Z][A-Z0-9_]{0,29}\\z' IN iv_name.", "    FIND PCRE '.*' IN iv_name."},
+		"data loss: name pattern allows a newline":                                         {"    FIND PCRE '^[A-Z][A-Z0-9_]{0,29}\\z' IN iv_name.", "    FIND PCRE '^[A-Z][A-Z0-9_]{0,29}\\Z' IN iv_name."},
+		"data loss: override pattern allows a newline":                                     {"      FIND PCRE '^TABL\\x20Z[A-Z0-9_]{1,29}\\z' IN lv_accept.", "      FIND PCRE '^TABL\\x20Z[A-Z0-9_]{1,29}\\Z' IN lv_accept."},
+		"data loss: entries left undecided":                                                {"        <ls_loss_ok>-decision = 'Y'.", ""},
+		"data loss: override separator is a literal space (ignored by extended-mode PCRE)": {"      FIND PCRE '^TABL\\x20Z[A-Z0-9_]{1,29}\\z' IN lv_accept.", "      FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\\z' IN lv_accept."},
+		"data loss: wildcard override":                                                     {"      FIND PCRE '^TABL\\x20Z[A-Z0-9_]{1,29}\\z' IN lv_accept.", "      FIND PCRE '^TABL\\x20Z[A-Z0-9_*]{1,29}\\z' IN lv_accept."},
 		"data loss: overwrite bypassed": {"              IF is_params-overwrite = abap_false.\n                ev_code = `OVERWRITE_REFUSED`.",
 			"              IF is_params-overwrite = abap_false AND 1 = 2.\n                ev_code = `OVERWRITE_REFUSED`."},
 		"evaluate_checks: any DEVC kept": {"      IF iv_new_repo = abap_true AND <ls_over>-obj_type = 'DEVC' AND <ls_over>-obj_name = is_params-package",
