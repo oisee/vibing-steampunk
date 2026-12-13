@@ -42,7 +42,10 @@ entry is left as it is. --overwrite also needs deletes allowed, since
 abapGit deletes and recreates an object whose type changed. Unmet requirements or
 dependencies, an object of another package, a package move, potential data
 loss and an unsupported object type refuse the import. A local object the
-zip does not have is never deleted.
+zip does not have is never deleted. After an import that failed or has
+errors (abapGit stops at the first DDIC error), each object of the zip (at
+most 200) is read back with a GET, and "not created: TYPE NAME, ..." lists
+the ones that never arrived.
 
 Refused under read_only/SAP_READ_ONLY. The package, and every package the
 zip's folders map to, must pass allowed_packages. A transportable package
@@ -113,6 +116,11 @@ as for any write); a local ($) package takes none.
 			out.Status, werr = client.WaitGitImport(wctx, ws, started.JobCount)
 			cancel()
 			waitErr = gitWaitError(started.Job, started.JobCount, werr, ctx.Err())
+			if adt.GitImportNeedsZipCheck(out.Status) {
+				// abapGit stops at the first DDIC error: which of the zip's
+				// objects never arrived (read-only GETs, bounded).
+				out.ZipCheck = client.CheckGitZipObjects(ctx, plan.Objects)
+			}
 		}
 		if asJSON, _ := cmd.Flags().GetBool("json"); asJSON {
 			if err := printJSON(out); err != nil {
@@ -129,6 +137,9 @@ as for any write); a local ($) package takes none.
 			}
 			if out.Status != nil {
 				printGitImportStatus(out.Status)
+				if out.ZipCheck != nil {
+					fmt.Fprintln(os.Stderr, "  "+out.ZipCheck.Summary())
+				}
 			} else {
 				fmt.Fprintf(os.Stderr, "  outcome: vsp git import-status %s\n", started.JobCount)
 			}
@@ -144,6 +155,9 @@ as for any write); a local ($) package takes none.
 type gitImportOutput struct {
 	Started *adt.GitImportStarted `json:"started"`
 	Status  *adt.GitImportStatus  `json:"status,omitempty"`
+	// ZipCheck: after a failed or partial import, which of the zip's
+	// objects exist.
+	ZipCheck *adt.GitZipCheck `json:"zipCheck,omitempty"`
 }
 
 // gitWaitError is what waiting for the job ended with: nil when it ended

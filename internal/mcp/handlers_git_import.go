@@ -46,6 +46,9 @@ const (
 // (wait_seconds, default 300; 0 answers at once with the job) and answers
 // with the outcome, the E/W/A log, the TADIR rows created or changed and the
 // repository key. git_import_status reads a job that is still running.
+// After an import that failed or has errors, each of the zip's objects
+// (at most 200) is read back with a GET: zipCheck and notCreated say which
+// never arrived.
 func (s *Server) handleGitImportZip(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	args := request.GetArguments()
 	pkg := getStringParam(args, "package")
@@ -145,6 +148,13 @@ func (s *Server) handleGitImportZip(ctx context.Context, request mcp.CallToolReq
 	wctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	st, werr := s.adtClient.WaitGitImport(wctx, ws, started.JobCount)
+	if adt.GitImportNeedsZipCheck(st) {
+		// abapGit stops at the first DDIC error: which of the zip's objects
+		// never arrived (read-only GETs, bounded).
+		check := s.adtClient.CheckGitZipObjects(ctx, plan.Objects)
+		out["zipCheck"] = check
+		out["notCreated"] = check.Summary()
+	}
 	return gitImportStatusResult(out, st, werr), nil
 }
 
