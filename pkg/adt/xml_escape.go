@@ -2,7 +2,8 @@ package adt
 
 import "strings"
 
-// xmlEscaper escapes the five XML special characters. It is safe for both
+// xmlEscaper escapes the five XML special characters and the whitespace
+// that attribute normalisation would otherwise turn into spaces. It is safe for both
 // element text and attribute values (double- or single-quoted).
 var xmlEscaper = strings.NewReplacer(
 	"&", "&amp;",
@@ -10,6 +11,11 @@ var xmlEscaper = strings.NewReplacer(
 	">", "&gt;",
 	`"`, "&quot;",
 	"'", "&apos;",
+	// A raw newline or tab in an attribute is normalised to a space by the
+	// XML parser; as a character reference it survives.
+	"\n", "&#xA;",
+	"\r", "&#xD;",
+	"\t", "&#x9;",
 )
 
 // escapeXML is the one helper every request body in this package uses for a

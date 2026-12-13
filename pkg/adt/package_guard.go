@@ -123,8 +123,11 @@ func validateGatedObjectURL(objectURL string) error {
 		case ch == '"' || ch == '<' || ch == '>' || ch == '&':
 			return refuse(fmt.Sprintf("it contains %q", ch))
 		case ch == '%':
-			if i+2 >= len(objectURL) || objectURL[i+1] != '2' || (objectURL[i+2] != 'f' && objectURL[i+2] != 'F') {
-				return refuse("the only percent escape allowed is %2f")
+			// %2f keeps a namespace in one segment; %24 is the "$" of a
+			// local package, as ADT search returns it (/packages/%24zdemo).
+			// Neither decodes to anything a path can be bent with.
+			if i+2 >= len(objectURL) || !allowedObjectURLEscape(objectURL[i+1:i+3]) {
+				return refuse("the only percent escapes allowed are %2f and %24")
 			}
 		}
 	}
@@ -141,6 +144,14 @@ func validateGatedObjectURL(objectURL string) error {
 		}
 	}
 	return nil
+}
+
+func allowedObjectURLEscape(hex string) bool {
+	switch strings.ToLower(hex) {
+	case "2f", "24":
+		return true
+	}
+	return false
 }
 
 func normalizeObjectURLForPackageCheck(objectURL string) string {
