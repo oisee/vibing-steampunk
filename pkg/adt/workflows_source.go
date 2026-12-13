@@ -579,6 +579,12 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 		ObjectName: name,
 		Mode:       "created",
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	// Validate required fields for create
 	if opts.Package == "" {
@@ -727,7 +733,7 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 		defer held.releaseOnReturn(ctx, &result.Message)
 
 		// Update source
-		err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, opts.Transport)
+		err = c.updateSourceAndRecord(ctx, sourceURL, source, lock.LockHandle, opts.Transport, &recovered)
 		if err != nil {
 			result.Message = fmt.Sprintf("Failed to update source: %v", err)
 			return result, nil
@@ -825,7 +831,7 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 			defer held.releaseOnReturn(ctx, &result.Message)
 
 			// Update source
-			err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, opts.Transport)
+			err = c.updateSourceAndRecord(ctx, sourceURL, source, lock.LockHandle, opts.Transport, &recovered)
 			if err != nil {
 				result.Message = fmt.Sprintf("Failed to update BDEF source: %v", err)
 				return result, nil
@@ -883,7 +889,7 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 		defer held.releaseOnReturn(ctx, &result.Message)
 
 		// Update source
-		err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, opts.Transport)
+		err = c.updateSourceAndRecord(ctx, sourceURL, source, lock.LockHandle, opts.Transport, &recovered)
 		if err != nil {
 			result.Message = fmt.Sprintf("Failed to update source: %v", err)
 			return result, nil
@@ -1004,6 +1010,12 @@ func (c *Client) writeSourceUpdate(ctx context.Context, objectType, name, source
 		ObjectName: name,
 		Mode:       "updated",
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	// Use existing Write* workflows
 	switch objectType {
@@ -1199,7 +1211,7 @@ func (c *Client) writeSourceUpdate(ctx context.Context, objectType, name, source
 		result.Transport, result.TransportNote = transport, trNote
 
 		// Update
-		err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, transport)
+		err = c.updateSourceAndRecord(ctx, sourceURL, source, lock.LockHandle, transport, &recovered)
 		if err != nil {
 			result.Message = fmt.Sprintf("Failed to update source: %v", err)
 			return result, nil
@@ -1304,7 +1316,7 @@ func (c *Client) writeSourceUpdate(ctx context.Context, objectType, name, source
 		result.Transport, result.TransportNote = transport, trNote
 
 		// Update
-		err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, transport)
+		err = c.updateSourceAndRecord(ctx, sourceURL, source, lock.LockHandle, transport, &recovered)
 		if err != nil {
 			result.Message = fmt.Sprintf("Failed to update source: %v", err)
 			return result, nil
@@ -1350,6 +1362,12 @@ func (c *Client) writeClassMethodUpdate(ctx context.Context, className, methodNa
 		Method:     strings.ToUpper(methodName),
 		Mode:       "updated",
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	className = strings.ToUpper(className)
 	methodName = strings.ToUpper(methodName)
@@ -1461,7 +1479,7 @@ func (c *Client) writeClassMethodUpdate(ctx context.Context, className, methodNa
 
 	// Update
 	sourceURL := objectURL + "/source/main"
-	err = c.UpdateSource(ctx, sourceURL, newSource, lock.LockHandle, transport)
+	err = c.updateSourceAndRecord(ctx, sourceURL, newSource, lock.LockHandle, transport, &recovered)
 	if err != nil {
 		result.Message = fmt.Sprintf("Failed to update class source: %v", err)
 		return result, nil

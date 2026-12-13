@@ -128,7 +128,7 @@ func (c *Client) CreateTable(ctx context.Context, opts CreateTableOptions) error
                  adtcore:type="TABL/DT"
                  adtcore:description="%s">
   <adtcore:packageRef adtcore:name="%s"/>
-</blue:blueSource>`, opts.Name, escapeXML(opts.Description), opts.Package)
+</blue:blueSource>`, escapeXML(opts.Name), escapeXML(opts.Description), escapeXML(opts.Package))
 
 	params := url.Values{}
 	if opts.Transport != "" {

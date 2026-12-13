@@ -84,6 +84,16 @@ func (c *Client) checkMutation(ctx context.Context, m MutationContext) error {
 		return err
 	}
 
+	// 1b. The object URL itself. A URL the package check would read
+	// differently from the server (dot segments, stray escapes) is refused
+	// before the check, and before the marker skip below, so neither can be
+	// steered to judge a different object than the one the write reaches.
+	if m.ObjectURL != "" {
+		if err := validateGatedObjectURL(m.ObjectURL); err != nil {
+			return err
+		}
+	}
+
 	// 2. Package ownership check.
 	//
 	// This is the only step that makes a network request. Sent stateless

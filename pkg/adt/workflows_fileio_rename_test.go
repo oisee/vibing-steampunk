@@ -72,3 +72,32 @@ func TestRenamingAModuleWithNoResolvableGroupSaysSo(t *testing.T) {
 		t.Errorf("the failure should name the module it could not place, got %v", err)
 	}
 }
+
+// The copy's source goes to its /source/main resource, like every other source
+// write (buildSourceURL) and like the read of the original above it. A PUT of
+// plain source to the bare object URL is a metadata write SAP refuses.
+func TestRenameWritesSourceToSourceMain(t *testing.T) {
+	var puts []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-CSRF-Token", "TOKEN")
+		switch {
+		case r.URL.Query().Get("_action") == "LOCK":
+			_, _ = w.Write([]byte(`<asx:abap xmlns:asx="http://www.sap.com/abapxml"><asx:values><DATA><LOCK_HANDLE>HANDLE-1</LOCK_HANDLE></DATA></asx:values></asx:abap>`))
+		case strings.Contains(r.URL.Path, "/activation"):
+			_, _ = w.Write([]byte(`<chkl:messages xmlns:chkl="http://www.sap.com/abapxml/checklist"><chkl:properties checkExecuted="true" activationExecuted="true" generationExecuted="true"/></chkl:messages>`))
+		case r.Method == http.MethodPut:
+			puts = append(puts, r.URL.Path)
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/zdemo_old/source/main"):
+			_, _ = w.Write([]byte("REPORT zdemo_old.\n"))
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "TESTUSER", "pass")
+	if _, err := c.RenameObject(context.Background(), ObjectTypeProgram, "ZDEMO_OLD", "ZDEMO_NEW", "$TMP", ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(puts) != 1 || !strings.HasSuffix(strings.ToLower(puts[0]), "/programs/programs/zdemo_new/source/main") {
+		t.Fatalf("PUTs = %v, want one to .../zdemo_new/source/main", puts)
+	}
+}

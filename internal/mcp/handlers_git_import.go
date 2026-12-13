@@ -46,6 +46,9 @@ const (
 // (wait_seconds, default 300; 0 answers at once with the job) and answers
 // with the outcome, the E/W/A log, the TADIR rows created or changed and the
 // repository key. git_import_status reads a job that is still running.
+// After an import that failed or has errors, each of the zip's objects
+// (at most 200) is read back with a GET: zipCheck and notCreated say which
+// never arrived.
 func (s *Server) handleGitImportZip(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	args := request.GetArguments()
 	pkg := getStringParam(args, "package")
@@ -145,6 +148,13 @@ func (s *Server) handleGitImportZip(ctx context.Context, request mcp.CallToolReq
 	wctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	st, werr := s.adtClient.WaitGitImport(wctx, ws, started.JobCount)
+	if adt.GitImportNeedsZipCheck(st) {
+		// abapGit stops at the first DDIC error: which of the zip's objects
+		// never arrived (read-only GETs, bounded).
+		check := s.adtClient.CheckGitZipObjects(ctx, plan.Objects)
+		out["zipCheck"] = check
+		out["notCreated"] = check.Summary()
+	}
 	return gitImportStatusResult(out, st, werr), nil
 }
 
@@ -248,17 +258,21 @@ func (s *Server) handleGitDeleteObjects(ctx context.Context, request mcp.CallToo
 	if err := s.adtClient.CheckGitDelete(pkg, transport); err != nil {
 		return newToolResultError(err.Error()), nil
 	}
+	opts, err := gitDeleteOptions(args, transport)
+	if err != nil {
+		return newToolResultError(err.Error()), nil
+	}
 	raw, ok := args["objects"]
 	if !ok {
 		raw = args["object"]
 	}
-	items, err := adt.ParseGitDeleteItems(raw)
-	if err != nil {
-		return newToolResultError(err.Error()), nil
-	}
-	opts, err := gitDeleteOptions(args, transport)
-	if err != nil {
-		return newToolResultError(err.Error()), nil
+	var items []adt.GitDeleteItem
+	// With delete_repo, no objects: only the repository and the package of
+	// an already empty package.
+	if !opts.DeleteRepo || !emptyGitObjects(raw) {
+		if items, err = adt.ParseGitDeleteItems(raw); err != nil {
+			return newToolResultError(err.Error()), nil
+		}
 	}
 	ws, err := s.gitService(ctx)
 	if err != nil {
@@ -274,6 +288,22 @@ func (s *Server) handleGitDeleteObjects(ctx context.Context, request mcp.CallToo
 		return out, nil
 	}
 	return newToolResultJSON(res), nil
+}
+
+// emptyGitObjects reports an objects argument that names nothing: absent,
+// an empty list, or a blank string.
+func emptyGitObjects(raw any) bool {
+	switch v := raw.(type) {
+	case nil:
+		return true
+	case []any:
+		return len(v) == 0
+	case []string:
+		return len(v) == 0
+	case string:
+		return strings.Trim(v, " ,\t") == ""
+	}
+	return false
 }
 
 // gitDeleteOptions reads git_delete_objects' options: delete_repo,

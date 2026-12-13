@@ -203,6 +203,15 @@ func (c *Client) CreateObject(ctx context.Context, opts CreateObjectOptions) err
 		return err
 	}
 
+	// A function module is created inside its function group, and the group
+	// is the object SAP writes to: the module's own PackageName is only what
+	// the caller says. Check the group's package too, so a module cannot be
+	// added to a group in a foreign package. Fails closed when the group has
+	// no name or its package does not resolve.
+	if err := c.checkCreateParentPackage(ctx, opts); err != nil {
+		return err
+	}
+
 	// A transportable object with no request named: pick one the way the
 	// editor would, rather than let SAP generate a request per write.
 	if opts.Transport == "" && opts.ObjectType != ObjectTypePackage && opts.PackageName != "" && !strings.HasPrefix(opts.PackageName, "$") && c.config.Safety.TransportChoice != "off" {
@@ -320,6 +329,25 @@ func (c *Client) CreateObject(ctx context.Context, opts CreateObjectOptions) err
 	return nil
 }
 
+// checkCreateParentPackage checks, under a package whitelist, the package of
+// the existing object a new one is created inside. Only function modules are
+// created that way through CreateObject; class includes are gated on their
+// class by CreateTestInclude. Without a whitelist it does nothing and sends
+// nothing.
+func (c *Client) checkCreateParentPackage(ctx context.Context, opts CreateObjectOptions) error {
+	if len(c.config.Safety.AllowedPackages) == 0 || opts.ObjectType != ObjectTypeFunctionMod {
+		return nil
+	}
+	parent := strings.TrimSpace(opts.ParentName)
+	if parent == "" {
+		return fmt.Errorf("CreateObject: function module %s names no function group, so its package cannot be checked against the allowed packages", opts.Name)
+	}
+	if err := c.CheckObjectPackageByName(ctx, "FUGR", parent); err != nil {
+		return fmt.Errorf("CreateObject: function group %s of function module %s: %w", strings.ToUpper(parent), opts.Name, err)
+	}
+	return nil
+}
+
 // creationURLFor is the collection a new object is POSTed to. A function
 // module's is inside its group, and a namespaced group ("/NS/GROUP") has to be
 // escaped like every other object URL, or the POST goes to
@@ -373,12 +401,12 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
 </%s>`,
 			typeInfo.rootName, typeInfo.namespace,
 			escapeXML(opts.Description),
-			opts.Name,
-			opts.ObjectType,
-			responsible,
-			opts.PackageName,
-			softwareComponent,
-			transportLayer,
+			escapeXML(opts.Name),
+			escapeXML(string(opts.ObjectType)),
+			escapeXML(responsible),
+			escapeXML(opts.PackageName),
+			escapeXML(softwareComponent),
+			escapeXML(transportLayer),
 			typeInfo.rootName)
 	}
 
@@ -395,11 +423,11 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
 </%s>`,
 			typeInfo.rootName, typeInfo.namespace,
 			escapeXML(opts.Description),
-			opts.Name,
-			opts.ObjectType,
-			responsible,
-			strings.ToUpper(opts.ParentName),
-			url.PathEscape(strings.ToLower(opts.ParentName)),
+			escapeXML(opts.Name),
+			escapeXML(string(opts.ObjectType)),
+			escapeXML(responsible),
+			escapeXML(strings.ToUpper(opts.ParentName)),
+			escapeXML(url.PathEscape(strings.ToLower(opts.ParentName))),
 			typeInfo.rootName)
 	}
 
@@ -416,10 +444,10 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
 </%s>`,
 			typeInfo.rootName, typeInfo.namespace,
 			escapeXML(opts.Description),
-			opts.Name,
-			opts.ObjectType,
-			responsible,
-			opts.PackageName,
+			escapeXML(opts.Name),
+			escapeXML(string(opts.ObjectType)),
+			escapeXML(responsible),
+			escapeXML(opts.PackageName),
 			typeInfo.rootName)
 	}
 
@@ -455,15 +483,15 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
 </%s>`,
 			typeInfo.rootName, typeInfo.namespace,
 			escapeXML(opts.Description),
-			opts.Name,
-			opts.ObjectType,
-			responsible,
-			opts.PackageName,
-			opts.Name,
-			strings.ToUpper(opts.ServiceDefinition),
-			bindingCategory,
-			bindingType,
-			bindingVersion,
+			escapeXML(opts.Name),
+			escapeXML(string(opts.ObjectType)),
+			escapeXML(responsible),
+			escapeXML(opts.PackageName),
+			escapeXML(opts.Name),
+			escapeXML(strings.ToUpper(opts.ServiceDefinition)),
+			escapeXML(bindingCategory),
+			escapeXML(bindingType),
+			escapeXML(bindingVersion),
 			typeInfo.rootName)
 	}
 
@@ -480,10 +508,10 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
   <adtcore:packageRef adtcore:name="%s"/>
 </blue:blueSource>`,
 			escapeXML(opts.Description),
-			opts.Name,
-			opts.ObjectType,
-			responsible,
-			opts.PackageName)
+			escapeXML(opts.Name),
+			escapeXML(string(opts.ObjectType)),
+			escapeXML(responsible),
+			escapeXML(opts.PackageName))
 	}
 
 	// DDLX requires a language and a fully qualified package reference.
@@ -502,9 +530,9 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
       adtcore:uri="/sap/bc/adt/packages/%s"
       adtcore:type="DEVC/K"
       adtcore:name="%s"/>
-</%s>`, typeInfo.rootName, typeInfo.namespace, escapeXML(opts.Name), opts.ObjectType,
+</%s>`, typeInfo.rootName, typeInfo.namespace, escapeXML(opts.Name), escapeXML(string(opts.ObjectType)),
 			escapeXML(opts.Description), escapeXML(language),
-			url.PathEscape(strings.ToLower(opts.PackageName)), escapeXML(opts.PackageName), typeInfo.rootName)
+			escapeXML(url.PathEscape(strings.ToLower(opts.PackageName))), escapeXML(opts.PackageName), typeInfo.rootName)
 	}
 
 	// Standard object creation (DDLS uses standard body)
@@ -518,18 +546,9 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
 </%s>`,
 		typeInfo.rootName, typeInfo.namespace,
 		escapeXML(opts.Description),
-		opts.Name,
-		opts.ObjectType,
-		responsible,
-		opts.PackageName,
+		escapeXML(opts.Name),
+		escapeXML(string(opts.ObjectType)),
+		escapeXML(responsible),
+		escapeXML(opts.PackageName),
 		typeInfo.rootName)
-}
-
-func escapeXML(s string) string {
-	s = strings.ReplaceAll(s, "&", "&amp;")
-	s = strings.ReplaceAll(s, "<", "&lt;")
-	s = strings.ReplaceAll(s, ">", "&gt;")
-	s = strings.ReplaceAll(s, "\"", "&quot;")
-	s = strings.ReplaceAll(s, "'", "&apos;")
-	return s
 }

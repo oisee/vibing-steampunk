@@ -210,7 +210,7 @@ func dialogHint(err error) string {
 func badiImplementationBody(opts BadiImplementationOptions, language string, withImplementation bool) string {
 	lang := ""
 	if language != "" {
-		lang = fmt.Sprintf(` adtcore:language=%q adtcore:masterLanguage=%q`, xmlAttr(language), xmlAttr(language))
+		lang = fmt.Sprintf(` adtcore:language="%s" adtcore:masterLanguage="%s"`, escapeXML(language), escapeXML(language))
 	}
 	impl := "<enho:badiImplementations/>"
 	if withImplementation {
@@ -225,8 +225,8 @@ func badiImplementationBody(opts BadiImplementationOptions, language string, wit
           <enho:implementingClass adtcore:type="CLAS/OC" adtcore:name="%s"/>
         </enho:badiImplementation>
       </enho:badiImplementations>`,
-			xmlAttr(opts.Implementation), xmlAttr(opts.ShortText), active,
-			xmlAttr(opts.Spot), xmlAttr(opts.BadiDefinition), xmlAttr(opts.ImplementingClass))
+			escapeXML(opts.Implementation), escapeXML(opts.ShortText), active,
+			escapeXML(opts.Spot), escapeXML(opts.BadiDefinition), escapeXML(opts.ImplementingClass))
 	}
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <enho:objectData xmlns:enho="http://www.sap.com/adt/enhancements/enho" xmlns:adtcore="http://www.sap.com/adt/core" xmlns:enhcore="http://www.sap.com/abapsource/enhancementscore" adtcore:name="%s" adtcore:type="ENHO/XHB" adtcore:description="%s"%s>
@@ -245,5 +245,5 @@ func badiImplementationBody(opts BadiImplementationOptions, language string, wit
     </enho:badiTechnology>
   </enho:contentSpecific>
 </enho:objectData>`,
-		xmlAttr(opts.Name), xmlAttr(opts.Description), lang, xmlAttr(opts.Package), xmlAttr(opts.Spot), impl)
+		escapeXML(opts.Name), escapeXML(opts.Description), lang, escapeXML(opts.Package), escapeXML(opts.Spot), impl)
 }
