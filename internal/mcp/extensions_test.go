@@ -300,3 +300,36 @@ type staticExtension struct {
 func (e staticExtension) Name() string             { return e.name }
 func (e staticExtension) Help() string             { return "" }
 func (e staticExtension) Actions() []mcpext.Action { return e.actions }
+
+// Every built-in help topic, aliases and the overview included, is reserved:
+// an extension named after one would replace SAP(action="help", target=it).
+func TestExtensionCannotTakeAHelpTopicName(t *testing.T) {
+	names := []string{"overview"}
+	for topic := range helpTopicFiles {
+		names = append(names, topic)
+	}
+	for _, name := range names {
+		for _, n := range []string{name, strings.ToUpper(name)} {
+			err := ValidateExtensions([]mcpext.Extension{staticExtension{name: n}})
+			if err == nil || !strings.Contains(err.Error(), "help topic") {
+				t.Errorf("extension %q: err = %v, want a refusal naming the help topic", n, err)
+			}
+		}
+	}
+	if err := ValidateExtensions([]mcpext.Extension{staticExtension{name: "zdemo_tool"}}); err != nil {
+		t.Errorf("an ordinary name refused: %v", err)
+	}
+}
+
+// Defence in depth: should one get past validation, a built-in help topic is
+// still answered by the built-in text.
+func TestBuiltinHelpServedBeforeExtensionHelp(t *testing.T) {
+	s := newExtensionServer(t, false)
+	s.config.Extensions = []mcpext.Extension{staticExtension{name: "tips"}}
+	if got, want := resultText(callSAP(t, s, "help", "tips")), resultText(handleHelp("tips")); !strings.HasPrefix(got, want) {
+		t.Errorf("SAP help tips = %q, want the built-in tips", got)
+	}
+	if got := resultText(callSAP(t, s, "help", "TIPS")); strings.Contains(got, "Actions (extension tips)") {
+		t.Errorf("SAP help TIPS served the extension: %q", got)
+	}
+}

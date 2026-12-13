@@ -16,10 +16,38 @@ import (
 // handler, and its bound Env checks each transport call again.
 
 // ValidateExtensions refuses a set of extensions that conflict with each
-// other or with a built-in action or type. vsp.Run calls it before anything
+// other, with a built-in action or type, or with a built-in help topic (an
+// extension's name is its help target). vsp.Run calls it before anything
 // starts; there is no "first one wins".
 func ValidateExtensions(exts []mcpext.Extension) error {
-	return mcpext.Validate(exts, isBuiltinRouteLiteral)
+	var problems []string
+	if err := mcpext.Validate(exts, isBuiltinRouteLiteral); err != nil {
+		problems = append(problems, strings.TrimPrefix(err.Error(), "extensions refused:\n  "))
+	}
+	for _, ext := range exts {
+		if ext != nil && isBuiltinHelpTopic(ext.Name()) {
+			problems = append(problems, fmt.Sprintf("extension %q has the name of a built-in help topic", ext.Name()))
+		}
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("extensions refused:\n  %s", strings.Join(problems, "\n  "))
+	}
+	return nil
+}
+
+// isBuiltinHelpTopic reports whether SAP(action="help", target=name) has a
+// built-in answer of its own: a topic or alias of helpTopicFiles, or a file
+// in help/ (the overview).
+func isBuiltinHelpTopic(name string) bool {
+	topic := strings.ToLower(strings.TrimSpace(name))
+	if topic == "" {
+		return false
+	}
+	if _, ok := helpTopicFiles[topic]; ok {
+		return true
+	}
+	_, err := helpFiles.Open("help/" + topic + ".txt")
+	return err == nil
 }
 
 // isBuiltinRouteLiteral reports whether a built-in router matches the literal
@@ -81,9 +109,10 @@ func (s *Server) routeExtensionAction(ctx context.Context, action, objectType, o
 }
 
 // extensionHelp answers SAP(action="help", target=<extension name>).
+// A built-in help topic is never an extension's, even past validation.
 func (s *Server) extensionHelp(target string) (*mcp.CallToolResult, bool) {
 	target = strings.TrimSpace(target)
-	if target == "" {
+	if target == "" || isBuiltinHelpTopic(target) {
 		return nil, false
 	}
 	for _, ext := range s.config.Extensions {

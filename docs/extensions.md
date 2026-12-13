@@ -170,6 +170,9 @@ transports cannot be served by v0, and that is intended.
   Env, and the invariant fails if any of those writes reaches SAP.
 - **Help.** `SAP(action="help")` lists the extensions;
   `SAP(action="help", target="<name>")` shows an extension's help and actions.
+  An extension cannot be named after a built-in help topic or alias (`tips`,
+  `best_practices`, `overview`, ...): `vsp.Run` refuses it, and the built-in
+  topic is answered first in any case.
 - **No extensions, no change.** `vsp.Run()` with no extensions serves the
   same tools and help as the release binary, byte for byte (the tool and help
   goldens).
