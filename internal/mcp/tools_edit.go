@@ -35,9 +35,6 @@ func (s *Server) registerClassIncludeTools(shouldRegister func(string) bool) {
 			mcp.WithString("transport",
 				mcp.Description("Transport request number (optional for local packages)"),
 			),
-			mcp.WithString("description",
-				mcp.Description("Object title; used at creation and updated for existing objects even if activation fails"),
-			),
 		), s.handleCreateTestInclude)
 	}
 
@@ -110,6 +107,9 @@ func (s *Server) registerFileTools(shouldRegister func(string) bool) {
 			),
 			mcp.WithString("expected_source_hash",
 				mcp.Description("Optional sourceHash returned by GetSource(include_hash=true). Refuse an existing-object deployment if SAP source has changed."),
+			),
+			mcp.WithString("description",
+				mcp.Description("Object title; used at creation; for an existing object it is updated once the source is written, even if activation then fails"),
 			),
 			mcp.WithNumber("timeout",
 				mcp.Description(callTimeoutDescription),
