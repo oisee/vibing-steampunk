@@ -22,6 +22,9 @@ func (c *Client) checkPackageSafety(pkg string) error {
 // the lookup in the session of the lock the calling write already holds (see
 // getObjectPackage).
 func (c *Client) checkObjectPackageSafety(ctx context.Context, objectURL string, inLockSession bool) error {
+	if err := validateGatedObjectURL(objectURL); err != nil {
+		return err
+	}
 	if len(c.config.Safety.AllowedPackages) == 0 {
 		return nil
 	}
@@ -94,6 +97,50 @@ func (c *Client) getObjectPackage(ctx context.Context, objectURL string, inLockS
 	}
 
 	return "", fmt.Errorf("package metadata not found")
+}
+
+// validateGatedObjectURL refuses an object URL whose path the package check
+// could judge differently from the server. The check resolves the package of
+// what the URL names after normalizing it (a class include collapses to its
+// class), while the raw URL is what is sent; a dot segment such as
+// /oo/classes/zcl_ok/includes/%2e%2e/%2e%2e/%2e%2e/programs/programs/zprod
+// would be judged as ZCL_OK and resolved by the server as ZPROD. Refused,
+// before anything is sent:
+//   - a "." or ".." path segment, literal or percent-encoded;
+//   - a backslash, a control character, or any of "<>&;
+//   - any percent escape other than %2f / %2F (namespaces, /DMO/ -> %2fdmo%2f).
+func validateGatedObjectURL(objectURL string) error {
+	refuse := func(why string) error {
+		return fmt.Errorf("object URL %q refused by the package gate: %s", objectURL, why)
+	}
+	for i := 0; i < len(objectURL); i++ {
+		ch := objectURL[i]
+		switch {
+		case ch < 0x20 || ch == 0x7f:
+			return refuse("it contains a control character")
+		case ch == '\\':
+			return refuse("it contains a backslash")
+		case ch == '"' || ch == '<' || ch == '>' || ch == '&':
+			return refuse(fmt.Sprintf("it contains %q", ch))
+		case ch == '%':
+			if i+2 >= len(objectURL) || objectURL[i+1] != '2' || (objectURL[i+2] != 'f' && objectURL[i+2] != 'F') {
+				return refuse("the only percent escape allowed is %2f")
+			}
+		}
+	}
+	path := objectURL
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	// %2f is the only escape left, so decoding it is all the decoding there
+	// is; a segment hidden behind it (zcl_ok%2f..) is a segment too.
+	decoded := strings.ReplaceAll(strings.ReplaceAll(path, "%2f", "/"), "%2F", "/")
+	for _, seg := range strings.Split(decoded, "/") {
+		if seg == "." || seg == ".." {
+			return refuse("it contains a dot segment")
+		}
+	}
+	return nil
 }
 
 func normalizeObjectURLForPackageCheck(objectURL string) string {
