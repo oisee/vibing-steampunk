@@ -4,10 +4,13 @@
 *& Background job step for ZCL_VSP_REPORT_SERVICE=>HANDLE_RUN_REPORT.
 *& SUBMIT is forbidden in APC, so the report runs here, in a batch work
 *& process, with ALV capture. The request (report, variant or selection
-*& table, max rows) is handed over in INDX(ZV) under VSPR<jobcount>. The
-*& report's list goes to this step's spool; a captured ALV goes back as
-*& JSON under VSPA<jobcount>, read by getJobStatus. Jobcounts repeat, so
-*& both rows carry the job name and are honoured only when it matches.
+*& table, max rows) is handed over in INDX(ZV) under
+*& VSPR<jobcount><YYMMDDHHMM>, the stamp taken from the job name
+*& VSP_<YYYYMMDDHHMM>. The report's list goes to this step's spool; a
+*& captured ALV goes back as JSON under VSPA<jobcount><YYMMDDHHMM>, read by
+*& getJobStatus. Jobcounts repeat, so the keys carry the job name, both
+*& rows store it, and a row is honoured or deleted only when it matches.
+*& The key form must match ZCL_VSP_REPORT_SERVICE=>BUILD_ROW_KEY.
 *&---------------------------------------------------------------------*
 REPORT zvsp_report_runner.
 
@@ -20,6 +23,9 @@ DATA: gv_jobname  TYPE btcjob,
       gt_list     TYPE TABLE OF abaplist,
       gv_key      TYPE indx_srtfd,
       gv_req_job  TYPE btcjob,
+      gv_name     TYPE string,
+      gv_count    TYPE string,
+      gv_stamp    TYPE c LENGTH 10,
       gr_data     TYPE REF TO data,
       gv_json     TYPE string.
 
@@ -37,16 +43,26 @@ START-OF-SELECTION.
     MESSAGE 'ZVSP_REPORT_RUNNER only runs as a background job step' TYPE 'E'.
   ENDIF.
 
-  gv_key = |VSPR{ gv_jobcount }|.
+  gv_name = gv_jobname.
+  gv_count = gv_jobcount.
+  IF strlen( gv_name ) <> 16 OR strlen( gv_count ) <> 8.
+    MESSAGE |Job { gv_jobname }/{ gv_jobcount } was not scheduled by runReport| TYPE 'E'.
+  ENDIF.
+  IF gv_name(4) <> 'VSP_' OR gv_name+4 CN '0123456789' OR gv_count CN '0123456789'.
+    MESSAGE |Job { gv_jobname }/{ gv_jobcount } was not scheduled by runReport| TYPE 'E'.
+  ENDIF.
+  gv_stamp = gv_name+6(10).
+  gv_key = |VSPR{ gv_count }{ gv_stamp }|.
   IMPORT report = gv_report variant = gv_variant params = gt_params max_rows = gv_max_rows
     jobname = gv_req_job FROM DATABASE indx(zv) ID gv_key.
   IF sy-subrc <> 0.
     MESSAGE |No run request for job { gv_jobname }/{ gv_jobcount }| TYPE 'E'.
   ENDIF.
-  DELETE FROM DATABASE indx(zv) ID gv_key.
+  " Check the stored job name before deleting: a row that is not ours stays.
   IF gv_req_job <> gv_jobname.
-    MESSAGE |Run request under { gv_jobcount } belongs to job { gv_req_job }, not { gv_jobname }| TYPE 'E'.
+    MESSAGE |Run request { gv_key } belongs to job { gv_req_job }, not { gv_jobname }| TYPE 'E'.
   ENDIF.
+  DELETE FROM DATABASE indx(zv) ID gv_key.
   IF gv_max_rows <= 0.
     gv_max_rows = 1000.
   ENDIF.
@@ -135,7 +151,7 @@ START-OF-SELECTION.
       ( zcl_vsp_utils=>json_bool( iv_key = 'truncated' iv_value = xsdbool( lines( <gt_data> ) > gv_max_rows ) ) )
     ) ) ).
 
-    gv_key = |VSPA{ gv_jobcount }|.
+    gv_key = |VSPA{ gv_count }{ gv_stamp }|.
     DATA gs_indx TYPE indx.
     gs_indx-usera = sy-uname.
     DATA gv_created_at TYPE timestampl.

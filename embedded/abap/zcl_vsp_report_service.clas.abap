@@ -38,6 +38,22 @@ CLASS zcl_vsp_report_service DEFINITION
                 iv_jobcount TYPE btcjobcnt
                 iv_key      TYPE indx_srtfd.
 
+    "! INDX(ZV) key of a runReport row: VSP<kind><jobcount><YYMMDDHHMM>,
+    "! the stamp taken from the job name VSP_<YYYYMMDDHHMM>. Initial when
+    "! the job name or count is not one runReport makes.
+    METHODS build_row_key
+      IMPORTING iv_kind       TYPE char1
+                iv_jobname    TYPE btcjob
+                iv_jobcount   TYPE btcjobcnt
+      RETURNING VALUE(rv_key) TYPE indx_srtfd.
+
+    "! Delete a row left under our key, but only one that names our job.
+    "! False when a row there belongs to something else.
+    METHODS clear_stale_row
+      IMPORTING iv_key       TYPE indx_srtfd
+                iv_jobname   TYPE btcjob
+      RETURNING VALUE(rv_ok) TYPE abap_bool.
+
 ENDCLASS.
 
 
@@ -179,35 +195,39 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
           EXCEPTIONS
             OTHERS             = 1.
       CATCH cx_sy_dyn_call_illegal_type INTO DATA(lx_open).
-        IF lv_jobcount IS NOT INITIAL.
-          drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = space ).
-        ENDIF.
+        " A failed open owns no job: never delete one here.
         rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_OPEN_TYPE_ERROR' iv_message = |JOB_OPEN: { lx_open->get_text( ) }| ).
         RETURN.
     ENDTRY.
 
-    IF sy-subrc <> 0 OR ls_ret-type = 'E'.
-      IF lv_jobcount IS NOT INITIAL.
-        drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = space ).
-      ENDIF.
+    IF sy-subrc <> 0 OR ls_ret-type = 'E' OR ls_ret-type = 'A' OR lv_jobcount IS INITIAL.
+      " A failed open owns no job: never delete one here.
       rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_OPEN_ERROR' iv_message = |{ ls_ret-message }| ).
       RETURN.
     ENDIF.
 
-    " Jobcounts repeat across days and job names, and VSPA rows live a day.
-    " Drop any row a former job left under this jobcount before ours exist.
-    DATA lv_stale_key TYPE indx_srtfd.
-    lv_stale_key = |VSPA{ lv_jobcount }|.
-    DELETE FROM DATABASE indx(zv) ID lv_stale_key.
-    lv_stale_key = |VSPR{ lv_jobcount }|.
-    DELETE FROM DATABASE indx(zv) ID lv_stale_key.
+    " From here on the job is ours: this open returned its jobcount.
+    " Jobcounts repeat across job names, so the rows are keyed by both.
+    DATA lv_key TYPE indx_srtfd.
+    DATA lv_alv_row_key TYPE indx_srtfd.
+    lv_key = build_row_key( iv_kind = 'R' iv_jobname = lv_jobname iv_jobcount = lv_jobcount ).
+    lv_alv_row_key = build_row_key( iv_kind = 'A' iv_jobname = lv_jobname iv_jobcount = lv_jobcount ).
+    IF lv_key IS INITIAL OR lv_alv_row_key IS INITIAL.
+      drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = space ).
+      rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_KEY_ERROR' iv_message = |Unexpected job { lv_jobname }/{ lv_jobcount }| ).
+      RETURN.
+    ENDIF.
+    IF clear_stale_row( iv_key = lv_key iv_jobname = lv_jobname ) = abap_false OR
+       clear_stale_row( iv_key = lv_alv_row_key iv_jobname = lv_jobname ) = abap_false.
+      drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = space ).
+      rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_KEY_BUSY' iv_message = |INDX(ZV) { lv_key } holds another row| ).
+      RETURN.
+    ENDIF.
 
     " Step 2: Add ABAP step. SUBMIT is forbidden in APC, so the step is
     " ZVSP_REPORT_RUNNER, which SUBMITs the report in the batch work
     " process with ALV capture and reads its request from INDX.
-    DATA lv_key TYPE indx_srtfd.
     DATA ls_indx TYPE indx.
-    lv_key = |VSPR{ lv_jobcount }|.
     ls_indx-usera = sy-uname.
     DATA lv_created_at TYPE timestampl.
     DATA lv_created_date TYPE d.
@@ -248,7 +268,7 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
         RETURN.
     ENDTRY.
 
-    IF sy-subrc <> 0 OR ls_ret-type = 'E'.
+    IF sy-subrc <> 0 OR ls_ret-type = 'E' OR ls_ret-type = 'A'.
       drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = lv_key ).
       rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_STEP_ERROR' iv_message = |{ ls_ret-message }| ).
       RETURN.
@@ -272,7 +292,7 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
         RETURN.
     ENDTRY.
 
-    IF sy-subrc <> 0 OR ls_ret-type = 'E'.
+    IF sy-subrc <> 0 OR ls_ret-type = 'E' OR ls_ret-type = 'A'.
       drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = lv_key ).
       rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_CLOSE_ERROR' iv_message = |{ ls_ret-message }| ).
       RETURN.
@@ -297,7 +317,7 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
         RETURN.
     ENDTRY.
 
-    IF sy-subrc <> 0 OR ls_ret-type = 'E'.
+    IF sy-subrc <> 0 OR ls_ret-type = 'E' OR ls_ret-type = 'A'.
       drop_failed_job( iv_jobname = lv_jobname iv_jobcount = lv_jobcount iv_key = lv_key ).
       rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_START_ERROR' iv_message = |{ ls_ret-message }| ).
       RETURN.
@@ -329,6 +349,48 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
     COMMIT WORK.
   ENDMETHOD.
 
+  METHOD build_row_key.
+    DATA lv_name TYPE string.
+    DATA lv_count TYPE string.
+    DATA lv_stamp TYPE c LENGTH 10.
+    CLEAR rv_key.
+    lv_name = iv_jobname.
+    lv_count = iv_jobcount.
+    IF iv_kind <> 'R' AND iv_kind <> 'A'.
+      RETURN.
+    ENDIF.
+    IF strlen( lv_name ) <> 16 OR strlen( lv_count ) <> 8.
+      RETURN.
+    ENDIF.
+    IF lv_name(4) <> 'VSP_' OR lv_name+4 CN '0123456789' OR lv_count CN '0123456789'.
+      RETURN.
+    ENDIF.
+    lv_stamp = lv_name+6(10).
+    rv_key = |VSP{ iv_kind }{ lv_count }{ lv_stamp }|.
+  ENDMETHOD.
+
+  METHOD clear_stale_row.
+    DATA lv_job TYPE btcjob.
+    DATA lv_subrc TYPE sy-subrc.
+    rv_ok = abap_false.
+    TRY.
+        IMPORT jobname = lv_job FROM DATABASE indx(zv) ID iv_key.
+        lv_subrc = sy-subrc.
+      CATCH cx_root.
+        RETURN.
+    ENDTRY.
+    IF lv_subrc <> 0.
+      " Nothing under the key.
+      rv_ok = abap_true.
+      RETURN.
+    ENDIF.
+    IF lv_job <> iv_jobname.
+      RETURN.
+    ENDIF.
+    DELETE FROM DATABASE indx(zv) ID iv_key.
+    rv_ok = abap_true.
+  ENDMETHOD.
+
   METHOD sweep_report_rows.
     " INDX has a creation date but no creation time. Inspect at most 100
     " rows per request and use the exported UTC timestamp for the 24h edge.
@@ -347,23 +409,37 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
         AND srtf2 = 0
       ORDER BY aedat.
     LOOP AT lt_rows INTO DATA(ls_row).
+      " Touch only rows in the exact form runReport writes: the key must
+      " rebuild from the job name and count stored in the row itself, and
+      " the row must carry its creation timestamp. Skip anything else.
       DATA lv_created_at TYPE timestampl.
-      CLEAR lv_created_at.
-      IMPORT created_at = lv_created_at FROM DATABASE indx(zv) ID ls_row-srtfd.
-      IF lv_created_at IS INITIAL.
-        " Rows written before timestamps were added are safe after a full day.
-        IF ls_row-aedat >= lv_yesterday.
+      DATA lv_row_job TYPE btcjob.
+      DATA lv_row_count TYPE btcjobcnt.
+      DATA lv_row_kind TYPE char1.
+      DATA lv_srtfd TYPE string.
+      CLEAR: lv_created_at, lv_row_job, lv_row_count, lv_row_kind.
+      lv_srtfd = ls_row-srtfd.
+      IF strlen( lv_srtfd ) <> 22 OR lv_srtfd+4 CN '0123456789'.
+        CONTINUE.
+      ENDIF.
+      lv_row_kind = lv_srtfd+3(1).
+      lv_row_count = lv_srtfd+4(8).
+      TRY.
+          IMPORT jobname = lv_row_job created_at = lv_created_at FROM DATABASE indx(zv) ID ls_row-srtfd.
+        CATCH cx_root.
           CONTINUE.
-        ENDIF.
-      ELSE.
-        DATA lv_created_date TYPE d.
-        DATA lv_created_time TYPE t.
-        CONVERT TIME STAMP lv_created_at TIME ZONE 'UTC'
-          INTO DATE lv_created_date TIME lv_created_time.
-        IF lv_created_date > lv_yesterday OR
-           ( lv_created_date = lv_yesterday AND lv_created_time > lv_time ).
-          CONTINUE.
-        ENDIF.
+      ENDTRY.
+      IF lv_created_at IS INITIAL OR
+         build_row_key( iv_kind = lv_row_kind iv_jobname = lv_row_job iv_jobcount = lv_row_count ) <> ls_row-srtfd.
+        CONTINUE.
+      ENDIF.
+      DATA lv_created_date TYPE d.
+      DATA lv_created_time TYPE t.
+      CONVERT TIME STAMP lv_created_at TIME ZONE 'UTC'
+        INTO DATE lv_created_date TIME lv_created_time.
+      IF lv_created_date > lv_yesterday OR
+         ( lv_created_date = lv_yesterday AND lv_created_time > lv_time ).
+        CONTINUE.
       ENDIF.
       DELETE FROM DATABASE indx(zv) ID ls_row-srtfd.
     ENDLOOP.
@@ -415,7 +491,7 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
         status             = lv_status
         return             = ls_return.
 
-    IF ls_return-type = 'E'.
+    IF ls_return-type = 'E' OR ls_return-type = 'A'.
       rs_response = zcl_vsp_utils=>build_error( iv_id = is_message-id iv_code = 'JOB_STATUS_ERROR' iv_message = |{ ls_return-message }| ).
       RETURN.
     ENDIF.
@@ -451,11 +527,13 @@ CLASS zcl_vsp_report_service IMPLEMENTATION.
       DATA lv_alv TYPE string.
       DATA lv_alv_key TYPE indx_srtfd.
       DATA lv_alv_jobname TYPE btcjob.
-      lv_alv_key = |VSPA{ lv_jobcount }|.
-      IMPORT alv = lv_alv jobname = lv_alv_jobname FROM DATABASE indx(zv) ID lv_alv_key.
-      " The row is keyed by jobcount alone: it is ours only if the job name matches.
-      IF sy-subrc <> 0 OR lv_alv_jobname <> lv_jobname.
-        CLEAR lv_alv.
+      lv_alv_key = build_row_key( iv_kind = 'A' iv_jobname = lv_jobname iv_jobcount = lv_jobcount ).
+      IF lv_alv_key IS NOT INITIAL.
+        IMPORT alv = lv_alv jobname = lv_alv_jobname FROM DATABASE indx(zv) ID lv_alv_key.
+        " The row is ours only if the job name stored in it matches too.
+        IF sy-subrc <> 0 OR lv_alv_jobname <> lv_jobname.
+          CLEAR lv_alv.
+        ENDIF.
       ENDIF.
     ENDIF.
 
