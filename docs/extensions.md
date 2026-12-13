@@ -56,7 +56,12 @@ type Env interface {
   are the server's), a body, only the `Accept` and `Content-Type` headers,
   `Stateful`, and for the package check `ObjectURL` (an existing object) or
   `Package` (a create only). `LockHandle` marks a write inside the
-  extension's own stateful lock chain.
+  extension's own stateful lock chain. A `corrNr` in the query is the
+  write's transport request. The `Response` carries the status, the body,
+  and only these headers: `Content-Type`, `Content-Length`, `Location`,
+  `ETag`, `Last-Modified`, and `sap-adt-*` headers that carry no cookie,
+  token, session or auth material. Set-Cookie and the CSRF token stay with
+  the core.
 - `RFC` calls one function module on the server's own gateway with its own
   logon. There is no host, system number or destination override.
 - `RunJob` runs a report as a background job through the core's XBP job
@@ -89,12 +94,15 @@ running. The checks happen before anything is sent.
 
 | Call | Read action | Mutate or Execute action |
 |------|-------------|--------------------------|
-| `ADT` | GET and HEAD, plus a core list of read POSTs (data preview, check runs, where-used, node structure, navigation, pretty printer, type hierarchy, code completion). Anything else is refused. Data preview also needs `OpFreeSQL`, so `--block-free-sql` refuses it. | GET and HEAD as for a read. A write runs the core mutation gate: the declared `Op` against the safety configuration, then, with `--allowed-packages`, the package check. The core resolves the package from `ObjectURL`, or checks `Package` on a create. A package it cannot verify is refused. A write with `ObjectURL` must target it: `Path` is `ObjectURL` or below it, and an activation's body names only objects under it, so the package checked is the package of what is written. In a stateful request the lookup runs in the same session, so it cannot break a lock (#91). |
-| `RFC` | Only `RFC_PING`, `RFC_SYSTEM_INFO`, `RFC_GET_FUNCTION_INTERFACE`, `DDIF_FIELDINFO_GET` and `RFC_READ_TABLE`. | Any function module, after the declared `Op` is checked on every call, so `--disallowed-ops` works per operation. |
+| `ADT` | GET and HEAD, plus a core list of read POSTs (data preview, check runs, where-used, node structure, navigation, pretty printer, type hierarchy, code completion). Anything else is refused. Data preview also needs `OpFreeSQL`, so `--block-free-sql` refuses it. | GET and HEAD as for a read. A write runs the core mutation gate: the declared `Op` against the safety configuration, then, with `--allowed-packages`, the package check. The core resolves the package from `ObjectURL`, or checks `Package` on a create. A package it cannot verify is refused. A PUT, a DELETE, an `_action` (LOCK, UNLOCK, ...) and an activation need an `ObjectURL`, and must target it: `Path` is `ObjectURL` or below it, and an activation's body (parsed as XML) names only objects under it, so the package checked is the package of what is written. `Package` is accepted only on an `OpCreate` POST that creates an object, and the body's `adtcore:packageRef` must name that package. A `corrNr` must pass `--allow-transportable-edits` and `--allowed-transports`. A path under `/sap/bc/adt/cts/` is checked as `OpTransport` whatever the action declared, so it needs `--enable-transports` and honours `--transport-read-only`. In a stateful request the lookup runs in the same session, so it cannot break a lock (#91). |
+| `RFC` | Only `RFC_PING`, `RFC_SYSTEM_INFO`, `RFC_GET_FUNCTION_INTERFACE`, `DDIF_FIELDINFO_GET` and `RFC_READ_TABLE`. | Any function module, after the declared `Op` and `OpWorkflow` are checked on every call (as for `SAP(action="rfc", op=call)`), so `--disallowed-ops` works per operation. |
 | `RunJob` | Refused. | Execute only, and checked as `OpWorkflow`: refused under `--read-only` and with `--disallowed-ops W`. Never an import-dispatcher report (below). |
 
 For every class, `RFC_READ_TABLE` with non-empty `OPTIONS` is a free query
-and checks `OpFreeSQL`.
+and checks `OpFreeSQL`. Also for every class, function modules that run
+whatever code or command they are handed are refused:
+`RFC_ABAP_INSTALL_AND_RUN`, `RFC_ABAP_INSTALL_AND_RUN_EX`,
+`SXPG_COMMAND_EXECUTE`, `SXPG_COMMAND_EXECUTE_LONG` and `SXPG_CALL_SYSTEM`.
 
 The declared `Op` is validated when vsp starts. A Read action declares a read
 operation (`OpRead`, `OpSearch`, `OpQuery`, `OpFreeSQL`, `OpIntelligence`).
@@ -141,6 +149,14 @@ transports cannot be served by v0, and that is intended.
 Extensions are trusted native code in the vsp process; the gates catch
 mistakes in calls through Env, they are not a sandbox. Review and pin the
 extensions compiled into a binary.
+
+Some things cannot be policed by name. `RunJob` of a custom report runs
+whatever that report does: the core refuses the reports it knows drive an
+import, but it cannot tell what a Z report does, and an Execute action that
+creates a report and then runs it can do anything the job user may do. The
+same holds for a function module of the extension's own. The gates make the
+declared class and operation hold for what goes through Env; whether an
+extension's own ABAP does what it says is a matter of review.
 
 `pkg/mcpext` v0 is additive-only for callers: new methods and fields may
 come, nothing is removed or changes meaning, and every API change is
