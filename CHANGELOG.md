@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **mcpext v0:** Replace exposed ADT and RFC clients with action-bound calls that enforce read, mutation, package, free-SQL and job gates; deny all transport-import function modules.
+- **RFC:** vsp never runs a transport import. `SAP(action="rfc", op=call)`, `vsp rfc call` and `CallRFC` refuse `CTS_API_IMPORT_CHANGE_REQUEST`, `TMS_MGR_IMPORT_TR_REQUEST`, `TMS_TP_IMPORT` and any `CTS_`/`TMS_` function module containing `_IMPORT`, before logon and whatever the flags say.
+- **mcpext v0:** Extension ADT paths must be local `/sap/bc/adt/` paths without `..`, and a `sap-*` query parameter is refused. A stateful write's package lookup joins its session (#91). `mcpexttest.Env` applies the core's class rules when its `Action` is set, and `Check` runs each Read handler once on a gated fake.
 - **mcpext v0:** Add per-system `Setting`, verbose `Logf`, `System`, `RunJob`, `Versioned`, parameter/result helpers and a recording `mcpexttest` Env. The API remains additive-only during v0.
 
 ## [2.62.1] - 2026-11-16
