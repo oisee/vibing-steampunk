@@ -301,6 +301,17 @@ func TestExtensionRFCQueueReadsAndAppendsAreNotImports(t *testing.T) {
 	}
 }
 
+func TestExtensionRunJobRefusesImportReports(t *testing.T) {
+	for _, report := range []string{"RDDIMPDP", "rddimpdp_client_000"} {
+		e, dials := rfcGate(t, Config{EnableTransports: true}, mcpext.Execute, adt.OpWorkflow)
+		_, err := e.RunJob(rfcCtx(t), mcpext.JobRequest{Report: report})
+		wantRefusal(t, "RunJob "+report, err, "never runs a transport import")
+		if n := dials(); n != 0 {
+			t.Errorf("%s dialled %d time(s)", report, n)
+		}
+	}
+}
+
 func TestExtensionRFCChecksDeclaredOperationBeforeDial(t *testing.T) {
 	e, dials := rfcGate(t, Config{DisallowedOps: "U"}, mcpext.Mutate, adt.OpUpdate)
 	_, err := e.RFC(rfcCtx(t), "BAPI_USER_CHANGE", nil)

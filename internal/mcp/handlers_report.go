@@ -44,6 +44,11 @@ func (s *Server) handleRunReport(ctx context.Context, request mcp.CallToolReques
 	if err := s.adtClient.Safety().CheckOperation(adt.OpWorkflow, "RunReport"); err != nil {
 		return newToolResultError(err.Error()), nil
 	}
+	if report, _ := request.GetArguments()["report"].(string); report != "" {
+		if err := adt.RefuseTransportImportReport(report); err != nil {
+			return newToolResultError(err.Error()), nil
+		}
+	}
 
 	// Ensure WebSocket is connected
 	if errResult := s.ensureWSConnected(ctx, "RunReport"); errResult != nil {

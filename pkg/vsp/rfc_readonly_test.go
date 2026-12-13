@@ -270,3 +270,14 @@ func TestRFCCLI_CallRefusesTransportImport(t *testing.T) {
 		})
 	}
 }
+
+func TestRFCCLI_RunRefusesImportReport(t *testing.T) {
+	dials := rfcCLITestEnv(t, false)
+	err := rfcRunCmd.RunE(rfcRunCmd, []string{"RDDIMPDP"})
+	if err == nil || !strings.Contains(err.Error(), "never runs a transport import") {
+		t.Fatalf("want the transport-import refusal, got %v", err)
+	}
+	if n := dials(); n != 0 {
+		t.Errorf("refused report dialled the gateway %d time(s)", n)
+	}
+}

@@ -196,3 +196,34 @@ func TestRFCCall_TransportImportRefusedBeforeLogon(t *testing.T) {
 		})
 	}
 }
+
+// The import dispatcher drives an import: rfc op=run refuses it before logon.
+func TestRFCRun_ImportReportRefusedBeforeLogon(t *testing.T) {
+	s := rfcTestServer(t, false)
+	for _, report := range []string{"RDDIMPDP", "RDDIMPDP_CLIENT_000"} {
+		t.Run(report, func(t *testing.T) {
+			port, dials := fakeGateway(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, _, err := s.routeRFCAction(ctx, "rfc", report, "", rfcParams(t, port, map[string]any{"op": "run"}))
+			if err == nil || !strings.Contains(err.Error(), "never runs a transport import") {
+				t.Fatalf("want the transport-import refusal, got %v", err)
+			}
+			if n := dials(); n != 0 {
+				t.Errorf("refused report dialled the gateway %d time(s)", n)
+			}
+		})
+	}
+}
+
+// RunReport over ZADT_VSP refuses the import dispatcher before it connects.
+func TestRunReport_ImportReportRefusedBeforeConnecting(t *testing.T) {
+	s := rfcTestServer(t, false)
+	res, err := s.handleRunReport(context.Background(), newRequest(map[string]any{"report": "RDDIMPDP"}))
+	if err != nil || res == nil || !res.IsError || !strings.Contains(uploadResultText(res), "never runs a transport import") {
+		t.Fatalf("want the transport-import refusal, got %v %v", res, err)
+	}
+	if s.debugWSClient != nil || s.amdpWSClient != nil {
+		t.Error("a WebSocket was opened for a refused report")
+	}
+}

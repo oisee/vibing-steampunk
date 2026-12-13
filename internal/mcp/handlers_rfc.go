@@ -73,6 +73,9 @@ func (s *Server) routeRFCAction(ctx context.Context, action, objectType, objectN
 	// passes the safety configuration first, as ExecuteABAP does (OpWorkflow):
 	// --read-only and --disallowed-ops W refuse it before any connection.
 	if op == "run" {
+		if err := adt.RefuseTransportImportReport(name); err != nil {
+			return nil, true, err
+		}
 		if err := s.adtClient.Safety().CheckOperation(adt.OpWorkflow, "RunReport"); err != nil {
 			return nil, true, err
 		}

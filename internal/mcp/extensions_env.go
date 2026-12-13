@@ -156,8 +156,12 @@ func CheckExtensionRFC(a mcpext.Action, fm string) error {
 	return nil
 }
 
-// CheckExtensionJob applies the class rules to Env.RunJob: Execute only.
-func CheckExtensionJob(a mcpext.Action) error {
+// CheckExtensionJob applies the class rules to Env.RunJob: never a report
+// that drives a transport import, and Execute actions only.
+func CheckExtensionJob(a mcpext.Action, job mcpext.JobRequest) error {
+	if err := adt.RefuseTransportImportReport(job.Report); err != nil {
+		return err
+	}
 	if a.Class != mcpext.Execute {
 		return fmt.Errorf("RunJob needs an Execute action, not %s", a.Class)
 	}
@@ -276,7 +280,7 @@ func hasRFCOptions(params map[string]any) bool {
 }
 
 func (e serverEnv) RunJob(ctx context.Context, job mcpext.JobRequest) (_ *mcpext.JobResult, rfcErr error) {
-	if err := CheckExtensionJob(e.action); err != nil {
+	if err := CheckExtensionJob(e.action, job); err != nil {
 		return nil, err
 	}
 	// The core's own job runner, gated as SAP(action="rfc", op=run).

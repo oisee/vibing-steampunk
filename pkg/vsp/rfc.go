@@ -249,6 +249,9 @@ WebSocket path cannot do — APC forbids SUBMIT — and it needs no helper on th
   vsp rfc run ZMY_REPORT --variant DEFAULT --wait 60 --spool`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := adt.RefuseTransportImportReport(args[0]); err != nil {
+			return err
+		}
 		if err := rfcWriteGate(cmd, "RFCRunReport"); err != nil {
 			return err
 		}

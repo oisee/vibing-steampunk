@@ -84,6 +84,9 @@ type GetVariantsResult struct {
 // RunReport executes an ABAP report via WebSocket (ZADT_VSP report domain).
 // Report runs as background job - returns job info for polling.
 func (c *AMDPWebSocketClient) RunReport(ctx context.Context, params RunReportParams) (*RunReportResult, error) {
+	if err := RefuseTransportImportReport(params.Report); err != nil {
+		return nil, err
+	}
 	reqParams := map[string]interface{}{
 		"report": params.Report,
 	}

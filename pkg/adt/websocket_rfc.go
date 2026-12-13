@@ -73,6 +73,9 @@ func (c *DebugWebSocketClient) CallRFC(ctx context.Context, function string, par
 // This schedules the report as a background job, which runs in a separate work process
 // and CAN hit external breakpoints.
 func (c *DebugWebSocketClient) RunReport(ctx context.Context, report string, variant string) error {
+	if err := RefuseTransportImportReport(report); err != nil {
+		return err
+	}
 	if !c.IsConnected() {
 		return fmt.Errorf("not connected")
 	}
@@ -124,6 +127,9 @@ func (c *DebugWebSocketClient) RunReport(ctx context.Context, report string, var
 
 // RunReportSync executes a report via background job and waits for the response.
 func (c *DebugWebSocketClient) RunReportSync(ctx context.Context, report string, variant string) (*WSResponse, error) {
+	if err := RefuseTransportImportReport(report); err != nil {
+		return nil, err
+	}
 	if !c.IsConnected() {
 		return nil, fmt.Errorf("not connected")
 	}

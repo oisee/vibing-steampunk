@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/oisee/open-rfc-go/rfc"
+
+	"github.com/oisee/vibing-steampunk/pkg/adt"
 )
 
 // Running a report is the classic thing ADT cannot do: the APC WebSocket forbids
@@ -90,6 +92,9 @@ func RunReportWith(ctx context.Context, c *rfc.Client, r ReportRequest) (*JobRun
 	report, jobName, params, wait := strings.ToUpper(strings.TrimSpace(r.Report)), r.JobName, r.Params, r.Wait
 	if report == "" {
 		return nil, fmt.Errorf("a report name is required")
+	}
+	if err := adt.RefuseTransportImportReport(report); err != nil {
+		return nil, err
 	}
 	if jobName == "" {
 		jobName = "VSP_" + report

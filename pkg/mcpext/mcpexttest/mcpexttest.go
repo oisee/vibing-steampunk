@@ -95,7 +95,7 @@ func (e *Env) RFC(ctx context.Context, fm string, params map[string]any) (map[st
 func (e *Env) RunJob(ctx context.Context, job mcpext.JobRequest) (*mcpext.JobResult, error) {
 	var refused error
 	if e.gated() {
-		refused = mcp.CheckExtensionJob(e.Action)
+		refused = mcp.CheckExtensionJob(e.Action, job)
 	}
 	e.mu.Lock()
 	e.JobCalls = append(e.JobCalls, JobCall{job, refused})
