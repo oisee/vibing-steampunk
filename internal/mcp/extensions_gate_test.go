@@ -267,7 +267,7 @@ func TestExtensionRFCReadTableOptionsIsFreeSQL(t *testing.T) {
 func TestExtensionRFCDeniesTransportImportsForEveryClass(t *testing.T) {
 	// Transports enabled and nothing else configured: only the denylist
 	// stands between the call and the gateway.
-	for _, fm := range []string{"CTS_API_IMPORT_CHANGE_REQUEST", "TMS_MGR_IMPORT_TR_REQUEST", "TMS_TP_IMPORT", "tms_other_import_x"} {
+	for _, fm := range []string{"CTS_API_IMPORT_CHANGE_REQUEST", "TMS_MGR_IMPORT_TR_REQUEST", "TMS_UI_IMPORT_TR_REQUEST", "tms_tp_import", "TRINT_TP_INTERFACE"} {
 		for _, a := range []struct {
 			class mcpext.Class
 			op    adt.OperationType
@@ -279,6 +279,25 @@ func TestExtensionRFCDeniesTransportImportsForEveryClass(t *testing.T) {
 				t.Errorf("%s %s dialled %d time(s)", a.class, fm, n)
 			}
 		}
+	}
+}
+
+// Reading the import queue and adding a request to it are not imports: the
+// denylist lets them through, and the ordinary class gates decide.
+func TestExtensionRFCQueueReadsAndAppendsAreNotImports(t *testing.T) {
+	for _, fm := range []string{"TMS_MGR_READ_IMPORT_QUEUE", "TMS_MGR_FORWARD_TR_REQUEST", "TMS_UI_APPEND_TR_REQUEST"} {
+		e, dials := rfcGate(t, Config{EnableTransports: true}, mcpext.Execute, adt.OpTransport)
+		_, err := e.RFC(rfcCtx(t), fm, nil)
+		if err != nil && strings.Contains(err.Error(), "transport import") {
+			t.Errorf("%s refused as an import: %v", fm, err)
+		}
+		if n := dials(); n == 0 {
+			t.Errorf("%s never reached the gateway (err %v)", fm, err)
+		}
+		// A Read action still may not call it: not a core read FM.
+		r, _ := rfcGate(t, Config{}, mcpext.Read, adt.OpRead)
+		_, err = r.RFC(rfcCtx(t), fm, nil)
+		wantRefusal(t, "Read "+fm, err, "not a core read function module")
 	}
 }
 

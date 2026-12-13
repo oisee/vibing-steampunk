@@ -6,26 +6,26 @@ import (
 )
 
 // vsp never runs a transport import. Adding a request to the import queue is
-// allowed; the import itself stays a human step in STMS. Every generic
-// function-module entry point (rfc call, CallRFC over ZADT_VSP, the CLI, and
-// extensions' Env.RFC) refuses these names before any other check and before
-// anything is sent, whatever the safety configuration says.
+// allowed, and so is reading the queue; the import itself stays a human step
+// in STMS. Every generic function-module entry point (rfc call, CallRFC over
+// ZADT_VSP, the CLI, and extensions' Env.RFC) refuses the names below before any other check and before logon,
+// whatever the safety configuration says.
+//
+// The lists are exact on purpose: a pattern such as "_IMPORT" would also
+// refuse reading and filling the import queue, which the project allows.
+
+// transportImportFMs start or schedule an import.
 var transportImportFMs = map[string]bool{
-	"CTS_API_IMPORT_CHANGE_REQUEST": true,
-	"TMS_MGR_IMPORT_TR_REQUEST":     true,
-	"TMS_TP_IMPORT":                 true,
+	"CTS_API_IMPORT_CHANGE_REQUEST": true, // CTS API: import a request
+	"TMS_MGR_IMPORT_TR_REQUEST":     true, // TMS: import requests (single, queue or schedule)
+	"TMS_UI_IMPORT_TR_REQUEST":      true, // TMS UI wrapper of the same
+	"TMS_TP_IMPORT":                 true, // tp IMPORT through TMS
+	"TRINT_TP_INTERFACE":            true, // raw tp interface: runs any tp command, import included
 }
 
-// IsTransportImportFM reports whether a function module name is on the
-// transport-import denylist: the named modules, and any CTS_ or TMS_ module
-// whose name contains _IMPORT. The match is deliberately broad; a refused
-// read of an import queue is the price of never starting an import.
+// IsTransportImportFM reports whether fm is on the transport-import denylist.
 func IsTransportImportFM(fm string) bool {
-	fm = strings.ToUpper(strings.TrimSpace(fm))
-	if transportImportFMs[fm] {
-		return true
-	}
-	return (strings.HasPrefix(fm, "CTS_") || strings.HasPrefix(fm, "TMS_")) && strings.Contains(fm, "_IMPORT")
+	return transportImportFMs[strings.ToUpper(strings.TrimSpace(fm))]
 }
 
 // RefuseTransportImport returns an error for a function module on the
