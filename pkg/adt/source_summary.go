@@ -128,7 +128,7 @@ func guardedWriteRefusal(objectType string, opts *GetSourceOptions) string {
 		return "no sourceHash: WriteSource does not accept expected_source_hash for a function module"
 	}
 	switch objectType {
-	case "PROG", "CLAS", "INTF", "INCL", "DDLS", "BDEF", "SRVD":
+	case "PROG", "CLAS", "INTF", "INCL", "DDLS", "DDLX", "BDEF", "SRVD":
 		return ""
 	}
 	return "no sourceHash: WriteSource does not write " + objectType + " as source"
@@ -158,6 +158,8 @@ func SourceReadURI(objectType, name string, opts *GetSourceOptions) string {
 		return "/sap/bc/adt/functions/groups/" + url.PathEscape(strings.ToUpper(opts.Parent)) + "/fmodules/" + n + "/source/main"
 	case "INCL":
 		return "/sap/bc/adt/programs/includes/" + n + "/source/main"
+	case "DDLX":
+		return GetSourceURL(ObjectTypeDDLX, name, "")
 	case "DDLS":
 		return "/sap/bc/adt/ddic/ddl/sources/" + n + "/source/main"
 	case "VIEW":
