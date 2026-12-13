@@ -538,14 +538,17 @@ func markPUTSent(err error, sent *atomic.Bool) error {
 	return err
 }
 
-// readResponseBody reads the body. A failure under an error status stays an
-// APIError, so the server's refusal is never mistaken for a dropped response.
+// readResponseBody reads the body. For a PUT, a failure under an error status
+// stays an APIError, so the server's refusal of a source write is never taken
+// for a dropped response that may have landed. Every other method keeps the
+// generic, inconclusive error: a truncated 404 must not read as not-found, or
+// an existence probe would take the create path on a half-read answer.
 func readResponseBody(resp *http.Response, path string, sent *atomic.Bool) ([]byte, error) {
 	body, err := io.ReadAll(resp.Body)
 	if err == nil {
 		return body, nil
 	}
-	if resp.StatusCode >= http.StatusBadRequest {
+	if resp.StatusCode >= http.StatusBadRequest && resp.Request != nil && resp.Request.Method == http.MethodPut {
 		return nil, fmt.Errorf("reading error response body: %w", &APIError{StatusCode: resp.StatusCode, Path: path, Message: err.Error()})
 	}
 	return nil, fmt.Errorf("reading response body: %w", markPUTSent(err, sent))
