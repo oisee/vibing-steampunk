@@ -203,6 +203,15 @@ func (c *Client) CreateObject(ctx context.Context, opts CreateObjectOptions) err
 		return err
 	}
 
+	// A function module is created inside its function group, and the group
+	// is the object SAP writes to: the module's own PackageName is only what
+	// the caller says. Check the group's package too, so a module cannot be
+	// added to a group in a foreign package. Fails closed when the group has
+	// no name or its package does not resolve.
+	if err := c.checkCreateParentPackage(ctx, opts); err != nil {
+		return err
+	}
+
 	// A transportable object with no request named: pick one the way the
 	// editor would, rather than let SAP generate a request per write.
 	if opts.Transport == "" && opts.ObjectType != ObjectTypePackage && opts.PackageName != "" && !strings.HasPrefix(opts.PackageName, "$") && c.config.Safety.TransportChoice != "off" {
@@ -317,6 +326,25 @@ func (c *Client) CreateObject(ctx context.Context, opts CreateObjectOptions) err
 		return recErr
 	}
 
+	return nil
+}
+
+// checkCreateParentPackage checks, under a package whitelist, the package of
+// the existing object a new one is created inside. Only function modules are
+// created that way through CreateObject; class includes are gated on their
+// class by CreateTestInclude. Without a whitelist it does nothing and sends
+// nothing.
+func (c *Client) checkCreateParentPackage(ctx context.Context, opts CreateObjectOptions) error {
+	if len(c.config.Safety.AllowedPackages) == 0 || opts.ObjectType != ObjectTypeFunctionMod {
+		return nil
+	}
+	parent := strings.TrimSpace(opts.ParentName)
+	if parent == "" {
+		return fmt.Errorf("CreateObject: function module %s names no function group, so its package cannot be checked against the allowed packages", opts.Name)
+	}
+	if err := c.CheckObjectPackageByName(ctx, "FUGR", parent); err != nil {
+		return fmt.Errorf("CreateObject: function group %s of function module %s: %w", strings.ToUpper(parent), opts.Name, err)
+	}
 	return nil
 }
 
