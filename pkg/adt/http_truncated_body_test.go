@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -63,5 +65,37 @@ func TestTruncatedPUTErrorStaysAPIError(t *testing.T) {
 	var sentErr *sourcePUTSentError
 	if errors.As(err, &sentErr) {
 		t.Fatalf("a refused PUT was marked as sent: %v", err)
+	}
+}
+
+// WroteRequest marks a PUT as sent only when serialising it succeeded, and
+// only a PUT is traced at all.
+func TestTraceSourcePUTSendHonoursWriteError(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		method   string
+		writeErr error
+		want     bool
+	}{
+		{name: "PUT written", method: http.MethodPut, want: true},
+		{name: "PUT write failed", method: http.MethodPut, writeErr: errors.New("broken pipe")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var sent atomic.Bool
+			req := httptest.NewRequest(tc.method, "http://sap.example.local/x", nil)
+			trace := httptrace.ContextClientTrace(traceSourcePUTSend(req, &sent).Context())
+			if trace == nil || trace.WroteRequest == nil {
+				t.Fatal("PUT carries no WroteRequest trace")
+			}
+			trace.WroteRequest(httptrace.WroteRequestInfo{Err: tc.writeErr})
+			if sent.Load() != tc.want {
+				t.Fatalf("sent = %v, want %v", sent.Load(), tc.want)
+			}
+		})
+	}
+	req := httptest.NewRequest(http.MethodGet, "http://sap.example.local/x", nil)
+	var sent atomic.Bool
+	if traceSourcePUTSend(req, &sent) != req {
+		t.Fatal("a GET must not be traced")
 	}
 }

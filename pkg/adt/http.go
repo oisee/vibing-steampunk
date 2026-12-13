@@ -515,9 +515,13 @@ func (t *Transport) retryRequest(ctx context.Context, path string, opts *Request
 	}, nil
 }
 
-// traceSourcePUTSend records, for a PUT, that net/http wrote the whole request
-// without error. Only then can a later failure mean the write landed; a CSRF
-// probe, the identity pin or the context gate failing leaves it unset.
+// traceSourcePUTSend records, for a PUT, that net/http serialised the whole
+// request without error. WroteRequest fires after serialisation and before
+// the connection's buffer is flushed, so "sent" means serialised, not
+// necessarily on the wire. That is safe: a sent PUT only allows a read-back,
+// a matching source is still required, and nothing is ever resent. A write
+// error (info.Err) leaves it unset, as do a failing CSRF probe, identity pin
+// or context gate, which all fail before the PUT is written.
 func traceSourcePUTSend(req *http.Request, sent *atomic.Bool) *http.Request {
 	if req.Method != http.MethodPut {
 		return req
