@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Changed
+
+- **mcpext v0:** Replace exposed ADT and RFC clients with action-bound calls that enforce read, mutation, package, free-SQL and job gates; deny all transport-import function modules.
+- **mcpext v0:** Add per-system `Setting`, verbose `Logf`, `System`, `RunJob`, `Versioned`, parameter/result helpers and a recording `mcpexttest` Env. The API remains additive-only during v0.
+
 ## [2.62.1] - 2026-11-16
 ### Bug Fixes
 

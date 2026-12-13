@@ -1068,7 +1068,7 @@ func Run(exts ...mcpext.Extension) {
 	extensions = exts
 	// Set here, not in rootCmd's literal: that is evaluated when the package
 	// initialises, before cmd/vsp's main has handed over the build flags.
-	rootCmd.Version = fmt.Sprintf("%s (commit: %s, built: %s)", Version, Commit, BuildDate)
+	rootCmd.Version = fmt.Sprintf("%s (commit: %s, built: %s)", Version, Commit, BuildDate) + extensionVersions(exts)
 	err := rootCmd.Execute()
 	// The CLI's transport-command helpers, on success and on error alike.
 	closeTransportCmds()
@@ -1076,4 +1076,19 @@ func Run(exts ...mcpext.Extension) {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func extensionVersions(exts []mcpext.Extension) string {
+	if len(exts) == 0 {
+		return ""
+	}
+	var parts []string
+	for _, ext := range exts {
+		v := "unversioned"
+		if versioned, ok := ext.(mcpext.Versioned); ok && versioned.Version() != "" {
+			v = versioned.Version()
+		}
+		parts = append(parts, ext.Name()+" "+v)
+	}
+	return " (extensions: " + strings.Join(parts, ", ") + ")"
 }

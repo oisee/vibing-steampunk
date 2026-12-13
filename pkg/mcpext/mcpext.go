@@ -1,12 +1,10 @@
 // Package mcpext lets a separate Go module add SAP() actions to vsp.
 //
 // An extension declares its actions; vsp routes to them after every built-in
-// router, so an extension can neither shadow nor replace a core action, and
-// the core -- not the extension -- runs the safety checks before a handler is
-// called: --read-only, --allowed-ops/--disallowed-ops and the rest hold for
-// extension code without trusting it. Env.ADT is the server's own client, so
-// every ADT mutation an extension makes still passes the mutation gate and the
-// package allowlist inside the client.
+// router, so an extension can neither shadow nor replace a core action. The
+// core gates each call through Env against the action's declared class and op.
+// Extensions are trusted native code; Env is a mistake-prevention boundary,
+// not a sandbox.
 //
 // Extensions are compiled in, not loaded: a downstream binary is a small main
 // that passes them to vsp.Run (package pkg/vsp). Go plugins do not work on
@@ -22,14 +20,19 @@ package mcpext
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
+	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
-	openrfc "github.com/oisee/open-rfc-go/rfc"
 
 	"github.com/oisee/vibing-steampunk/pkg/adt"
 )
+
+// APIVersion is informational. Extensions compile with the same vsp version.
+const APIVersion = 2
 
 // Class is what an action does to the system, as the read-only invariant
 // classifies the built-in actions.
@@ -89,15 +92,50 @@ func (a Action) Key() string {
 	return a.Action + " " + a.Type
 }
 
-// Env is what the server gives an extension's handler.
+// Request is one ADT call. Headers are restricted to Accept and Content-Type.
+// Package is for creates; existing objects must supply ObjectURL so the core
+// resolves their package. LockHandle marks a write inside a stateful lock.
+type Request struct {
+	Method, Path                   string
+	Query                          url.Values
+	Headers                        map[string]string
+	Body                           []byte
+	Stateful                       bool
+	ObjectURL, Package, LockHandle string
+}
+
+type Response struct {
+	StatusCode int
+	Headers    map[string][]string
+	Body       []byte
+}
+
+type SystemInfo struct{ SID, Client, User string }
+
+type JobParam struct{ Name, Kind, Sign, Option, Low, High string }
+type JobRequest struct {
+	Report, JobName, Variant string
+	Params                   []JobParam
+	Wait                     time.Duration
+}
+type JobLogEntry struct{ Date, Time, Type, ID, No, Text, Program string }
+type JobResult struct {
+	Report, JobName, JobCount, Status, StatusFor, Spool string
+	JobLog                                              []JobLogEntry
+	Started, SpoolTruncated                             bool
+}
+
+// Versioned optionally reports an extension's own version.
+type Versioned interface{ Version() string }
+
+// Env is bound to one action invocation and gates every transport call.
 type Env interface {
-	// ADT returns the server's own ADT client, with its safety configuration
-	// and mutation gate.
-	ADT() *adt.Client
-	// RFC returns a client on the server's own RFC gateway, under the same
-	// rules as SAP(action="rfc"): no per-call host or system number, the
-	// server's own logon. release gives it back.
-	RFC(ctx context.Context) (client *openrfc.Client, release func(), err error)
+	ADT(ctx context.Context, req Request) (*Response, error)
+	RFC(ctx context.Context, fm string, params map[string]any) (map[string]any, error)
+	RunJob(ctx context.Context, job JobRequest) (*JobResult, error)
+	System() SystemInfo
+	Setting(key string) (json.RawMessage, bool)
+	Logf(format string, args ...any)
 }
 
 // Extension is a set of actions with a name.

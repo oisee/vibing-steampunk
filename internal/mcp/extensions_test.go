@@ -42,9 +42,7 @@ func (f *fakeExtension) Actions() []mcpext.Action {
 		{Action: "edit", Type: "FAKEX", Class: mcpext.Mutate, Op: adt.OpUpdate,
 			Handler: func(ctx context.Context, env mcpext.Env, name string, params map[string]any) (*mcp.CallToolResult, error) {
 				f.calls["edit"].Add(1)
-				// A write through the server's own client, the way a real
-				// extension would make one.
-				_, err := env.ADT().Activate(ctx, "/sap/bc/adt/programs/programs/zdemo_report", "ZDEMO_REPORT")
+				_, err := env.ADT(ctx, mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs/zdemo_report", ObjectURL: "/sap/bc/adt/programs/programs/zdemo_report"})
 				return mcp.NewToolResultText("edited " + name), err
 			}},
 		{Action: "run", Type: "FAKEX", Class: mcpext.Execute, Op: adt.OpWorkflow,

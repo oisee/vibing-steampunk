@@ -11,12 +11,14 @@ import (
 
 // SystemConfig represents a SAP system configuration.
 type SystemConfig struct {
-	URL      string `json:"url"`
-	User     string `json:"user,omitempty"`
-	Password string `json:"password,omitempty"` // Not recommended, use env var
-	Client   string `json:"client,omitempty"`
-	Language string `json:"language,omitempty"`
-	Insecure bool   `json:"insecure,omitempty"`
+	// Extensions holds per-system settings, namespaced by extension name.
+	Extensions map[string]map[string]any `json:"extensions,omitempty"`
+	URL        string                    `json:"url"`
+	User       string                    `json:"user,omitempty"`
+	Password   string                    `json:"password,omitempty"` // Not recommended, use env var
+	Client     string                    `json:"client,omitempty"`
+	Language   string                    `json:"language,omitempty"`
+	Insecure   bool                      `json:"insecure,omitempty"`
 
 	// Expect pins where this system's connection must land, as
 	// SID[.CLIENT][/USER] (e.g. "A4H.001/DEVELOPER"). vsp refuses to work when

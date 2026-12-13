@@ -29,6 +29,7 @@ import (
 	"strings"
 
 	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/oisee/vibing-steampunk/pkg/mcpext"
 	"github.com/oisee/vibing-steampunk/pkg/saprfc"
 )
 
@@ -91,6 +92,15 @@ func (s *Server) handleInfo(ctx context.Context) *mcp.CallToolResult {
 
 	if s.config.ReadOnly {
 		b.WriteString("  mode         read-only — every write is refused before it is sent\n")
+	}
+	if len(s.config.Extensions) > 0 {
+		for _, ext := range s.config.Extensions {
+			version := "unversioned"
+			if v, ok := ext.(mcpext.Versioned); ok && v.Version() != "" {
+				version = v.Version()
+			}
+			fmt.Fprintf(&b, "  extension    %s %s\n", ext.Name(), version)
+		}
 	}
 
 	// What to do next depends on whether anything works. Handing five object

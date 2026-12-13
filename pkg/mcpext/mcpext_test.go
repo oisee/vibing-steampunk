@@ -2,6 +2,7 @@ package mcpext
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -9,6 +10,22 @@ import (
 
 	"github.com/oisee/vibing-steampunk/pkg/adt"
 )
+
+func TestEnvCannotExposeSafetyOrRawClients(t *testing.T) {
+	api := reflect.TypeOf((*Env)(nil)).Elem()
+	if _, ok := api.MethodByName("Safety"); ok {
+		t.Fatal("Env exposes live safety configuration")
+	}
+	for i := 0; i < api.NumMethod(); i++ {
+		m := api.Method(i)
+		for j := 0; j < m.Type.NumOut(); j++ {
+			out := m.Type.Out(j)
+			if out.Kind() == reflect.Pointer && (out.Elem().Name() == "Client" || out.Elem().Name() == "SafetyConfig") {
+				t.Errorf("Env.%s exposes %s", m.Name, out)
+			}
+		}
+	}
+}
 
 type ext struct {
 	name    string
