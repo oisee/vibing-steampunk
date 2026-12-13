@@ -529,6 +529,24 @@ func TestExtensionRunJobRefusesImportReports(t *testing.T) {
 	}
 }
 
+// Function modules that run code or commands they are handed are refused for
+// every class, even with every flag open.
+func TestExtensionRFCRefusesGenericExecution(t *testing.T) {
+	for _, fm := range []string{"RFC_ABAP_INSTALL_AND_RUN", "rfc_abap_install_and_run_ex", "SXPG_COMMAND_EXECUTE", "SXPG_CALL_SYSTEM"} {
+		for _, a := range []struct {
+			class mcpext.Class
+			op    adt.OperationType
+		}{{mcpext.Read, adt.OpRead}, {mcpext.Mutate, adt.OpUpdate}, {mcpext.Execute, adt.OpWorkflow}} {
+			e, dials := rfcGate(t, Config{EnableTransports: true, AllowTransportableEdits: true}, a.class, a.op)
+			_, err := e.RFC(rfcCtx(t), fm, nil)
+			wantRefusal(t, a.class.String()+" "+fm, err, "runs arbitrary code")
+			if n := dials(); n != 0 {
+				t.Errorf("%s %s dialled %d time(s)", a.class, fm, n)
+			}
+		}
+	}
+}
+
 func TestExtensionRFCChecksDeclaredOperationBeforeDial(t *testing.T) {
 	e, dials := rfcGate(t, Config{DisallowedOps: "U"}, mcpext.Mutate, adt.OpUpdate)
 	_, err := e.RFC(rfcCtx(t), "BAPI_USER_CHANGE", nil)

@@ -1,11 +1,11 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -60,6 +60,16 @@ var extensionReadPOSTPrefixes = []string{"/sap/bc/adt/abapsource/codecompletion/
 var extensionFreeSQLPOSTs = map[string]bool{
 	"/sap/bc/adt/datapreview/freestyle": true,
 	"/sap/bc/adt/datapreview/ddic":      true,
+}
+
+// extensionGenericExecFMs run whatever code or command they are handed, so no
+// declared class or Op can describe them: refused for every class.
+var extensionGenericExecFMs = map[string]bool{
+	"RFC_ABAP_INSTALL_AND_RUN":    true, // generates and runs ABAP source passed in
+	"RFC_ABAP_INSTALL_AND_RUN_EX": true,
+	"SXPG_COMMAND_EXECUTE":        true, // runs an OS command
+	"SXPG_COMMAND_EXECUTE_LONG":   true,
+	"SXPG_CALL_SYSTEM":            true,
 }
 
 // extensionReadFMs are the function modules a Read action may call.
@@ -335,6 +345,9 @@ func CheckExtensionRFC(a mcpext.Action, fm string) error {
 	}
 	if fm == "" {
 		return fmt.Errorf("extension RFC: a function module name is required")
+	}
+	if extensionGenericExecFMs[fm] {
+		return fmt.Errorf("extension RFC refuses %s: it runs arbitrary code, which no declared class or operation describes", fm)
 	}
 	switch a.Class {
 	case mcpext.Read:
