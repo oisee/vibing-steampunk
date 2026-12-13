@@ -835,8 +835,8 @@ type GitImportResult struct {
 }
 
 // GitAcceptedDataLoss is one TABL whose data-loss warning was accepted.
-// HasRows comes from an existence check (UP TO 1 ROWS), not a row count:
-// false for an empty table, true for a non-empty one the caller listed.
+// HasRows comes from an existence check (SELECT SINGLE), not a row count.
+// Every accepted table was listed by the caller, empty or not.
 type GitAcceptedDataLoss struct {
 	ObjType string `json:"objType"`
 	ObjName string `json:"objName"`
