@@ -85,7 +85,7 @@ func gitServer(t *testing.T, cfg func(*Config)) (*Server, *gitFakeWS) {
 		"outcome": "imported", "package": "$ZDEMO", "repo_key": "000000000007", "repo_name": "demo", "repo_created": true,
 		"log":                []any{map[string]any{"type": "W", "text": "a warning", "obj_type": "PROG", "obj_name": "ZDEMO_REPORT"}},
 		"tadir":              []any{map[string]any{"pgmid": "R3TR", "object": "PROG", "obj_name": "ZDEMO_REPORT", "devclass": "$ZDEMO", "created": true}},
-		"accepted_data_loss": []any{map[string]any{"obj_type": "TABL", "obj_name": "ZDEMO_TABLE", "reason": "empty table", "has_rows": false}},
+		"accepted_data_loss": []any{map[string]any{"obj_type": "TABL", "obj_name": "ZDEMO_TABLE", "reason": "empty table, accepted by caller", "has_rows": false}},
 		"ignored_data_loss":  []string{"TABL ZDEMO_OTHER"},
 	}}
 	s.gitWS = func(context.Context) (adt.GitService, error) {
@@ -197,7 +197,7 @@ func TestGitImportZipHappyPath(t *testing.T) {
 	if log, _ := out["log"].([]any); len(log) != 1 {
 		t.Errorf("log %v", out["log"])
 	}
-	if accepted, _ := out["acceptedDataLoss"].([]any); len(accepted) != 1 || accepted[0].(map[string]any)["reason"] != "empty table" {
+	if accepted, _ := out["acceptedDataLoss"].([]any); len(accepted) != 1 || accepted[0].(map[string]any)["reason"] != "empty table, accepted by caller" {
 		t.Errorf("accepted %v", out["acceptedDataLoss"])
 	}
 	if would, ok := out["wouldAcceptDataLoss"].([]any); !ok || len(would) != 0 {

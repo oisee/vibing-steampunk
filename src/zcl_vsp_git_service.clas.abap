@@ -1436,11 +1436,14 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
     IF cs_checks-data_loss IS NOT INITIAL.
       LOOP AT cs_checks-data_loss INTO DATA(ls_loss).
         DATA(lv_loss_ref) = |{ ls_loss-obj_type } { ls_loss-obj_name }|.
+        " Every table needs the caller's own TABL entry, empty or not: a
+        " table found empty here can gain rows before deserialization, and
+        " nothing holds them off in between.
         IF ls_loss-obj_type = 'TABL'.
           DATA(lv_loss_has_rows) = data_loss_has_rows( CONV #( ls_loss-obj_name ) ).
-          IF lv_loss_has_rows >= 0 AND ( lv_loss_has_rows = 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_loss_ref ] ) ).
+          IF lv_loss_has_rows >= 0 AND line_exists( is_params-accept_data_loss[ table_line = lv_loss_ref ] ).
             APPEND VALUE #( obj_type = `TABL` obj_name = ls_loss-obj_name has_rows = xsdbool( lv_loss_has_rows = 1 )
-                            reason = COND #( WHEN lv_loss_has_rows = 0 THEN `empty table` ELSE `non-empty table, accepted by caller` ) ) TO et_accepted.
+                            reason = COND #( WHEN lv_loss_has_rows = 0 THEN `empty table, accepted by caller` ELSE `non-empty table, accepted by caller` ) ) TO et_accepted.
             CONTINUE.
           ENDIF.
         ENDIF.
@@ -1510,7 +1513,7 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
           DATA(lv_over_ref) = |{ <ls_over>-obj_type } { <ls_over>-obj_name }|.
           IF <ls_over>-obj_type = 'TABL'.
             DATA(lv_over_has_rows) = data_loss_has_rows( CONV #( <ls_over>-obj_name ) ).
-            IF lv_over_has_rows >= 0 AND ( lv_over_has_rows = 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_over_ref ] ) ).
+            IF lv_over_has_rows >= 0 AND line_exists( is_params-accept_data_loss[ table_line = lv_over_ref ] ).
               IF is_params-overwrite = abap_false.
                 ev_code = `OVERWRITE_REFUSED`.
                 ev_message = |{ lv_over_ref } exists and needs overwrite = true before its data-loss warning can be accepted.|.
@@ -1520,7 +1523,7 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
               ls_decision-action = `data_loss`.
               IF NOT line_exists( et_accepted[ obj_type = `TABL` obj_name = <ls_over>-obj_name ] ).
                 APPEND VALUE #( obj_type = `TABL` obj_name = <ls_over>-obj_name has_rows = xsdbool( lv_over_has_rows = 1 )
-                                reason = COND #( WHEN lv_over_has_rows = 0 THEN `empty table` ELSE `non-empty table, accepted by caller` ) ) TO et_accepted.
+                                reason = COND #( WHEN lv_over_has_rows = 0 THEN `empty table, accepted by caller` ELSE `non-empty table, accepted by caller` ) ) TO et_accepted.
               ENDIF.
               ls_decision-decision = <ls_over>-decision.
               APPEND ls_decision TO et_decisions.

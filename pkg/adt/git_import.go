@@ -330,9 +330,8 @@ func DecodeGitZipBase64(b64 string) ([]byte, error) {
 type GitImportOptions struct {
 	Package string
 	// AcceptDataLoss names individual TABL objects whose data-loss warning the
-	// caller accepts. Empty tables are accepted automatically by the service.
-	// The emptiness check runs in the job just before abapGit writes, not
-	// under a lock: a row inserted in between is lost without a check.
+	// caller accepts. An unnamed table is refused even when found empty: it
+	// can gain rows before abapGit writes, and nothing holds them off.
 	AcceptDataLoss []string
 	// RepoName names the offline repository created for the package; the
 	// package name when empty. An existing repository keeps its name.

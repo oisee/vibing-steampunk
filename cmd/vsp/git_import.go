@@ -40,12 +40,11 @@ without a repository is imported into without --overwrite; its own package
 entry is left as it is. --overwrite also needs deletes allowed, since
 abapGit deletes and recreates an object whose type changed. Unmet requirements or
 dependencies, an object of another package, a package move, potential data
-loss and an unsupported object type refuse the import. Empty tables with a
-data-loss warning are accepted automatically. To accept a non-empty table's
-warning, name it with --accept-data-loss TABL:ZNAME (repeatable); each accepted
-entry and unused override is reported. The emptiness check runs in the
-import job just before abapGit writes, not under a lock, so a row inserted
-in between is lost without a check. A local object the
+loss and an unsupported object type refuse the import. To accept a table's
+data-loss warning, name it with --accept-data-loss TABL:ZNAME (repeatable),
+empty or not: a table found empty can gain rows before abapGit writes, so
+emptiness is never taken as consent. Each accepted entry and unused override
+is reported. A local object the
 zip does not have is never deleted.
 
 Refused under read_only/SAP_READ_ONLY. The package, and every package the

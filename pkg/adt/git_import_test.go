@@ -569,7 +569,7 @@ func TestGitImportStatusRefusedWouldAccept(t *testing.T) {
 			"result": map[string]any{
 				"outcome": "refused", "code": "DATA_LOSS", "package": "$ZDEMO",
 				"accepted_data_loss":     []map[string]any{},
-				"would_accept_data_loss": []map[string]any{{"obj_type": "TABL", "obj_name": " ZDEMO_EMPTY ", "reason": "empty table", "has_rows": false}},
+				"would_accept_data_loss": []map[string]any{{"obj_type": "TABL", "obj_name": " ZDEMO_EMPTY ", "reason": "empty table, accepted by caller", "has_rows": false}},
 			}},
 	}}
 	cl := NewClient("http://sap.invalid", "TESTUSER", "pw")

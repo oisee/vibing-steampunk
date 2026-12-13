@@ -78,12 +78,12 @@ func TestGitAcceptDataLossFlagAndOutput(t *testing.T) {
 	os.Stderr = f
 	printGitImportStatus(&adt.GitImportStatus{Result: &adt.GitImportResult{
 		Outcome: adt.GitRefused, Code: "DATA_LOSS",
-		WouldAcceptDataLoss: []adt.GitAcceptedDataLoss{{ObjType: "TABL", ObjName: "ZDEMO_EMPTY", Reason: "empty table"}},
+		WouldAcceptDataLoss: []adt.GitAcceptedDataLoss{{ObjType: "TABL", ObjName: "ZDEMO_EMPTY", Reason: "empty table, accepted by caller"}},
 	}})
 	os.Stderr = old
 	_ = f.Close()
 	data, err = os.ReadFile(f.Name())
-	if err != nil || !strings.Contains(string(data), "would accept data loss (import refused): TABL ZDEMO_EMPTY (empty table)") || strings.Contains(string(data), "accepted data loss") {
+	if err != nil || !strings.Contains(string(data), "would accept data loss (import refused): TABL ZDEMO_EMPTY (empty table, accepted by caller)") || strings.Contains(string(data), "accepted data loss") {
 		t.Errorf("refused output %q: %v", data, err)
 	}
 }
