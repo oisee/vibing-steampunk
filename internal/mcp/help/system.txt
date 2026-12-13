@@ -47,6 +47,9 @@ Git/abapGit:
       --allowed-packages; a transportable package needs --allow-transportable-edits and a transport.
       overwrite also needs deletes allowed. An existing package without a repository needs no overwrite
       for its own package entry (left as it is)
+      Empty TABL objects with a data-loss warning are accepted automatically. Optional accept_data_loss:
+      ["TABL ZDEMO_TABLE"] accepts only those named non-empty tables; acceptedDataLoss reports each
+      object, reason and row count, and ignoredDataLoss lists entries with no warning.
   SAP(action="system", params={"type": "git_import_status", "job": "12345678"})  - the import job's state and result, read-only
   SAP(action="system", params={"type": "git_delete_objects", "package": "$ZDEMO", "objects": ["PROG ZDEMO_REPORT"], "delete_repo": false})
     - deletes exactly those TADIR items of the package (each through DeleteObject's gate), then the package if

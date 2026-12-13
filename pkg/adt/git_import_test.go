@@ -440,7 +440,7 @@ func TestStartGitImportSendsTheZipInChunks(t *testing.T) {
 
 	ws := &fakeGitWS{}
 	cl := NewClient("http://sap.invalid", "TESTUSER", "pw", WithAllowedPackages("$ZDEMO"))
-	started, err := cl.StartGitImport(context.Background(), ws, data, GitImportOptions{Package: "$zdemo", Overwrite: true})
+	started, err := cl.StartGitImport(context.Background(), ws, data, GitImportOptions{Package: "$zdemo", Overwrite: true, AcceptDataLoss: []string{"tabl zdemo_table", "TABL ZDEMO_OTHER"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,8 +459,32 @@ func TestStartGitImportSendsTheZipInChunks(t *testing.T) {
 	if begin["package"] != "$ZDEMO" || begin["packages"] != "$ZDEMO" || begin["overwrite"] != "true" || begin["repo_name"] != "$ZDEMO" {
 		t.Errorf("begin params %v", begin)
 	}
+	if begin["accept_data_loss"] != "TABL ZDEMO_TABLE,TABL ZDEMO_OTHER" {
+		t.Errorf("accept_data_loss: %v", begin["accept_data_loss"])
+	}
 	if started.JobCount != "12345678" || started.Job != "ZVSP_GIT_IMPORT" {
 		t.Errorf("started %+v", started)
+	}
+}
+
+func TestGitAcceptDataLossValidation(t *testing.T) {
+	for _, entry := range []string{"*", "all", "TABL:*", "TABL ZDEMO_*", "PROG ZDEMO_REPORT", "TABL ZDEMO_TABLE;DELETE", "TABL ZDEMO_TABLE extra"} {
+		if _, err := NormalizeGitAcceptDataLoss([]string{entry}); err == nil {
+			t.Errorf("accepted %q", entry)
+		}
+	}
+	if _, err := NormalizeGitAcceptDataLoss([]string{"TABL ZDEMO_TABLE", "tabl zdemo_table"}); err == nil {
+		t.Error("accepted duplicate override")
+	}
+	for _, raw := range []any{"TABL ZDEMO_TABLE", []any{123}, []any{"TABL ZDEMO_TABLE", false}} {
+		if _, err := ParseGitAcceptDataLoss(raw); err == nil {
+			t.Errorf("accepted malformed MCP value %v", raw)
+		}
+	}
+	ws := &fakeGitWS{}
+	cl := NewClient("http://sap.invalid", "TESTUSER", "pw")
+	if _, err := cl.StartGitImport(context.Background(), ws, demoZip(t, "PREFIX"), GitImportOptions{Package: "$ZDEMO", AcceptDataLoss: []string{"TABL:*"}}); err == nil || len(ws.actions()) != 0 {
+		t.Errorf("bad override reached the service: %v, %v", err, ws.actions())
 	}
 }
 
@@ -545,9 +569,11 @@ func TestGitImportStatusParsesTheResult(t *testing.T) {
 			"result": map[string]any{
 				"outcome": "imported_with_errors", "package": "$ZDEMO", "repo_key": "000000000007", "repo_name": "demo",
 				"repo_created": true, "package_created": true, "info_count": 3,
-				"log":       []map[string]any{{"type": "E", "text": "Syntax error", "obj_type": "PROG", "obj_name": "ZDEMO_REPORT"}},
-				"tadir":     []map[string]any{{"pgmid": "R3TR", "object": "PROG", "obj_name": "ZDEMO_REPORT", "devclass": "$ZDEMO", "created": true}},
-				"decisions": []map[string]any{{"obj_type": "PROG", "obj_name": "ZDEMO_REPORT", "action": "add", "decision": "Y"}},
+				"log":                []map[string]any{{"type": "E", "text": "Syntax error", "obj_type": "PROG", "obj_name": "ZDEMO_REPORT"}},
+				"tadir":              []map[string]any{{"pgmid": "R3TR", "object": "PROG", "obj_name": "ZDEMO_REPORT", "devclass": "$ZDEMO", "created": true}},
+				"decisions":          []map[string]any{{"obj_type": "PROG", "obj_name": "ZDEMO_REPORT", "action": "add", "decision": "Y"}},
+				"accepted_data_loss": []map[string]any{{"obj_type": "TABL", "obj_name": "ZDEMO_TABLE", "reason": "accepted by caller", "row_count": 4}},
+				"ignored_data_loss":  []string{"TABL ZDEMO_OTHER"},
 			}},
 	}}
 	old := gitPollInterval
@@ -567,6 +593,9 @@ func TestGitImportStatusParsesTheResult(t *testing.T) {
 	}
 	if len(r.Tadir) != 1 || !r.Tadir[0].Created || r.Tadir[0].DevClass != "$ZDEMO" {
 		t.Errorf("tadir %+v", r.Tadir)
+	}
+	if len(r.AcceptedDataLoss) != 1 || r.AcceptedDataLoss[0].Reason != "accepted by caller" || r.AcceptedDataLoss[0].RowCount != 4 || len(r.IgnoredDataLoss) != 1 {
+		t.Errorf("data loss reports: %+v %+v", r.AcceptedDataLoss, r.IgnoredDataLoss)
 	}
 	if n := len(ws.actions()); n != 2 {
 		t.Errorf("%d status calls, want 2", n)

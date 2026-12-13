@@ -40,7 +40,10 @@ without a repository is imported into without --overwrite; its own package
 entry is left as it is. --overwrite also needs deletes allowed, since
 abapGit deletes and recreates an object whose type changed. Unmet requirements or
 dependencies, an object of another package, a package move, potential data
-loss and an unsupported object type refuse the import. A local object the
+loss and an unsupported object type refuse the import. Empty tables with a
+data-loss warning are accepted automatically. To accept a non-empty table's
+warning, name it with --accept-data-loss TABL:ZNAME (repeatable); each accepted
+entry and unused override is reported. A local object the
 zip does not have is never deleted.
 
 Refused under read_only/SAP_READ_ONLY. The package, and every package the
@@ -72,6 +75,11 @@ as for any write); a local ($) package takes none.
 		if err = client.CheckGitImportPolicy(pkg, transport, overwrite); err != nil {
 			return err
 		}
+		rawAccept, _ := cmd.Flags().GetStringArray("accept-data-loss")
+		acceptDataLoss, err := parseGitAcceptDataLossFlags(rawAccept)
+		if err != nil {
+			return err
+		}
 		data, err := adt.ReadGitZip(args[0])
 		if err != nil {
 			return err
@@ -92,7 +100,7 @@ as for any write); a local ($) package takes none.
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		repoName, _ := cmd.Flags().GetString("repo-name")
-		started, err := client.StartGitImport(ctx, ws, data, adt.GitImportOptions{Package: pkg, RepoName: repoName, Overwrite: overwrite, Transport: transport})
+		started, err := client.StartGitImport(ctx, ws, data, adt.GitImportOptions{Package: pkg, RepoName: repoName, Overwrite: overwrite, Transport: transport, AcceptDataLoss: acceptDataLoss})
 		var unconfirmed *adt.GitImportUnconfirmedError
 		if errors.As(err, &unconfirmed) {
 			// The job may be running: say what is known, and fail.
@@ -143,6 +151,18 @@ as for any write); a local ($) package takes none.
 type gitImportOutput struct {
 	Started *adt.GitImportStarted `json:"started"`
 	Status  *adt.GitImportStatus  `json:"status,omitempty"`
+}
+
+func parseGitAcceptDataLossFlags(flags []string) ([]string, error) {
+	entries := make([]string, 0, len(flags))
+	for _, flag := range flags {
+		parts := strings.Split(flag, ":")
+		if len(parts) != 2 || !strings.EqualFold(parts[0], "TABL") || strings.TrimSpace(parts[1]) != parts[1] {
+			return nil, fmt.Errorf("--accept-data-loss %q must be TABL:ZNAME", flag)
+		}
+		entries = append(entries, parts[0]+" "+parts[1])
+	}
+	return adt.NormalizeGitAcceptDataLoss(entries)
 }
 
 // gitWaitError is what waiting for the job ended with: nil when it ended
@@ -203,6 +223,12 @@ func printGitImportStatus(st *adt.GitImportStatus) {
 				what = "created"
 			}
 			fmt.Fprintf(os.Stderr, "  %s %s %-4s %-40s %s\n", what, row.PgmID, row.Object, row.ObjName, row.DevClass)
+		}
+		for _, accepted := range r.AcceptedDataLoss {
+			fmt.Fprintf(os.Stderr, "  accepted data loss: %s %s (%s, rows=%d)\n", accepted.ObjType, accepted.ObjName, accepted.Reason, accepted.RowCount)
+		}
+		for _, ignored := range r.IgnoredDataLoss {
+			fmt.Fprintf(os.Stderr, "  ignored data-loss override: %s (no warning)\n", ignored)
 		}
 		for _, l := range r.Log {
 			fmt.Fprintf(os.Stderr, "  [%s] %s %s %s\n", l.Type, l.ObjType, l.ObjName, l.Text)
@@ -463,6 +489,7 @@ func init() {
 	gitImportZipCmd.Flags().String("repo-name", "", "Name of the offline repository created for the package (default: the package)")
 	gitImportZipCmd.Flags().Bool("overwrite", false, "Overwrite objects that exist (and import into the package's existing offline repository)")
 	gitImportZipCmd.Flags().String("transport", "", "Transport request, for a transportable package")
+	gitImportZipCmd.Flags().StringArray("accept-data-loss", nil, "Accept a named table's data-loss warning: TABL:ZNAME (repeatable)")
 	gitImportZipCmd.Flags().Duration("wait", 5*time.Minute, "How long to wait for the import job (0: return once it is started)")
 	gitImportZipCmd.Flags().Bool("json", false, "Emit JSON")
 	gitImportStatusCmd.Flags().Bool("json", false, "Emit JSON")

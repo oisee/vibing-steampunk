@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/pflag"
+
 	"github.com/oisee/vibing-steampunk/pkg/adt"
 )
 
@@ -33,6 +35,40 @@ func writeCLIDemoZip(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+func TestGitAcceptDataLossFlagAndOutput(t *testing.T) {
+	if err := gitImportZipCmd.Flags().Set("accept-data-loss", "TABL:ZDEMO_TABLE"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = gitImportZipCmd.Flags().Lookup("accept-data-loss").Value.(pflag.SliceValue).Replace(nil) })
+	raw, _ := gitImportZipCmd.Flags().GetStringArray("accept-data-loss")
+	got, err := parseGitAcceptDataLossFlags(raw)
+	if err != nil || len(got) != 1 || got[0] != "TABL ZDEMO_TABLE" {
+		t.Fatalf("flag: %v %v", got, err)
+	}
+	for _, value := range []string{"TABL:*", "PROG:ZDEMO_REPORT", "TABL:ZDEMO_TABLE:EXTRA", "TABL:ZDEMO_!"} {
+		if _, err := parseGitAcceptDataLossFlags([]string{value}); err == nil {
+			t.Errorf("accepted %q", value)
+		}
+	}
+	f, err := os.CreateTemp(t.TempDir(), "status-*.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stderr
+	os.Stderr = f
+	printGitImportStatus(&adt.GitImportStatus{Result: &adt.GitImportResult{
+		Outcome:          adt.GitImported,
+		AcceptedDataLoss: []adt.GitAcceptedDataLoss{{ObjType: "TABL", ObjName: "ZDEMO_TABLE", Reason: "accepted by caller", RowCount: 3}},
+		IgnoredDataLoss:  []string{"TABL ZDEMO_OTHER"},
+	}})
+	os.Stderr = old
+	_ = f.Close()
+	data, err := os.ReadFile(f.Name())
+	if err != nil || !strings.Contains(string(data), "accepted data loss: TABL ZDEMO_TABLE (accepted by caller, rows=3)") || !strings.Contains(string(data), "ignored data-loss override: TABL ZDEMO_OTHER") {
+		t.Errorf("output %q: %v", data, err)
+	}
 }
 
 // Every refusal of vsp git import-zip and delete-objects comes before the

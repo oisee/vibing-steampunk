@@ -329,6 +329,9 @@ func DecodeGitZipBase64(b64 string) ([]byte, error) {
 // GitImportOptions is what an import is asked to do besides the zip.
 type GitImportOptions struct {
 	Package string
+	// AcceptDataLoss names individual TABL objects whose data-loss warning the
+	// caller accepts. Empty tables are accepted automatically by the service.
+	AcceptDataLoss []string
 	// RepoName names the offline repository created for the package; the
 	// package name when empty. An existing repository keeps its name.
 	RepoName  string
@@ -336,6 +339,52 @@ type GitImportOptions struct {
 	// Transport is the request for a transportable package; chosen as for
 	// any write when empty (TransportChoice), and required then.
 	Transport string
+}
+
+var gitDataLossNameRe = regexp.MustCompile(`^Z[A-Z0-9_]{1,29}$`)
+
+// NormalizeGitAcceptDataLoss rejects broad or malformed overrides before the
+// upload starts. Entries are "TABL ZNAME"; the wire carries them comma-joined.
+func NormalizeGitAcceptDataLoss(entries []string) ([]string, error) {
+	out := make([]string, 0, len(entries))
+	seen := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		parts := strings.Fields(strings.ToUpper(strings.TrimSpace(entry)))
+		if len(parts) != 2 || parts[0] != "TABL" || !gitDataLossNameRe.MatchString(parts[1]) {
+			return nil, fmt.Errorf("accept_data_loss entry %q must be TABL ZNAME", entry)
+		}
+		name := parts[0] + " " + parts[1]
+		if seen[name] {
+			return nil, fmt.Errorf("accept_data_loss entry %q is repeated", entry)
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out, nil
+}
+
+// ParseGitAcceptDataLoss reads an MCP JSON array without coercing other JSON
+// types into strings.
+func ParseGitAcceptDataLoss(raw any) ([]string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	switch values := raw.(type) {
+	case []string:
+		return NormalizeGitAcceptDataLoss(values)
+	case []any:
+		entries := make([]string, 0, len(values))
+		for _, value := range values {
+			entry, ok := value.(string)
+			if !ok {
+				return nil, errors.New("accept_data_loss must be an array of TABL ZNAME strings")
+			}
+			entries = append(entries, entry)
+		}
+		return NormalizeGitAcceptDataLoss(entries)
+	default:
+		return nil, errors.New("accept_data_loss must be an array of TABL ZNAME strings")
+	}
 }
 
 func isLocalPackage(pkg string) bool { return strings.HasPrefix(pkg, "$") }
@@ -522,6 +571,10 @@ func (c *Client) StartGitImport(ctx context.Context, ws GitService, zipData []by
 	if err := c.CheckGitImportPolicy(opts.Package, opts.Transport, opts.Overwrite); err != nil {
 		return nil, err
 	}
+	acceptDataLoss, err := NormalizeGitAcceptDataLoss(opts.AcceptDataLoss)
+	if err != nil {
+		return nil, err
+	}
 	plan, err := AnalyzeGitZip(zipData, opts.Package)
 	if err != nil {
 		return nil, err
@@ -548,14 +601,15 @@ func (c *Client) StartGitImport(ctx context.Context, ws GitService, zipData []by
 
 	var begin gitBeginAnswer
 	err = gitCall(ctx, ws, "import_zip", map[string]any{
-		"step":      "begin",
-		"size":      len(zipData),
-		"sha256":    plan.SHA256,
-		"package":   plan.Package,
-		"repo_name": repoName,
-		"overwrite": fmt.Sprintf("%t", opts.Overwrite),
-		"transport": transport,
-		"packages":  strings.Join(plan.Packages, ","),
+		"step":             "begin",
+		"size":             len(zipData),
+		"sha256":           plan.SHA256,
+		"package":          plan.Package,
+		"repo_name":        repoName,
+		"overwrite":        fmt.Sprintf("%t", opts.Overwrite),
+		"transport":        transport,
+		"packages":         strings.Join(plan.Packages, ","),
+		"accept_data_loss": strings.Join(acceptDataLoss, ","),
 	}, time.Minute, &begin)
 	var se *GitServiceError
 	switch {
@@ -766,12 +820,21 @@ type GitImportResult struct {
 	RepoCreated bool   `json:"repoCreated"`
 	// PackageCreated: the target package did not exist and the import
 	// created it (a local package has no TADIR row of its own).
-	PackageCreated bool          `json:"packageCreated"`
-	Transport      string        `json:"transport,omitempty"`
-	InfoCount      int           `json:"infoCount"`
-	Log            []GitLogLine  `json:"log"`
-	Tadir          []GitTadirRow `json:"tadir"`
-	Decisions      []GitDecision `json:"decisions,omitempty"`
+	PackageCreated   bool                  `json:"packageCreated"`
+	Transport        string                `json:"transport,omitempty"`
+	InfoCount        int                   `json:"infoCount"`
+	Log              []GitLogLine          `json:"log"`
+	Tadir            []GitTadirRow         `json:"tadir"`
+	Decisions        []GitDecision         `json:"decisions,omitempty"`
+	AcceptedDataLoss []GitAcceptedDataLoss `json:"acceptedDataLoss"`
+	IgnoredDataLoss  []string              `json:"ignoredDataLoss"`
+}
+
+type GitAcceptedDataLoss struct {
+	ObjType  string `json:"objType"`
+	ObjName  string `json:"objName"`
+	Reason   string `json:"reason"`
+	RowCount int    `json:"rowCount"`
 }
 
 type gitResultAnswer struct {
@@ -807,13 +870,21 @@ type gitResultAnswer struct {
 		Action   string `json:"action"`
 		Decision string `json:"decision"`
 	} `json:"decisions"`
+	AcceptedDataLoss []struct {
+		ObjType  string `json:"obj_type"`
+		ObjName  string `json:"obj_name"`
+		Reason   string `json:"reason"`
+		RowCount int    `json:"row_count"`
+	} `json:"accepted_data_loss"`
+	IgnoredDataLoss []string `json:"ignored_data_loss"`
 }
 
 func (a *gitResultAnswer) result() *GitImportResult {
 	t := strings.TrimSpace
 	r := &GitImportResult{Outcome: a.Outcome, Code: a.Code, Message: t(a.Message), System: a.System, Client: a.Client,
 		Package: t(a.Package), RepoKey: t(a.RepoKey), RepoName: t(a.RepoName), RepoCreated: a.RepoCreated, PackageCreated: a.PkgCreated,
-		Transport: t(a.Transport), InfoCount: a.InfoCount, Log: []GitLogLine{}, Tadir: []GitTadirRow{}, Decisions: []GitDecision{}}
+		Transport: t(a.Transport), InfoCount: a.InfoCount, Log: []GitLogLine{}, Tadir: []GitTadirRow{}, Decisions: []GitDecision{},
+		AcceptedDataLoss: []GitAcceptedDataLoss{}, IgnoredDataLoss: []string{}}
 	for _, l := range a.Log {
 		r.Log = append(r.Log, GitLogLine{Type: t(l.Type), Text: t(l.Text), ObjType: t(l.ObjType), ObjName: t(l.ObjName)})
 	}
@@ -822,6 +893,12 @@ func (a *gitResultAnswer) result() *GitImportResult {
 	}
 	for _, d := range a.Decisions {
 		r.Decisions = append(r.Decisions, GitDecision{ObjType: t(d.ObjType), ObjName: t(d.ObjName), DevClass: t(d.DevClass), Action: d.Action, Decision: t(d.Decision)})
+	}
+	for _, d := range a.AcceptedDataLoss {
+		r.AcceptedDataLoss = append(r.AcceptedDataLoss, GitAcceptedDataLoss{ObjType: t(d.ObjType), ObjName: t(d.ObjName), Reason: t(d.Reason), RowCount: d.RowCount})
+	}
+	for _, d := range a.IgnoredDataLoss {
+		r.IgnoredDataLoss = append(r.IgnoredDataLoss, t(d))
 	}
 	return r
 }
