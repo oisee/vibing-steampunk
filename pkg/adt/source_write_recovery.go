@@ -6,7 +6,13 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"time"
 )
+
+// sourceReadBackTimeout bounds the read-back. It runs detached from the
+// caller's ctx, whose deadline has often just expired: that is how the PUT's
+// answer was lost in the first place.
+const sourceReadBackTimeout = 15 * time.Second
 
 const sourceReadBackWarning = "the server dropped the response to the write; the source was read back and matches"
 
@@ -42,13 +48,17 @@ func ambiguousSourcePUT(err error) bool {
 }
 
 // updateSourceWithReadBack confirms an ambiguous PUT without ever resending it.
-// The GET remains stateful so it uses the held lock's session.
+// The GET remains stateful so it uses the held lock's session. It runs on a
+// context detached from ctx's cancellation, with its own short timeout: after
+// a DeadlineExceeded on the PUT, ctx itself can no longer carry any request.
 func (c *Client) updateSourceWithReadBack(ctx context.Context, sourceURL, source, handle, transport string) (bool, error) {
 	err := c.UpdateSource(ctx, sourceURL, source, handle, transport)
 	if err == nil || !ambiguousSourcePUT(err) {
 		return false, err
 	}
-	resp, readErr := c.transport.Request(ctx, sourceURL, &RequestOptions{
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sourceReadBackTimeout)
+	defer cancel()
+	resp, readErr := c.transport.Request(readCtx, sourceURL, &RequestOptions{
 		Method: http.MethodGet, Accept: "text/plain", Stateful: true,
 	})
 	if readErr != nil {

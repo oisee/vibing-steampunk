@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // sourceWriteServer fakes the WriteClass chain. Its PUT reads the body and
@@ -218,5 +219,57 @@ func TestAmbiguousSourcePUTRequiresSentPUT(t *testing.T) {
 		if ambiguousSourcePUT(err) {
 			t.Errorf("%v must not be ambiguous", err)
 		}
+	}
+}
+
+// The PUT body lands, then the answer outlives the caller's deadline. The
+// read-back must still run, detached from the expired ctx and inside the
+// lock's stateful session, and confirm the write without resending it.
+func TestUpdateSourceReadBackSurvivesPUTDeadline(t *testing.T) {
+	var mu sync.Mutex
+	var saved string
+	var puts, readBacks, statelessRB int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-CSRF-Token", "TOKEN")
+		switch {
+		case r.Method == http.MethodPut:
+			body, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			puts++
+			saved = string(body)
+			mu.Unlock()
+			select { // never answer before the client gives up
+			case <-r.Context().Done():
+			case <-time.After(5 * time.Second):
+			}
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/source/main"):
+			mu.Lock()
+			readBacks++
+			if r.Header.Get("X-sap-adt-sessiontype") != "stateful" {
+				statelessRB++
+			}
+			body := saved
+			mu.Unlock()
+			_, _ = w.Write([]byte(body))
+		}
+	}))
+	defer srv.Close()
+	cfg := NewConfig(srv.URL, "TESTUSER", "secret")
+	client := NewClientWithTransport(cfg, NewTransport(cfg))
+	// Fetch the CSRF token first so the deadline below is spent on the PUT.
+	if _, err := client.transport.Request(context.Background(), "/sap/bc/adt/discovery", &RequestOptions{Method: http.MethodGet}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	confirmed, err := client.updateSourceWithReadBack(ctx,
+		"/sap/bc/adt/oo/classes/zcl_demo/source/main", recoverySource, "HANDLE-1", "")
+	if err != nil || !confirmed {
+		t.Fatalf("confirmed = %v, err = %v; want the landed write confirmed", confirmed, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if puts != 1 || readBacks != 1 || statelessRB != 0 {
+		t.Fatalf("PUTs = %d, read-backs = %d, stateless read-backs = %d; want 1, 1, 0", puts, readBacks, statelessRB)
 	}
 }
