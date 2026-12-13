@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Behavior Changes
+
+- **cli:** In `.vsp.json` system mode the CLI now applies `SAP_ALLOWED_PACKAGES` from the environment (when the system sets no allowlist) and `SAP_ALLOWED_OPS` / `SAP_DISALLOWED_OPS`, as the MCP server does. This only tightens safety, but an exported shell variable can now refuse `vsp deploy` or `vsp rfc call` ([#429](https://github.com/oisee/vibing-steampunk/pull/429))
+
 ## [2.62.1] - 2026-11-16
 ### Bug Fixes
 

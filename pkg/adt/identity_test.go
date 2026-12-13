@@ -3,6 +3,7 @@ package adt
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,6 +18,14 @@ type pinFake struct {
 	sid, client, user string
 	noSysInfo         bool   // answer 404 for the system information resource
 	logsys            string // T000-LOGSYS for the fallback
+	// sysid answers SELECT @sy-sysid through the data preview. Empty: the
+	// release takes no host expression there, and the query fails with 400.
+	sysid string
+	// sysidStatus, when set, is the status every SELECT @sy-sysid answers.
+	sysidStatus int
+	// sysidCSRFOnce answers the first SELECT @sy-sysid with a 403 that marks
+	// the CSRF token as required, as SAP does for a stale token.
+	sysidCSRFOnce bool
 
 	mu   sync.Mutex
 	seen []string
@@ -39,6 +48,28 @@ func newPinFake(t *testing.T, sid, client, user string) *pinFake {
 			w.Header().Set("Content-Type", "application/vnd.sap.adt.core.http.systeminformation.v1+json")
 			fmt.Fprintf(w, `{"systemID":%q,"client":%q,"userName":%q,"userFullName":"Some One","language":"EN"}`, f.sid, f.client, f.user)
 		case "/sap/bc/adt/datapreview/freestyle":
+			body, _ := io.ReadAll(r.Body)
+			if strings.Contains(strings.ToLower(string(body)), "@sy-sysid") {
+				f.mu.Lock()
+				csrfOnce := f.sysidCSRFOnce
+				f.sysidCSRFOnce = false
+				f.mu.Unlock()
+				if csrfOnce {
+					w.Header().Set("x-csrf-token", "Required")
+					http.Error(w, "CSRF token validation failed", http.StatusForbidden)
+					return
+				}
+				if f.sysidStatus != 0 {
+					http.Error(w, http.StatusText(f.sysidStatus), f.sysidStatus)
+					return
+				}
+				if f.sysid == "" {
+					http.Error(w, "host expressions are not supported here", http.StatusBadRequest)
+					return
+				}
+				_, _ = w.Write([]byte(previewXML([]string{"SID", "MANDT", "LOGSYS"}, []string{f.sysid, f.client, f.logsys})))
+				return
+			}
 			_, _ = w.Write([]byte(previewXML([]string{"MANDT", "LOGSYS"}, []string{f.client, f.logsys})))
 		case "/sap/bc/adt/cts/transportrequests":
 			fmt.Fprintf(w, `<tm:root xmlns:tm="http://www.sap.com/cts/adt/tm" tm:name=%q/>`, f.user)
@@ -217,11 +248,11 @@ func TestPinCookieSessionComparesTheReportedUser(t *testing.T) {
 }
 
 // A release without the system information resource: the SID comes from
-// T000's logical system name and a cookie session's user from the transport
+// SELECT @sy-sysid on T000 and a cookie session's user from the transport
 // organizer, as SAP(info) and the debugger already find them.
 func TestPinFallsBackWhereSystemInformationIsMissing(t *testing.T) {
 	f := newPinFake(t, "A4H", "001", "TESTUSER")
-	f.noSysInfo, f.logsys = true, "A4HCLNT001"
+	f.noSysInfo, f.sysid, f.logsys = true, "A4H", "A4HCLNT001"
 	c := NewClient(f.URL, "", "", WithClient("001"), WithCookies(map[string]string{"MYSAPSSO2": "x"}),
 		WithExpect(mustPin(t, "A4H.001/TESTUSER")))
 	if _, err := c.transport.Request(context.Background(), pinReadPath, nil); err != nil {
@@ -243,5 +274,107 @@ func TestPinFallsBackWhereSystemInformationIsMissing(t *testing.T) {
 	if _, err := c.transport.Request(context.Background(), pinReadPath, nil); !IsIdentityMismatch(err) ||
 		!strings.Contains(err.Error(), "could not confirm the system ID") {
 		t.Fatalf("want an unconfirmed-SID refusal, got %v", err)
+	}
+}
+
+// Without the system information resource and without @sy-sysid, nothing
+// authoritative names the SID. T000-LOGSYS is customizing that a system copy
+// keeps, so a pin for the source must not pass on the copy: refused, and the
+// guarded request is never sent.
+func TestPinRefusesLogsysAsTheSID(t *testing.T) {
+	f := newPinFake(t, "", "001", "TESTUSER")
+	f.noSysInfo, f.logsys = true, "A4HCLNT001" // sysid empty: @sy-sysid fails with 400
+	c := NewClient(f.URL, "TESTUSER", "secret", WithClient("001"), WithExpect(mustPin(t, "A4H.001/TESTUSER")))
+	_, err := c.transport.Request(context.Background(), pinReadPath, nil)
+	if !IsIdentityMismatch(err) || !strings.Contains(err.Error(), "could not confirm the system ID") {
+		t.Fatalf("LOGSYS A4HCLNT001 kept a pin for A4H: want an unconfirmed-SID refusal, got %v", err)
+	}
+	for _, r := range f.requests() {
+		if strings.HasSuffix(r, pinReadPath) {
+			t.Errorf("the guarded request was sent: %v", f.requests())
+		}
+	}
+}
+
+// Where the data preview takes SELECT @sy-sysid, the SID is the running
+// system's, not the logical system name's: a copied system keeps the source's
+// LOGSYS (#382).
+func TestPinReadsTheSIDFromSySysid(t *testing.T) {
+	pinned := func(f *pinFake, pin string) error {
+		c := NewClient(f.URL, "TESTUSER", "secret", WithClient("001"), WithExpect(mustPin(t, pin)))
+		_, err := c.transport.Request(context.Background(), pinReadPath, nil)
+		return err
+	}
+
+	// LOGSYS names another system: sy-sysid decides, both ways.
+	f := newPinFake(t, "", "001", "TESTUSER")
+	f.noSysInfo, f.sysid, f.logsys = true, "A4H", "B4HCLNT001"
+	if err := pinned(f, "A4H.001/TESTUSER"); err != nil {
+		t.Fatalf("the running SID matches the pin, LOGSYS names another: %v", err)
+	}
+	if err := pinned(f, "B4H.001/TESTUSER"); !IsIdentityMismatch(err) {
+		t.Fatalf("the pin names LOGSYS's SID, not the running one: want a refusal, got %v", err)
+	}
+
+	// A logical system name that carries no SID does not matter either.
+	g := newPinFake(t, "", "001", "TESTUSER")
+	g.noSysInfo, g.sysid, g.logsys = true, "a4h", "ERPDEV"
+	if err := pinned(g, "A4H.001"); err != nil {
+		t.Fatalf("sy-sysid with a free LOGSYS: %v", err)
+	}
+}
+
+// A refused logon on the sy-sysid query is not asked again with the plain
+// T000 read: one data preview call, the refusal surfaced, the pin refused and
+// the guarded request never sent. A second try with a wrong password counts
+// against login/fails_to_user_lock.
+func TestPinDoesNotRetryARefusedSysidQuery(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			f := newPinFake(t, "", "001", "TESTUSER")
+			f.noSysInfo, f.sysid, f.logsys, f.sysidStatus = true, "A4H", "A4HCLNT001", status
+			c := NewClient(f.URL, "TESTUSER", "secret", WithClient("001"), WithExpect(mustPin(t, "A4H.001/TESTUSER")))
+
+			_, err := c.transport.Request(context.Background(), pinReadPath, nil)
+			if err == nil {
+				t.Fatalf("the pin was kept after a %d on the identity query", status)
+			}
+			if !strings.Contains(err.Error(), "reading T000") || !strings.Contains(err.Error(), fmt.Sprint(status)) {
+				t.Errorf("the %d is not surfaced: %v", status, err)
+			}
+			previews := 0
+			for _, r := range f.requests() {
+				if r == "POST /sap/bc/adt/datapreview/freestyle" {
+					previews++
+				}
+				if strings.HasSuffix(r, pinReadPath) {
+					t.Errorf("the guarded request was sent after the refusal: %v", f.requests())
+				}
+			}
+			if previews != 1 {
+				t.Errorf("want exactly one data preview call, saw %d: %v", previews, f.requests())
+			}
+		})
+	}
+}
+
+// A 403 that SAP marks as a CSRF failure is no refused logon: the probe
+// refreshes the token and asks once more, and the pin holds.
+func TestPinRetriesTheSysidQueryOnlyForACSRFFailure(t *testing.T) {
+	f := newPinFake(t, "", "001", "TESTUSER")
+	f.noSysInfo, f.sysid, f.logsys, f.sysidCSRFOnce = true, "A4H", "A4HCLNT001", true
+	c := NewClient(f.URL, "TESTUSER", "secret", WithClient("001"), WithExpect(mustPin(t, "A4H.001/TESTUSER")))
+
+	if _, err := c.transport.Request(context.Background(), pinReadPath, nil); err != nil {
+		t.Fatalf("a CSRF refusal on the identity query is retried: %v (requests %v)", err, f.requests())
+	}
+	previews := 0
+	for _, r := range f.requests() {
+		if r == "POST /sap/bc/adt/datapreview/freestyle" {
+			previews++
+		}
+	}
+	if previews != 2 {
+		t.Errorf("want the query and one retry, saw %d: %v", previews, f.requests())
 	}
 }
