@@ -283,6 +283,77 @@ func TestExtensionWriteMustTargetItsObjectURL(t *testing.T) {
 	}
 }
 
+// A corrNr in the query is the write's transport: the core's transport
+// checks apply to it, whatever the parameter's case.
+func TestExtensionWriteTransportIsChecked(t *testing.T) {
+	put := func(key, tr string) mcpext.Request {
+		return mcpext.Request{Method: "PUT", Path: gateObjectURL + "/source/main", ObjectURL: gateObjectURL, Query: url.Values{key: {tr}}}
+	}
+	for name, c := range map[string]struct {
+		cfg     Config
+		req     mcpext.Request
+		refusal string
+	}{
+		"transportable edits not allowed": {Config{}, put("corrNr", "DEVK900123"), "editing transportable objects is disabled"},
+		"upper-case key":                  {Config{}, put("CORRNR", "DEVK900123"), "editing transportable objects is disabled"},
+		"outside --allowed-transports":    {Config{AllowTransportableEdits: true, AllowedTransports: []string{"DEVK8*"}}, put("corrnr", "DEVK900123"), "allowed transports"},
+		"two requests":                    {Config{AllowTransportableEdits: true}, mcpext.Request{Method: "PUT", Path: gateObjectURL + "/source/main", ObjectURL: gateObjectURL, Query: url.Values{"corrNr": {"DEVK900123"}, "CORRNR": {"DEVK900124"}}}, "two transport requests"},
+		"allowed":                         {Config{AllowTransportableEdits: true, AllowedTransports: []string{"DEVK9*"}}, put("corrNr", "DEVK900123"), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, sap := adtGate(t, c.cfg, mcpext.Mutate, adt.OpUpdate)
+			_, err := e.ADT(context.Background(), c.req)
+			got := writes(sap.take())
+			if c.refusal == "" {
+				if err != nil || len(got) != 1 {
+					t.Errorf("want the write to go out: err=%v writes=%v", err, got)
+				}
+				return
+			}
+			wantRefusal(t, name, err, c.refusal)
+			if len(got) != 0 {
+				t.Errorf("refused write sent %v", got)
+			}
+		})
+	}
+}
+
+// /sap/bc/adt/cts/ is transport management: OpTransport whatever the action
+// declared, so it needs --enable-transports.
+func TestExtensionCTSIsATransportOperation(t *testing.T) {
+	create := mcpext.Request{Method: "POST", Path: "/sap/bc/adt/cts/transportrequests"}
+	list := mcpext.Request{Method: "GET", Path: "/sap/bc/adt/cts/transportrequests"}
+	for name, c := range map[string]struct {
+		cfg   Config
+		class mcpext.Class
+		op    adt.OperationType
+		req   mcpext.Request
+		ok    bool
+	}{
+		"create, transports off":      {Config{}, mcpext.Mutate, adt.OpUpdate, create, false},
+		"list, transports off":        {Config{}, mcpext.Read, adt.OpRead, list, false},
+		"create, transport read-only": {Config{EnableTransports: true, TransportReadOnly: true}, mcpext.Mutate, adt.OpUpdate, create, false},
+		"create, transports on":       {Config{EnableTransports: true}, mcpext.Mutate, adt.OpUpdate, create, true},
+		"list, transports on":         {Config{EnableTransports: true}, mcpext.Read, adt.OpRead, list, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, sap := adtGate(t, c.cfg, c.class, c.op)
+			_, err := e.ADT(context.Background(), c.req)
+			got := sap.take()
+			if c.ok {
+				if err != nil || len(got) == 0 {
+					t.Errorf("want it to go out: err=%v sent=%v", err, got)
+				}
+				return
+			}
+			wantRefusal(t, name, err, "transport")
+			if len(got) != 0 {
+				t.Errorf("refused call sent %v", got)
+			}
+		})
+	}
+}
+
 // #91: a write inside an extension's stateful lock chain must not send a
 // stateless package lookup between the LOCK and the write.
 func TestExtensionStatefulWriteLooksUpPackageInItsSession(t *testing.T) {

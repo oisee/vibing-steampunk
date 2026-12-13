@@ -207,6 +207,29 @@ func packageRefs(body []byte) ([]string, error) {
 
 const extensionCTSPrefix = "/sap/bc/adt/cts/"
 
+// extensionCorrNr lifts the transport request a write names (corrNr, in any
+// case) out of the query, so the core's transport checks see it. Two
+// different requests in one call are refused.
+func extensionCorrNr(req mcpext.Request) (string, error) {
+	tr := ""
+	for k, vs := range req.Query {
+		if !strings.EqualFold(strings.TrimSpace(k), "corrNr") {
+			continue
+		}
+		for _, v := range vs {
+			v = strings.ToUpper(strings.TrimSpace(v))
+			if v == "" {
+				continue
+			}
+			if tr != "" && tr != v {
+				return "", fmt.Errorf("extension ADT names two transport requests, %s and %s", tr, v)
+			}
+			tr = v
+		}
+	}
+	return tr, nil
+}
+
 // checkWriteTarget ties a write to the object the package gate judges: the
 // Path must be ObjectURL or sit below it, so the package checked is the
 // package of what is written. An activation names its objects in the body;
@@ -351,6 +374,24 @@ func (e serverEnv) ADT(ctx context.Context, req mcpext.Request) (*mcpext.Respons
 	if err := e.safety().CheckOperation(e.action.Op, e.opName("ADT")); err != nil {
 		return nil, err
 	}
+	transport, err := extensionCorrNr(req)
+	if err != nil {
+		return nil, err
+	}
+	write := e.action.Class != mcpext.Read && method != http.MethodGet && method != http.MethodHead
+	op := e.action.Op
+	// Transport management is OpTransport whatever the action declared, so
+	// --enable-transports, --transport-read-only and --allowed-transports hold
+	// for it, as for the built-in transport tools.
+	if strings.HasPrefix(req.Path, extensionCTSPrefix) {
+		op = adt.OpTransport
+		if err := e.safety().CheckOperation(adt.OpTransport, e.opName("ADT "+req.Path)); err != nil {
+			return nil, err
+		}
+		if err := e.safety().CheckTransport(transport, e.opName("ADT "+req.Path), write); err != nil {
+			return nil, err
+		}
+	}
 	if method == http.MethodPost && extensionFreeSQLPOSTs[req.Path] {
 		if err := e.safety().CheckOperation(adt.OpFreeSQL, e.opName("data preview")); err != nil {
 			return nil, err
@@ -365,12 +406,13 @@ func (e serverEnv) ADT(ctx context.Context, req mcpext.Request) (*mcpext.Respons
 		}
 	}
 	var mutation *adt.MutationContext
-	if e.action.Class != mcpext.Read && method != http.MethodGet && method != http.MethodHead {
-		// The core mutation gate: the declared Op again, then the package
+	if write {
+		// The core mutation gate: the operation again, then the package
 		// allowlist, which resolves ObjectURL (or checks Package on a create)
-		// and refuses what it cannot verify.
-		mutation = &adt.MutationContext{Op: e.action.Op, OpName: e.opName("ADT " + method),
-			ObjectURL: req.ObjectURL, Package: req.Package, LockHandle: req.LockHandle}
+		// and refuses what it cannot verify, then the transport: a corrNr
+		// needs --allow-transportable-edits and must pass --allowed-transports.
+		mutation = &adt.MutationContext{Op: op, OpName: e.opName("ADT " + method),
+			ObjectURL: req.ObjectURL, Package: req.Package, LockHandle: req.LockHandle, Transport: transport}
 	}
 	r, err := e.s.adtClient.ExtensionRequest(ctx, method, req.Path, req.Query, accept, contentType, req.Body, req.Stateful, mutation)
 	if err != nil {
