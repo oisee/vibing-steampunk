@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"strings"
@@ -331,17 +332,19 @@ func (t *Transport) request(ctx context.Context, path string, opts *RequestOptio
 	t.applyProxyContextIDGuard(req, opts)
 
 	// Execute request
+	var putSent atomic.Bool
+	req = traceSourcePUTSend(req, &putSent)
 	traceHTTPRequest(req, opts.Body)
 	resp, err := t.do(req)
 	if err != nil {
-		return nil, fmt.Errorf("executing request: %w", err)
+		return nil, fmt.Errorf("executing request: %w", markPUTSent(err, &putSent))
 	}
 	defer resp.Body.Close()
 
 	// Read response body
-	body, err := io.ReadAll(resp.Body)
+	body, err := readResponseBody(resp, path, &putSent)
 	if err != nil {
-		return nil, fmt.Errorf("reading response body: %w", err)
+		return nil, err
 	}
 	traceHTTPResponse(resp, body)
 	t.adoptServerCookies(resp)
@@ -368,7 +371,11 @@ func (t *Transport) request(ctx context.Context, path string, opts *RequestOptio
 		// the failed attempt and the retry, and an unmarked probe there retires
 		// the session the lock handle belongs to (issue #91).
 		if err := t.fetchCSRFTokenWithReauth(ctx, !t.config.ReauthReadOnly, opts.Stateful); err != nil {
-			return nil, fmt.Errorf("refreshing CSRF token: %w", err)
+			// The 403 may not have been about the token at all. Keep SAP's own
+			// answer in front, and as an *APIError: callers decide on it, and
+			// a definite refusal must not read as a lost response.
+			refused := &APIError{StatusCode: resp.StatusCode, Message: string(body), Path: path}
+			return nil, fmt.Errorf("%w (refreshing CSRF token: %w)", refused, err)
 		}
 
 		// Retry the request
@@ -475,16 +482,18 @@ func (t *Transport) retryRequest(ctx context.Context, path string, opts *Request
 	}
 	t.applyProxyContextIDGuard(req, opts)
 
+	var putSent atomic.Bool
+	req = traceSourcePUTSend(req, &putSent)
 	traceHTTPRequest(req, opts.Body)
 	resp, err := t.do(req)
 	if err != nil {
-		return nil, fmt.Errorf("executing retry request: %w", err)
+		return nil, fmt.Errorf("executing retry request: %w", markPUTSent(err, &putSent))
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := readResponseBody(resp, path, &putSent)
 	if err != nil {
-		return nil, fmt.Errorf("reading response body: %w", err)
+		return nil, err
 	}
 	traceHTTPResponse(resp, body)
 	// A retry runs exactly when SAP has just issued a new session — after a
@@ -508,6 +517,49 @@ func (t *Transport) retryRequest(ctx context.Context, path string, opts *Request
 		Headers:    resp.Header,
 		Body:       body,
 	}, nil
+}
+
+// traceSourcePUTSend records, for a PUT, that net/http serialised the whole
+// request without error. WroteRequest fires after serialisation and before
+// the connection's buffer is flushed, so "sent" means serialised, not
+// necessarily on the wire. That is safe: a sent PUT only allows a read-back,
+// a matching source is still required, and nothing is ever resent. A write
+// error (info.Err) leaves it unset, as do a failing CSRF probe, identity pin
+// or context gate, which all fail before the PUT is written.
+func traceSourcePUTSend(req *http.Request, sent *atomic.Bool) *http.Request {
+	if req.Method != http.MethodPut {
+		return req
+	}
+	trace := &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
+		if info.Err == nil {
+			sent.Store(true)
+		}
+	}}
+	return req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
+}
+
+// markPUTSent wraps err as a sourcePUTSentError once the PUT was written.
+func markPUTSent(err error, sent *atomic.Bool) error {
+	if sent.Load() {
+		return &sourcePUTSentError{err}
+	}
+	return err
+}
+
+// readResponseBody reads the body. For a PUT, a failure under an error status
+// stays an APIError, so the server's refusal of a source write is never taken
+// for a dropped response that may have landed. Every other method keeps the
+// generic, inconclusive error: a truncated 404 must not read as not-found, or
+// an existence probe would take the create path on a half-read answer.
+func readResponseBody(resp *http.Response, path string, sent *atomic.Bool) ([]byte, error) {
+	body, err := io.ReadAll(resp.Body)
+	if err == nil {
+		return body, nil
+	}
+	if resp.StatusCode >= http.StatusBadRequest && resp.Request != nil && resp.Request.Method == http.MethodPut {
+		return nil, fmt.Errorf("reading error response body: %w", &APIError{StatusCode: resp.StatusCode, Path: path, Message: err.Error()})
+	}
+	return nil, fmt.Errorf("reading response body: %w", markPUTSent(err, sent))
 }
 
 // rememberSession keeps the CSRF token and the session id a response carries.

@@ -2,6 +2,7 @@ package adt
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +22,7 @@ import (
 // worked. So the server below passes the check and refuses the activation,
 // which is precisely the disagreement the old code could not see.
 func TestDeployReportsAnActivationThatWasRefused(t *testing.T) {
+	var createBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 		switch {
@@ -36,12 +38,20 @@ func TestDeployReportsAnActivationThatWasRefused(t *testing.T) {
 			w.Header().Set("Content-Type", "application/xml")
 			_, _ = w.Write([]byte(refusedActivationXML("ZDEPLOY_REFUSED")))
 
+		case r.Method == http.MethodGet && strings.HasSuffix(path, "/programs/programs/zdeploy_refused"):
+			w.WriteHeader(http.StatusNotFound)
+
 		case r.Method == http.MethodPost && r.URL.Query().Get("_action") == "LOCK":
 			w.Header().Set("Content-Type", "application/vnd.sap.as+xml")
 			_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?>
 <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0"><asx:values><DATA>
 <LOCK_HANDLE>HANDLE-1</LOCK_HANDLE><MODIFICATION_SUPPORT>Modification</MODIFICATION_SUPPORT>
 </DATA></asx:values></asx:abap>`))
+
+		case r.Method == http.MethodPost && strings.HasSuffix(path, "/programs/programs"):
+			body, _ := io.ReadAll(r.Body)
+			createBody = string(body)
+			w.WriteHeader(http.StatusOK)
 
 		default:
 			w.WriteHeader(http.StatusOK)
@@ -58,12 +68,15 @@ func TestDeployReportsAnActivationThatWasRefused(t *testing.T) {
 	cfg := NewConfig(srv.URL, "TESTUSER", "secret")
 	client := NewClientWithTransport(cfg, NewTransport(cfg))
 
-	result, err := client.DeployFromFile(context.Background(), file, "$TMP", "")
+	result, err := client.DeployFromFileWithOptions(context.Background(), file, "$TMP", "", &DeployFromFileOptions{Description: "Requested title"})
 	if err != nil {
 		t.Fatalf("DeployFromFile: %v", err)
 	}
 	if result.Success {
 		t.Fatal("an object SAP refused to activate was reported as deployed")
+	}
+	if !strings.Contains(createBody, "Requested title") {
+		t.Fatalf("create body lost requested description: %s", createBody)
 	}
 	if len(result.SyntaxErrors) == 0 {
 		t.Fatal("the deploy failed without passing on a word of SAP's reason")

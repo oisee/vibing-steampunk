@@ -119,11 +119,11 @@ func buildIAMAppBody(opts CreateObjectOptions, typeInfo objectTypeInfo, responsi
 </%s>`,
 		typeInfo.rootName, typeInfo.namespace,
 		escapeXML(opts.Description),
-		name,
-		responsible,
-		strings.ToUpper(opts.PackageName),
-		name,
-		appType,
+		escapeXML(name),
+		escapeXML(responsible),
+		escapeXML(strings.ToUpper(opts.PackageName)),
+		escapeXML(name),
+		escapeXML(appType),
 		secondary,
 		typeInfo.rootName)
 }

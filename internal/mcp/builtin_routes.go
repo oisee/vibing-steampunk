@@ -158,6 +158,7 @@ var builtinRouteLiterals = map[string]bool{
 	"remove_transport_object":     true,
 	"rename":                      true,
 	"run":                         true,
+	"run_class":                   true,
 	"save_to_file":                true,
 	"search":                      true,
 	"set_description":             true,

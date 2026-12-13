@@ -272,7 +272,7 @@ func (c *Client) UpdateSource(ctx context.Context, objectSourceURL string, sourc
 		Stateful:    true, // Must match lock session (issue #88)
 	})
 	if err != nil {
-		return fmt.Errorf("updating source: %w", err)
+		return &sourceRequestError{fmt.Errorf("updating source: %w", err)}
 	}
 
 	return nil
