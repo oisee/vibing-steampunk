@@ -185,7 +185,15 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Install qemu (to run the arm64 binary)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static
+        # Newer Ubuntu images have no qemu-user-static, only qemu-user, whose
+        # qemu-aarch64 is static already; the run spec names the -static path.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-static || sudo apt-get install -y -qq qemu-user
+          if ! command -v qemu-aarch64-static >/dev/null; then
+            sudo ln -s "$(command -v qemu-aarch64)" /usr/local/bin/qemu-aarch64-static
+          fi
+          qemu-aarch64-static --version | head -1
       - name: Build
         run: ./.github/ci/release.sh build "$TAG" dist
       - name: Verify (names, headers, build info, checksums)
@@ -193,7 +201,8 @@ jobs:
       - name: Run (each prints exactly the tag)
         run: |
           ./.github/ci/release.sh run "$TAG" dist \
-            vsp-linux-amd64 vsp-linux-arm64@qemu-aarch64-static
+            vsp-linux-amd64 vsp-linux-arm64@qemu-aarch64-static \
+            osd-hana-dump-linux-amd64 osd-hana-dump-linux-arm64@qemu-aarch64-static
       - uses: actions/upload-artifact@v4
         with:
           name: dist
@@ -212,9 +221,9 @@ jobs:
           - os: macos-latest
             # darwin-amd64 needs Rosetta; if the image lacks it, the run says so
             # as a warning, and the header and build info checks still apply.
-            specs: vsp-darwin-arm64 ?vsp-darwin-amd64
+            specs: vsp-darwin-arm64 ?vsp-darwin-amd64 osd-hana-dump-darwin-arm64 ?osd-hana-dump-darwin-amd64
           - os: windows-latest
-            specs: vsp-windows-amd64.exe
+            specs: vsp-windows-amd64.exe osd-hana-dump-windows-amd64.exe
           - os: windows-11-arm
             specs: vsp-windows-arm64.exe
     runs-on: ${{ matrix.os }}

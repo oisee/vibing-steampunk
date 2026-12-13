@@ -1,8 +1,18 @@
 # Vibing Steampunk (vsp)
 
+<p align="center">
+  <img src="media/vibing-steampunk.png" alt="Vibing ABAP Developer: a developer in a steampunk airship cabin, code drifting over the clouds" width="100%">
+</p>
+
 **AI-Agentic Development Unlocked for ABAP** — any system with ADT enabled, 7.50 upwards.
 The available surface varies by release, and `vsp compat` reports it per system: RAP needs
 S/4, AMDP needs HANA, and some ADT resources present on S/4 are absent on ERP.
+
+Part of the steampunk family:
+[open-steamgate](https://github.com/oisee/open-steamgate) (an ABAP application server you can clone),
+[abapiti](https://github.com/oisee/abapiti) (TypeScript and WASM to ABAP),
+[open-rfc-go](https://github.com/oisee/open-rfc-go) (RFC) and
+[open-diag-go](https://github.com/oisee/open-diag-go) (SAP GUI DIAG).
 
 > **ADT ↔ MCP Bridge**: Gives Claude (and other AI assistants) full access to SAP ADT APIs.
 > Read code, write code, debug, deploy, run tests — all through natural language (or DSL for automation).
@@ -46,8 +56,6 @@ S/4, AMDP needs HANA, and some ADT resources present on S/4 are absent on ERP.
 > See also: [OData ↔ MCP Bridge](https://github.com/oisee/odata_mcp_go) for SAP data access.
 >
 > **Want to review or test?** Start here: **[Reviewer Guide](docs/reviewer-guide.md)** — 11 hands-on tasks, 6 of them fully offline.
-
-![Vibing ABAP Developer](./media/vibing-steampunk.png)
 
 ## Hot Right Now
 
@@ -1104,7 +1112,66 @@ Earlier: **[Still Only 5%](articles/2026-08-25-still-five-percent.md)** · **[VS
 
 ## What's New
 
-The headline changes are in the **"New in the last three releases"** callout at the top of this README; the full version history is in [CHANGELOG.md](CHANGELOG.md). Latest release: **[v2.60.0 — debug, pin, summarise](https://github.com/oisee/vibing-steampunk/releases/tag/v2.60.0)**.
+The headline changes are in the **"New in the last three releases"** callout at the top of this README; the full version history is in [CHANGELOG.md](CHANGELOG.md). Latest release: **[v2.62.1 — straight from HANA, exactly](https://github.com/oisee/vibing-steampunk/releases/tag/v2.62.1)**.
+
+### v2.62.1 — new since v2.62.0
+
+`osd-hana-dump` takes exactly the objects it is asked for, over TLS if you want, and holds up on a whole system's customer code.
+
+- **Exact objects:** `requested: {"TYPE": ["NAME", ...]}` selects those (type, name) pairs and nothing else: the sidecar expands each into its sources (class and interface pools, a function group's main program and its own includes), and only the dictionary closure adds rows, listed in the manifest's `closure.resolved`. A function group no longer takes the includes of groups whose names start with its own.
+- **Large requests:** no statement carries more than 500 parameters. Tens of thousands of objects work: the whole customer code of one system (11 820 objects, 204 400 programs) dumps in about 90 seconds.
+- **TLS:** `--encrypt`, `--trust-server-certificate`, `--ca-file`.
+- **More row kinds:** message classes (T100A/T100T/T100) and function-group texts (TLIBT); CDS metadata extensions, service definitions and access controls are reported as rows.
+- **Honest report:** `rows` only when the object's rows are in the dump.
+
+### v2.62.0 — new since v2.61.0
+
+Read an ABAP system's code out of its HANA database when the ABAP server is gone, and never write a byte to it.
+
+**New:** `vsp hana dump` reads ABAP sources and repository rows straight from the HANA database behind an AS ABAP, over its SQL port, with no logon to ABAP. It is for a system that will not start any more (an expired trial, a restored backup) and for migration tooling that needs the sources and the dictionary offline. What to dump is yours to say: `--name` and `--package` take SQL LIKE patterns.
+- Sources: REPOSRC decoded to `src/*.abap`, listed with SHA-256 in `reposrc.jsonl`. A row that cannot be decoded is kept raw under `undecoded/`.
+- Repository rows as JSONL: TADIR, TRDIR, TMDIR, TFDIR, SEOCLASS, TLIBG, text pools, and the where-used index.
+- `--ddic` adds dictionary rows (tables, data elements, domains, table types, search helps, views) and the sources kept outside REPOSRC (CDS, metadata extensions, service definitions, access controls).
+- `--ddic-closure request.json` closes a dependency request over the dictionary on the server.
+- `--catalog` adds AMDP procedures and what they read.
+- The output directory must be new or empty and outside any git working tree. Files are private (0600).
+
+**New:** `osd-hana-dump`, the same dumper as a separate binary for the OSD extension (`cmd/osd-hana-dump/README.md`). It takes a JSON request and prints one JSON line, with exit codes 0-5. The release ships it for Linux and macOS (amd64, arm64) and Windows (amd64), with its own `osd-hana-dump-checksums.txt`.
+- `probe` says what a login may do, without naming any object.
+- `list` gives the objects in scope and their size before anything is read, split into customer and SAP.
+- `dump` writes `objects.jsonl`: every object in scope is reported as written or as row data, or skipped with a reason.
+- `--catalog` (AMDP sources) needs the read-only `CATALOG READ` privilege, or schema ownership: HANA hides definitions from a plain SELECT reader. A hidden definition is reported as an error, never written as an empty file.
+
+**Read-only by construction**, in both commands. Each session is switched to `SET TRANSACTION READ ONLY`, so HANA itself refuses any write. On top of that, only a single `SELECT` or `WITH ... SELECT` reaches the driver: prepared statements cannot execute, and only read-only transactions can begin.
+
+**Behaviour change:** `vsp hana dump` takes its password from `VSP_HANA_PASSWORD` or `--password-stdin`, never from the command line.
+
+### v2.61.0 — new since v2.60.0
+
+Reach SNC-only systems from one `vsp.exe`, and read ABAP traces as they really are.
+
+**New:** SNC single sign-on through SAP's `sapnwrfc.dll` (Windows). A system with an `snc` block in `~/.vsp.json` logs on with Kerberos through the SAP NW RFC SDK and carries ADT over RFC, with no password and no browser. The block names the SAP Logon entry, system, client, user and `production`. `vsp.exe` runs itself as the helper (`vsp snc-serve`) and loads the SDK only in a guarded worker:
+- tracing is off and the worker's directory refuses files;
+- DLLs are searched only beside the SDK and in System32;
+- the logon is never retried;
+- the system, client and user are checked after logon.
+
+The channel is read-only. On `"production": true` it forwards GETs only; elsewhere it forwards bounded data preview SELECTs too. In `.mcp.json` it is just `["-s", "dev"]`. From WSL, a Linux vsp uses the Windows `vsp.exe` as its `transport_cmd`. The SDK itself is SAP's: download it from the SAP Software Center. See [SNC single sign-on through sapnwrfc.dll](#snc-single-sign-on-through-sapnwrfcdll-windows).
+
+**New:** transport command. `transport_cmd` in `~/.vsp.json` (or `--transport-cmd`, `SAP_TRANSPORT_CMD`) carries every ADT request over a helper process's stdin/stdout, and the helper does its own sign-on (#373). `-s NAME` gives the MCP server its logon from such a system. See [Transport command](#transport-command-adt-through-a-helper-process).
+
+**Fixed:**
+
+- **ABAP traces read as they are** (#376).
+  - `get_trace` returned empty hit-list entries on 7.58. It now parses the real format: event, program, line, calls, own and total time.
+  - It sorts by own time and returns the top 50 (`top`, `sort_by`). It also reads `dbAccesses` and the call tree, and returns `raw` XML on request.
+  - `list_traces` shows state, aggregation, size and runtime, newest first.
+  - A trace cut off at its size limit now says so instead of returning a bare 416.
+
+**Behaviour changes:**
+
+- **A `transport_cmd` program must be an absolute path.** The helper runs in its own directory and starts from vsp's environment as it was before `./.env` was loaded, so a project's files and `.env` cannot reach it.
+- **The `snc` block requires `"production"`.**
 
 ### v2.60.0 — new since v2.59.1
 
