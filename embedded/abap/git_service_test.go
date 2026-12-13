@@ -69,6 +69,33 @@ var gitAllowedWrites = map[string]bool{
 	"DELETE ADJACENT DUPLICATES FROM LT_ACCEPT":                                            true,
 }
 
+// countVerbatim counts the statements equal to want with whitespace folded
+// but case kept, for literals whose case matters (PCRE \z vs \Z).
+func countVerbatim(stmts []string, want string) int {
+	n := 0
+	for _, st := range stmts {
+		if strings.Join(strings.Fields(st), " ") == want {
+			n++
+		}
+	}
+	return n
+}
+
+// ltAcceptRe finds the statements that name import_begin's LT_ACCEPT.
+var ltAcceptRe = regexp.MustCompile(`\bLT_ACCEPT\b`)
+
+// gitBeginAcceptUses: every statement of import_begin naming LT_ACCEPT, in
+// order. An extra APPEND, INSERT, MODIFY, CLEAR, assignment or field symbol
+// after the check would add a line here.
+var gitBeginAcceptUses = []string{
+	"DATA LT_ACCEPT TYPE STRING_TABLE",
+	"SPLIT LV_ACCEPT_RAW AT ',' INTO TABLE LT_ACCEPT",
+	"LOOP AT LT_ACCEPT INTO DATA(LV_ACCEPT)",
+	"SORT LT_ACCEPT",
+	"DELETE ADJACENT DUPLICATES FROM LT_ACCEPT",
+	"LS_PARAMS = VALUE #( PACKAGE = LV_PACKAGE REPO_NAME = LV_REPO_NAME OVERWRITE = XSDBOOL( LV_OVERWRITE = 'TRUE' ) TRANSPORT = LV_TRANSPORT PACKAGES = LV_PACKAGES ACCEPT_DATA_LOSS = LT_ACCEPT )",
+}
+
 // normStmt upper-cases a statement and folds its whitespace, as
 // abapStatements does.
 func normStmt(s string) string { return strings.ToUpper(strings.Join(strings.Fields(s), " ")) }
@@ -762,6 +789,31 @@ func checkGitPolicy(stmts []string) []string {
 		"RV_HAS_ROWS = COND #( WHEN LV_ROWS > 0 THEN 1 ELSE 0 )", "CATCH CX_ROOT", "RV_HAS_ROWS = -1", "ENDTRY") < 0 {
 		bad = append(bad, "data_loss_has_rows must validate TADIR and DD02L before the bounded dynamic existence check")
 	}
+	// The name patterns, case and all: normStmt upper-cases, and \Z (a
+	// trailing newline allowed) is not \z.
+	if countVerbatim(count, `FIND PCRE '^[A-Z][A-Z0-9_]{0,29}\z' IN iv_name`) != 1 {
+		bad = append(bad, `data_loss_has_rows must check the name against exactly '^[A-Z][A-Z0-9_]{0,29}\z' first`)
+	}
+	begin := methodStatements(stmts, "IMPORT_BEGIN")
+	if countVerbatim(begin, `FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\z' IN lv_accept`) != 1 {
+		bad = append(bad, `import_begin must check each accept_data_loss entry against exactly '^TABL Z[A-Z0-9_]{1,29}\z'`)
+	}
+	// LT_ACCEPT is filled by the SPLIT, checked entry by entry, sorted and
+	// de-duplicated, then handed over whole: nothing else touches it.
+	var acceptUse []string
+	for _, st := range begin {
+		if ltAcceptRe.MatchString(normStmt(st)) {
+			acceptUse = append(acceptUse, normStmt(st))
+		}
+	}
+	if want := gitBeginAcceptUses; strings.Join(acceptUse, "\n") != strings.Join(want, "\n") {
+		bad = append(bad, "lt_accept may be written only by the SPLIT, the SORT and the de-duplication around the validated loop; found:\n  "+strings.Join(acceptUse, "\n  "))
+	}
+	for _, st := range stmts {
+		if u := normStmt(st); strings.Contains(u, "LS_PARAMS-ACCEPT_DATA_LOSS") {
+			bad = append(bad, "accept_data_loss is set only from the validated lt_accept: "+st)
+		}
+	}
 	// A dynamic FROM takes only DD02L's validated name, nowhere else.
 	dynFrom := func(list []string) (n int) {
 		for _, st := range list {
@@ -1066,15 +1118,24 @@ func TestGitServiceGuardBites(t *testing.T) {
 		"data loss (overwrite list): non-TABL accepted": {"          IF <ls_over>-obj_type = 'TABL'.", "          IF 1 = 1."},
 		"data loss (overwrite list): unlisted non-empty accepted": {"lv_over_has_rows = 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_over_ref ] )",
 			"lv_over_has_rows >= 0"},
-		"data loss: raw name in FROM": {"    DATA(lv_table) = CONV dd02l-tabname( lv_ddic_name ).", "    DATA(lv_table) = CONV dd02l-tabname( iv_name )."},
+		"data loss: raw name in FROM":              {"    DATA(lv_table) = CONV dd02l-tabname( lv_ddic_name ).", "    DATA(lv_table) = CONV dd02l-tabname( iv_name )."},
 		"data loss: refused import still accepted": {"          CLEAR rs_result-accepted_data_loss.\n", ""},
-		"data loss: refused import not reported": {"          rs_result-would_accept_data_loss = rs_result-accepted_data_loss.\n", ""},
+		"data loss: refused import not reported":   {"          rs_result-would_accept_data_loss = rs_result-accepted_data_loss.\n", ""},
 		"data loss: job log says accepted when refused": {"      lv_line = |VSP would accept data loss { ls_would-obj_type }",
 			"      lv_line = |VSP accepted data loss { ls_would-obj_type }"},
 		"ticket: old layout imported anyway": {"    ELSEIF lv_old = abap_true.", "    ELSEIF 1 = 2."},
-		"ticket: mismatch reads as missing": {"        lv_found = abap_true.\n        lv_old = abap_true.", "        lv_old = abap_true."},
-		"data loss: entries left undecided": {"        <ls_loss_ok>-decision = 'Y'.", ""},
-		"data loss: wildcard override": {"      FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\\z' IN lv_accept.", "      FIND PCRE '^TABL Z[A-Z0-9_*]{1,29}\\z' IN lv_accept."},
+		"ticket: mismatch reads as missing":  {"        lv_found = abap_true.\n        lv_old = abap_true.", "        lv_old = abap_true."},
+		"data loss: entry appended after the check": {"    DELETE ADJACENT DUPLICATES FROM lt_accept.\n",
+			"    DELETE ADJACENT DUPLICATES FROM lt_accept.\n    APPEND `TABL *` TO lt_accept.\n"},
+		"data loss: entry inserted after the check": {"    DELETE ADJACENT DUPLICATES FROM lt_accept.\n",
+			"    DELETE ADJACENT DUPLICATES FROM lt_accept.\n    INSERT lv_accept_raw INTO TABLE lt_accept.\n"},
+		"data loss: params entry appended": {"    DELETE ADJACENT DUPLICATES FROM lt_accept.\n",
+			"    DELETE ADJACENT DUPLICATES FROM lt_accept.\n    APPEND lv_accept_raw TO ls_params-accept_data_loss.\n"},
+		"data loss: any name counted":                  {"    FIND PCRE '^[A-Z][A-Z0-9_]{0,29}\\z' IN iv_name.", "    FIND PCRE '.*' IN iv_name."},
+		"data loss: name pattern allows a newline":     {"    FIND PCRE '^[A-Z][A-Z0-9_]{0,29}\\z' IN iv_name.", "    FIND PCRE '^[A-Z][A-Z0-9_]{0,29}\\Z' IN iv_name."},
+		"data loss: override pattern allows a newline": {"      FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\\z' IN lv_accept.", "      FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\\Z' IN lv_accept."},
+		"data loss: entries left undecided":            {"        <ls_loss_ok>-decision = 'Y'.", ""},
+		"data loss: wildcard override":                 {"      FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\\z' IN lv_accept.", "      FIND PCRE '^TABL Z[A-Z0-9_*]{1,29}\\z' IN lv_accept."},
 		"data loss: overwrite bypassed": {"              IF is_params-overwrite = abap_false.\n                ev_code = `OVERWRITE_REFUSED`.",
 			"              IF is_params-overwrite = abap_false AND 1 = 2.\n                ev_code = `OVERWRITE_REFUSED`."},
 		"evaluate_checks: any DEVC kept": {"      IF iv_new_repo = abap_true AND <ls_over>-obj_type = 'DEVC' AND <ls_over>-obj_name = is_params-package",
