@@ -85,7 +85,7 @@ func gitServer(t *testing.T, cfg func(*Config)) (*Server, *gitFakeWS) {
 		"outcome": "imported", "package": "$ZDEMO", "repo_key": "000000000007", "repo_name": "demo", "repo_created": true,
 		"log":                []any{map[string]any{"type": "W", "text": "a warning", "obj_type": "PROG", "obj_name": "ZDEMO_REPORT"}},
 		"tadir":              []any{map[string]any{"pgmid": "R3TR", "object": "PROG", "obj_name": "ZDEMO_REPORT", "devclass": "$ZDEMO", "created": true}},
-		"accepted_data_loss": []any{map[string]any{"obj_type": "TABL", "obj_name": "ZDEMO_TABLE", "reason": "empty table", "row_count": 0}},
+		"accepted_data_loss": []any{map[string]any{"obj_type": "TABL", "obj_name": "ZDEMO_TABLE", "reason": "empty table", "has_rows": false}},
 		"ignored_data_loss":  []string{"TABL ZDEMO_OTHER"},
 	}}
 	s.gitWS = func(context.Context) (adt.GitService, error) {

@@ -233,8 +233,8 @@ var (
 		{"IF CS_CHECKS-WARNING_PACKAGE IS NOT INITIAL", "LOOP AT CS_CHECKS-WARNING_PACKAGE INTO DATA(LS_PKG)", "APPEND *", "ENDLOOP",
 			"EV_CODE = `PACKAGE_CONFLICT`", "EV_MESSAGE = *", "RETURN", "ENDIF"},
 		{"IF CS_CHECKS-DATA_LOSS IS NOT INITIAL", "LOOP AT CS_CHECKS-DATA_LOSS INTO DATA(LS_LOSS)", "DATA(LV_LOSS_REF) = *",
-			"IF LS_LOSS-OBJ_TYPE = 'TABL'", "DATA(LV_LOSS_ROWS) = DATA_LOSS_ROW_COUNT( CONV #( LS_LOSS-OBJ_NAME ) )",
-			"IF LV_LOSS_ROWS >= 0 AND ( LV_LOSS_ROWS = 0 OR LINE_EXISTS( IS_PARAMS-ACCEPT_DATA_LOSS[ TABLE_LINE = LV_LOSS_REF ] ) )",
+			"IF LS_LOSS-OBJ_TYPE = 'TABL'", "DATA(LV_LOSS_HAS_ROWS) = DATA_LOSS_HAS_ROWS( CONV #( LS_LOSS-OBJ_NAME ) )",
+			"IF LV_LOSS_HAS_ROWS >= 0 AND ( LV_LOSS_HAS_ROWS = 0 OR LINE_EXISTS( IS_PARAMS-ACCEPT_DATA_LOSS[ TABLE_LINE = LV_LOSS_REF ] ) )",
 			"APPEND VALUE #( OBJ_TYPE = `TABL` *", "CONTINUE", "ENDIF", "ENDIF", "APPEND LV_LOSS_REF TO LT_REFUSED", "ENDLOOP",
 			"IF LT_REFUSED IS NOT INITIAL", "EV_CODE = `DATA_LOSS`", "EV_MESSAGE = *", "RETURN", "ENDIF",
 			"LOOP AT CS_CHECKS-DATA_LOSS ASSIGNING FIELD-SYMBOL(<LS_LOSS_OK>)", "<LS_LOSS_OK>-DECISION = 'Y'", "ENDLOOP", "ENDIF"},
@@ -735,25 +735,26 @@ func checkGitPolicy(stmts []string) []string {
 		}
 	}
 	if b := branch["WHEN LC_DATA_LOSS"]; seqAt(b,
-		"DATA(LV_OVER_REF) = *", "IF <LS_OVER>-OBJ_TYPE = 'TABL'", "DATA(LV_OVER_ROWS) = DATA_LOSS_ROW_COUNT( CONV #( <LS_OVER>-OBJ_NAME ) )",
-		"IF LV_OVER_ROWS >= 0 AND ( LV_OVER_ROWS = 0 OR LINE_EXISTS( IS_PARAMS-ACCEPT_DATA_LOSS[ TABLE_LINE = LV_OVER_REF ] ) )",
+		"DATA(LV_OVER_REF) = *", "IF <LS_OVER>-OBJ_TYPE = 'TABL'", "DATA(LV_OVER_HAS_ROWS) = DATA_LOSS_HAS_ROWS( CONV #( <LS_OVER>-OBJ_NAME ) )",
+		"IF LV_OVER_HAS_ROWS >= 0 AND ( LV_OVER_HAS_ROWS = 0 OR LINE_EXISTS( IS_PARAMS-ACCEPT_DATA_LOSS[ TABLE_LINE = LV_OVER_REF ] ) )",
 		"IF IS_PARAMS-OVERWRITE = ABAP_FALSE", "EV_CODE = `OVERWRITE_REFUSED`", "EV_MESSAGE = *", "RETURN", "ENDIF",
 		"<LS_OVER>-DECISION = 'Y'", "LS_DECISION-ACTION = `DATA_LOSS`", "IF NOT LINE_EXISTS( ET_ACCEPTED[ OBJ_TYPE = `TABL` OBJ_NAME = <LS_OVER>-OBJ_NAME ] )",
 		"APPEND VALUE #( OBJ_TYPE = `TABL` *", "ENDIF", "LS_DECISION-DECISION = <LS_OVER>-DECISION", "APPEND LS_DECISION TO ET_DECISIONS", "CONTINUE", "ENDIF", "ENDIF",
 		"EV_CODE = `DATA_LOSS`", "EV_MESSAGE = *", "RETURN") < 0 {
 		bad = append(bad, "WHEN LC_DATA_LOSS must refuse non-TABL, non-empty unlisted, or invalid tables")
 	}
-	count := methodStatements(stmts, "DATA_LOSS_ROW_COUNT")
+	count := methodStatements(stmts, "DATA_LOSS_HAS_ROWS")
 	if seqAt(count,
-		"RV_COUNT = -1", "FIND PCRE *", "IF SY-SUBRC <> 0", "RETURN", "ENDIF",
+		"DATA LV_ROWS TYPE I", "RV_HAS_ROWS = -1", "FIND PCRE *", "IF SY-SUBRC <> 0", "RETURN", "ENDIF",
 		"SELECT SINGLE OBJ_NAME FROM TADIR INTO @DATA(LV_TADIR_NAME) WHERE PGMID = 'R3TR' AND OBJECT = 'TABL' AND OBJ_NAME = @IV_NAME AND DELFLAG = @SPACE",
 		"IF SY-SUBRC <> 0", "RETURN", "ENDIF",
 		"SELECT SINGLE TABNAME, CLIDEP FROM DD02L INTO ( @DATA(LV_DDIC_NAME), @DATA(LV_CLIDEP) ) WHERE TABNAME = @IV_NAME AND AS4LOCAL = 'A' AND TABCLASS = 'TRANSP'",
 		"IF SY-SUBRC <> 0", "RETURN", "ENDIF",
 		"DATA(LV_TABLE) = CONV DD02L-TABNAME( LV_DDIC_NAME )", "TRY", "IF LV_CLIDEP = ABAP_TRUE",
-		"SELECT COUNT(*) FROM (LV_TABLE) CLIENT SPECIFIED UP TO 1 ROWS INTO @RV_COUNT", "ELSE",
-		"SELECT COUNT(*) FROM (LV_TABLE) UP TO 1 ROWS INTO @RV_COUNT", "ENDIF", "CATCH CX_ROOT", "RV_COUNT = -1", "ENDTRY") < 0 {
-		bad = append(bad, "data_loss_row_count must validate TADIR and DD02L before the bounded dynamic SELECT")
+		"SELECT COUNT(*) FROM (LV_TABLE) CLIENT SPECIFIED UP TO 1 ROWS INTO @LV_ROWS", "ELSE",
+		"SELECT COUNT(*) FROM (LV_TABLE) UP TO 1 ROWS INTO @LV_ROWS", "ENDIF",
+		"RV_HAS_ROWS = COND #( WHEN LV_ROWS > 0 THEN 1 ELSE 0 )", "CATCH CX_ROOT", "RV_HAS_ROWS = -1", "ENDTRY") < 0 {
+		bad = append(bad, "data_loss_has_rows must validate TADIR and DD02L before the bounded dynamic existence check")
 	}
 	// A dynamic FROM takes only DD02L's validated name, nowhere else.
 	dynFrom := func(list []string) (n int) {
@@ -768,7 +769,7 @@ func checkGitPolicy(stmts []string) []string {
 		return n
 	}
 	if all, own := dynFrom(stmts), dynFrom(count); all != own || own != 2 {
-		bad = append(bad, "the only dynamic FROMs are data_loss_row_count's two counts")
+		bad = append(bad, "the only dynamic FROMs are data_loss_has_rows' two existence checks")
 	}
 	for _, st := range count {
 		if u := strings.ToUpper(st); strings.HasPrefix(u, "LV_TABLE =") || strings.Contains(u, "INTO LV_TABLE") {
@@ -1034,8 +1035,8 @@ func TestGitServiceGuardBites(t *testing.T) {
 			""},
 		"evaluate_checks: requirements weakened": {"    IF cs_checks-requirements-met = 'N'.",
 			"    IF cs_checks-requirements-met = 'N' AND 1 = 2."},
-		"data loss: non-empty table accepted": {"lv_loss_rows = 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_loss_ref ] )",
-			"lv_loss_rows >= 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_loss_ref ] )"},
+		"data loss: non-empty table accepted": {"lv_loss_has_rows = 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_loss_ref ] )",
+			"lv_loss_has_rows >= 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_loss_ref ] )"},
 		"data loss: non-TABL accepted": {"        IF ls_loss-obj_type = 'TABL'.", "        IF 1 = 1."},
 		"data loss: unlisted accepted": {"line_exists( is_params-accept_data_loss[ table_line = lv_loss_ref ] )",
 			"abap_true"},
@@ -1048,8 +1049,8 @@ func TestGitServiceGuardBites(t *testing.T) {
 		"data loss: dynamic FROM elsewhere": {"    IF cs_checks-customizing-required = abap_true.",
 			"    SELECT COUNT(*) FROM (is_params-package) INTO @DATA(lv_n).\n    IF cs_checks-customizing-required = abap_true."},
 		"data loss (overwrite list): non-TABL accepted": {"          IF <ls_over>-obj_type = 'TABL'.", "          IF 1 = 1."},
-		"data loss (overwrite list): unlisted non-empty accepted": {"lv_over_rows = 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_over_ref ] )",
-			"lv_over_rows >= 0"},
+		"data loss (overwrite list): unlisted non-empty accepted": {"lv_over_has_rows = 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_over_ref ] )",
+			"lv_over_has_rows >= 0"},
 		"data loss: raw name in FROM": {"    DATA(lv_table) = CONV dd02l-tabname( lv_ddic_name ).", "    DATA(lv_table) = CONV dd02l-tabname( iv_name )."},
 		"data loss: entries left undecided": {"        <ls_loss_ok>-decision = 'Y'.", ""},
 		"data loss: wildcard override": {"      FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\\z' IN lv_accept.", "      FIND PCRE '^TABL Z[A-Z0-9_*]{1,29}\\z' IN lv_accept."},

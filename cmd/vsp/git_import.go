@@ -225,7 +225,7 @@ func printGitImportStatus(st *adt.GitImportStatus) {
 			fmt.Fprintf(os.Stderr, "  %s %s %-4s %-40s %s\n", what, row.PgmID, row.Object, row.ObjName, row.DevClass)
 		}
 		for _, accepted := range r.AcceptedDataLoss {
-			fmt.Fprintf(os.Stderr, "  accepted data loss: %s %s (%s, rows=%d)\n", accepted.ObjType, accepted.ObjName, accepted.Reason, accepted.RowCount)
+			fmt.Fprintf(os.Stderr, "  accepted data loss: %s %s (%s)\n", accepted.ObjType, accepted.ObjName, accepted.Reason)
 		}
 		for _, ignored := range r.IgnoredDataLoss {
 			fmt.Fprintf(os.Stderr, "  ignored data-loss override: %s (no warning)\n", ignored)

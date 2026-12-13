@@ -572,7 +572,7 @@ func TestGitImportStatusParsesTheResult(t *testing.T) {
 				"log":                []map[string]any{{"type": "E", "text": "Syntax error", "obj_type": "PROG", "obj_name": "ZDEMO_REPORT"}},
 				"tadir":              []map[string]any{{"pgmid": "R3TR", "object": "PROG", "obj_name": "ZDEMO_REPORT", "devclass": "$ZDEMO", "created": true}},
 				"decisions":          []map[string]any{{"obj_type": "PROG", "obj_name": "ZDEMO_REPORT", "action": "add", "decision": "Y"}},
-				"accepted_data_loss": []map[string]any{{"obj_type": "TABL", "obj_name": "ZDEMO_TABLE", "reason": "accepted by caller", "row_count": 4}},
+				"accepted_data_loss": []map[string]any{{"obj_type": "TABL", "obj_name": "ZDEMO_TABLE", "reason": "non-empty table, accepted by caller", "has_rows": true}},
 				"ignored_data_loss":  []string{"TABL ZDEMO_OTHER"},
 			}},
 	}}
@@ -594,7 +594,7 @@ func TestGitImportStatusParsesTheResult(t *testing.T) {
 	if len(r.Tadir) != 1 || !r.Tadir[0].Created || r.Tadir[0].DevClass != "$ZDEMO" {
 		t.Errorf("tadir %+v", r.Tadir)
 	}
-	if len(r.AcceptedDataLoss) != 1 || r.AcceptedDataLoss[0].Reason != "accepted by caller" || r.AcceptedDataLoss[0].RowCount != 4 || len(r.IgnoredDataLoss) != 1 {
+	if len(r.AcceptedDataLoss) != 1 || r.AcceptedDataLoss[0].Reason != "non-empty table, accepted by caller" || !r.AcceptedDataLoss[0].HasRows || len(r.IgnoredDataLoss) != 1 {
 		t.Errorf("data loss reports: %+v %+v", r.AcceptedDataLoss, r.IgnoredDataLoss)
 	}
 	if n := len(ws.actions()); n != 2 {

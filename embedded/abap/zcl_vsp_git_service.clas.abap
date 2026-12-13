@@ -115,7 +115,8 @@ CLASS zcl_vsp_git_service DEFINITION
         obj_type TYPE string,
         obj_name TYPE string,
         reason TYPE string,
-        row_count TYPE i,
+        "! The table held at least one row (an existence check, not a count).
+        has_rows TYPE abap_bool,
       END OF ty_accepted_loss,
       tt_accepted_loss TYPE STANDARD TABLE OF ty_accepted_loss WITH DEFAULT KEY,
       "! outcome: imported, imported_with_errors, refused or failed.
@@ -262,11 +263,13 @@ CLASS zcl_vsp_git_service DEFINITION
                 et_ignored   TYPE string_table
       CHANGING  cs_checks    TYPE zif_abapgit_definitions=>ty_deserialize_checks.
 
-    "! -1 means the name was not a current transparent TABL in TADIR/DD02L,
-    "! or the read failed. Never interpolate a name before those checks.
-    CLASS-METHODS data_loss_row_count
+    "! Whether a TABL holds any row: an existence check (UP TO 1 ROWS), not a
+    "! row count. 1 = at least one row, 0 = empty, -1 = the name was not a
+    "! current transparent TABL in TADIR/DD02L, or the read failed. Never
+    "! interpolate a name before those checks.
+    CLASS-METHODS data_loss_has_rows
       IMPORTING iv_name TYPE string
-      RETURNING VALUE(rv_count) TYPE i.
+      RETURNING VALUE(rv_has_rows) TYPE i.
 
     "! Every file of the zip must map to a package the caller listed.
     CLASS-METHODS check_packages
@@ -1275,7 +1278,7 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
         ENDIF.
         LOOP AT rs_result-accepted_data_loss INTO DATA(ls_accepted_log).
           APPEND VALUE #( type = `W`
-                          text = |Accepted data loss: { ls_accepted_log-reason }; rows={ ls_accepted_log-row_count }|
+                          text = |Accepted data loss: { ls_accepted_log-reason }|
                           obj_type = ls_accepted_log-obj_type
                           obj_name = ls_accepted_log-obj_name ) TO rs_result-log.
         ENDLOOP.
@@ -1409,10 +1412,10 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
       LOOP AT cs_checks-data_loss INTO DATA(ls_loss).
         DATA(lv_loss_ref) = |{ ls_loss-obj_type } { ls_loss-obj_name }|.
         IF ls_loss-obj_type = 'TABL'.
-          DATA(lv_loss_rows) = data_loss_row_count( CONV #( ls_loss-obj_name ) ).
-          IF lv_loss_rows >= 0 AND ( lv_loss_rows = 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_loss_ref ] ) ).
-            APPEND VALUE #( obj_type = `TABL` obj_name = ls_loss-obj_name row_count = lv_loss_rows
-                            reason = COND #( WHEN lv_loss_rows = 0 THEN `empty table` ELSE `accepted by caller` ) ) TO et_accepted.
+          DATA(lv_loss_has_rows) = data_loss_has_rows( CONV #( ls_loss-obj_name ) ).
+          IF lv_loss_has_rows >= 0 AND ( lv_loss_has_rows = 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_loss_ref ] ) ).
+            APPEND VALUE #( obj_type = `TABL` obj_name = ls_loss-obj_name has_rows = xsdbool( lv_loss_has_rows = 1 )
+                            reason = COND #( WHEN lv_loss_has_rows = 0 THEN `empty table` ELSE `non-empty table, accepted by caller` ) ) TO et_accepted.
             CONTINUE.
           ENDIF.
         ENDIF.
@@ -1481,8 +1484,8 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
         WHEN lc_data_loss.
           DATA(lv_over_ref) = |{ <ls_over>-obj_type } { <ls_over>-obj_name }|.
           IF <ls_over>-obj_type = 'TABL'.
-            DATA(lv_over_rows) = data_loss_row_count( CONV #( <ls_over>-obj_name ) ).
-            IF lv_over_rows >= 0 AND ( lv_over_rows = 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_over_ref ] ) ).
+            DATA(lv_over_has_rows) = data_loss_has_rows( CONV #( <ls_over>-obj_name ) ).
+            IF lv_over_has_rows >= 0 AND ( lv_over_has_rows = 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_over_ref ] ) ).
               IF is_params-overwrite = abap_false.
                 ev_code = `OVERWRITE_REFUSED`.
                 ev_message = |{ lv_over_ref } exists and needs overwrite = true before its data-loss warning can be accepted.|.
@@ -1491,8 +1494,8 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
               <ls_over>-decision = 'Y'.
               ls_decision-action = `data_loss`.
               IF NOT line_exists( et_accepted[ obj_type = `TABL` obj_name = <ls_over>-obj_name ] ).
-                APPEND VALUE #( obj_type = `TABL` obj_name = <ls_over>-obj_name row_count = lv_over_rows
-                                reason = COND #( WHEN lv_over_rows = 0 THEN `empty table` ELSE `accepted by caller` ) ) TO et_accepted.
+                APPEND VALUE #( obj_type = `TABL` obj_name = <ls_over>-obj_name has_rows = xsdbool( lv_over_has_rows = 1 )
+                                reason = COND #( WHEN lv_over_has_rows = 0 THEN `empty table` ELSE `non-empty table, accepted by caller` ) ) TO et_accepted.
               ENDIF.
               ls_decision-decision = <ls_over>-decision.
               APPEND ls_decision TO et_decisions.
@@ -1529,8 +1532,9 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD data_loss_row_count.
-    rv_count = -1.
+  METHOD data_loss_has_rows.
+    DATA lv_rows TYPE i.
+    rv_has_rows = -1.
     " A dynamic FROM name is never taken straight from abapGit or the caller.
     FIND PCRE '^[A-Z][A-Z0-9_]{0,29}\z' IN iv_name.
     IF sy-subrc <> 0.
@@ -1546,16 +1550,18 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
     IF sy-subrc <> 0.
       RETURN.
     ENDIF.
-    " The FROM name is DD02L's own, never iv_name. Rows of every client count.
+    " The FROM name is DD02L's own, never iv_name. A row of any client
+    " counts. UP TO 1 ROWS: lv_rows is 0 or 1, never the table's size.
     DATA(lv_table) = CONV dd02l-tabname( lv_ddic_name ).
     TRY.
         IF lv_clidep = abap_true.
-          SELECT COUNT(*) FROM (lv_table) CLIENT SPECIFIED UP TO 1 ROWS INTO @rv_count.
+          SELECT COUNT(*) FROM (lv_table) CLIENT SPECIFIED UP TO 1 ROWS INTO @lv_rows.
         ELSE.
-          SELECT COUNT(*) FROM (lv_table) UP TO 1 ROWS INTO @rv_count.
+          SELECT COUNT(*) FROM (lv_table) UP TO 1 ROWS INTO @lv_rows.
         ENDIF.
+        rv_has_rows = COND #( WHEN lv_rows > 0 THEN 1 ELSE 0 ).
       CATCH cx_root.
-        rv_count = -1.
+        rv_has_rows = -1.
     ENDTRY.
   ENDMETHOD.
 
@@ -1677,7 +1683,7 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
         ( zcl_vsp_utils=>json_str( iv_key = 'obj_type' iv_value = ls_accepted-obj_type ) )
         ( zcl_vsp_utils=>json_str( iv_key = 'obj_name' iv_value = ls_accepted-obj_name ) )
         ( zcl_vsp_utils=>json_str( iv_key = 'reason' iv_value = ls_accepted-reason ) )
-        ( zcl_vsp_utils=>json_int( iv_key = 'row_count' iv_value = ls_accepted-row_count ) )
+        ( zcl_vsp_utils=>json_bool( iv_key = 'has_rows' iv_value = ls_accepted-has_rows ) )
       ) ) ) TO lt_accepted.
     ENDLOOP.
     LOOP AT is_result-ignored_data_loss INTO DATA(lv_ignored).
@@ -1728,7 +1734,7 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
       MESSAGE lv_line TYPE 'S'.
     ENDIF.
     LOOP AT is_result-accepted_data_loss INTO DATA(ls_accepted).
-      lv_line = |VSP accepted data loss { ls_accepted-obj_type } { ls_accepted-obj_name }: { ls_accepted-reason }, rows={ ls_accepted-row_count }|.
+      lv_line = |VSP accepted data loss { ls_accepted-obj_type } { ls_accepted-obj_name }: { ls_accepted-reason }|.
       MESSAGE lv_line TYPE 'S'.
     ENDLOOP.
     LOOP AT is_result-ignored_data_loss INTO DATA(lv_ignored).

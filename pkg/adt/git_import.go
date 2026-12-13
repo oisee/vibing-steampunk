@@ -830,11 +830,14 @@ type GitImportResult struct {
 	IgnoredDataLoss  []string              `json:"ignoredDataLoss"`
 }
 
+// GitAcceptedDataLoss is one TABL whose data-loss warning was accepted.
+// HasRows comes from an existence check (UP TO 1 ROWS), not a row count:
+// false for an empty table, true for a non-empty one the caller listed.
 type GitAcceptedDataLoss struct {
-	ObjType  string `json:"objType"`
-	ObjName  string `json:"objName"`
-	Reason   string `json:"reason"`
-	RowCount int    `json:"rowCount"`
+	ObjType string `json:"objType"`
+	ObjName string `json:"objName"`
+	Reason  string `json:"reason"`
+	HasRows bool   `json:"hasRows"`
 }
 
 type gitResultAnswer struct {
@@ -871,10 +874,10 @@ type gitResultAnswer struct {
 		Decision string `json:"decision"`
 	} `json:"decisions"`
 	AcceptedDataLoss []struct {
-		ObjType  string `json:"obj_type"`
-		ObjName  string `json:"obj_name"`
-		Reason   string `json:"reason"`
-		RowCount int    `json:"row_count"`
+		ObjType string `json:"obj_type"`
+		ObjName string `json:"obj_name"`
+		Reason  string `json:"reason"`
+		HasRows bool   `json:"has_rows"`
 	} `json:"accepted_data_loss"`
 	IgnoredDataLoss []string `json:"ignored_data_loss"`
 }
@@ -895,7 +898,7 @@ func (a *gitResultAnswer) result() *GitImportResult {
 		r.Decisions = append(r.Decisions, GitDecision{ObjType: t(d.ObjType), ObjName: t(d.ObjName), DevClass: t(d.DevClass), Action: d.Action, Decision: t(d.Decision)})
 	}
 	for _, d := range a.AcceptedDataLoss {
-		r.AcceptedDataLoss = append(r.AcceptedDataLoss, GitAcceptedDataLoss{ObjType: t(d.ObjType), ObjName: t(d.ObjName), Reason: t(d.Reason), RowCount: d.RowCount})
+		r.AcceptedDataLoss = append(r.AcceptedDataLoss, GitAcceptedDataLoss{ObjType: t(d.ObjType), ObjName: t(d.ObjName), Reason: t(d.Reason), HasRows: d.HasRows})
 	}
 	for _, d := range a.IgnoredDataLoss {
 		r.IgnoredDataLoss = append(r.IgnoredDataLoss, t(d))
