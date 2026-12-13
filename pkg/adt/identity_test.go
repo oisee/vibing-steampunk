@@ -248,11 +248,11 @@ func TestPinCookieSessionComparesTheReportedUser(t *testing.T) {
 }
 
 // A release without the system information resource: the SID comes from
-// T000's logical system name and a cookie session's user from the transport
+// SELECT @sy-sysid on T000 and a cookie session's user from the transport
 // organizer, as SAP(info) and the debugger already find them.
 func TestPinFallsBackWhereSystemInformationIsMissing(t *testing.T) {
 	f := newPinFake(t, "A4H", "001", "TESTUSER")
-	f.noSysInfo, f.logsys = true, "A4HCLNT001"
+	f.noSysInfo, f.sysid, f.logsys = true, "A4H", "A4HCLNT001"
 	c := NewClient(f.URL, "", "", WithClient("001"), WithCookies(map[string]string{"MYSAPSSO2": "x"}),
 		WithExpect(mustPin(t, "A4H.001/TESTUSER")))
 	if _, err := c.transport.Request(context.Background(), pinReadPath, nil); err != nil {
@@ -274,6 +274,25 @@ func TestPinFallsBackWhereSystemInformationIsMissing(t *testing.T) {
 	if _, err := c.transport.Request(context.Background(), pinReadPath, nil); !IsIdentityMismatch(err) ||
 		!strings.Contains(err.Error(), "could not confirm the system ID") {
 		t.Fatalf("want an unconfirmed-SID refusal, got %v", err)
+	}
+}
+
+// Without the system information resource and without @sy-sysid, nothing
+// authoritative names the SID. T000-LOGSYS is customizing that a system copy
+// keeps, so a pin for the source must not pass on the copy: refused, and the
+// guarded request is never sent.
+func TestPinRefusesLogsysAsTheSID(t *testing.T) {
+	f := newPinFake(t, "", "001", "TESTUSER")
+	f.noSysInfo, f.logsys = true, "A4HCLNT001" // sysid empty: @sy-sysid fails with 400
+	c := NewClient(f.URL, "TESTUSER", "secret", WithClient("001"), WithExpect(mustPin(t, "A4H.001/TESTUSER")))
+	_, err := c.transport.Request(context.Background(), pinReadPath, nil)
+	if !IsIdentityMismatch(err) || !strings.Contains(err.Error(), "could not confirm the system ID") {
+		t.Fatalf("LOGSYS A4HCLNT001 kept a pin for A4H: want an unconfirmed-SID refusal, got %v", err)
+	}
+	for _, r := range f.requests() {
+		if strings.HasSuffix(r, pinReadPath) {
+			t.Errorf("the guarded request was sent: %v", f.requests())
+		}
 	}
 }
 
