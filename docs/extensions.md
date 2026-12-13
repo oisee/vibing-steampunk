@@ -56,7 +56,8 @@ type Env interface {
 
 - `ADT` sends one **read** request on the server's own ADT session: GET,
   HEAD, or one of the core's read POSTs, for every class. `Request` has a
-  method, a local `/sap/bc/adt/` path (no `..`, no host), a query (no
+  method, a local `/sap/bc/adt/` path (no `..`, no host, no percent escape
+  but `%2f`), a query (no
   `sap-*` parameter: client, user and language are the server's), a body,
   only the `Accept` and `Content-Type` headers, and `Stateful`. The
   `Response` carries the status, the body, and only these headers:
@@ -71,7 +72,9 @@ type Env interface {
   - `WriteSource` is the core's `WriteSource`: lock, write, unlock and
     activate in one call, with mode `upsert` (default), `create` or `update`;
   - `Activate` activates one object, behind the full mutation gate
-    (activation operation, then the package of the object);
+    (activation operation, then the package of the object). Its object URL
+    must be a plain ADT path, and neither it nor the name may hold `"`, `<`,
+    `>`, `&`, `'` or a backslash;
   - `Delete` is the core's gated delete: lock, DELETE, unlock.
 
   So `checkMutation`, the package allowlist, the transport checks, the lock
@@ -112,7 +115,7 @@ running. The checks happen before anything is sent.
 | `ADT` | GET and HEAD, plus a core list of read POSTs (data preview, check runs, where-used, node structure, navigation, pretty printer, type hierarchy, code completion), matched without case. Anything else is refused. Data preview also needs `OpFreeSQL`, so `--block-free-sql` refuses it. A path under `/sap/bc/adt/cts/` (any case) needs the transport read permission (`--enable-transports` or `--allow-transportable-edits`). | The same: raw ADT is read-only for every class. |
 | `CreateObject`, `WriteSource`, `Activate`, `Delete` | Refused. | The declared `Op`, then the core method's own gate: its operation (`C`, `U`, `A`, `D`: so `--disallowed-ops A` refuses `Activate` whatever the action declared), `--read-only`, the package allowlist (resolved from the object, fail closed), and the transport (`--allow-transportable-edits`, `--allowed-transports`). |
 | `RFC` | Only `RFC_PING`, `RFC_SYSTEM_INFO`, `RFC_GET_FUNCTION_INTERFACE`, `DDIF_FIELDINFO_GET` and `RFC_READ_TABLE`. | Any function module not on the denylists, after the declared `Op` and `OpWorkflow` (as for `SAP(action="rfc", op=call)`). Refused under `--allowed-packages`: a function module call cannot be checked against a package, so it fails closed. |
-| `RunJob` | Refused. | Execute only, and checked as `OpWorkflow`: refused under `--read-only` and with `--disallowed-ops W`. Never an import-dispatcher report (below). |
+| `RunJob` | Refused. | Execute only, and checked as `OpWorkflow`: refused under `--read-only` and with `--disallowed-ops W`. Refused under `--allowed-packages`: a job runs whatever its report does, in any package (a scratch report written to `$TMP` and then run could do anything), so it fails closed. Never an import-dispatcher report (below). |
 
 For every class, an RFC name is trimmed, upper-cased and must match
 `^[A-Z0-9_/]+$`. `RFC_READ_TABLE` with non-empty `OPTIONS` is a free query
@@ -125,6 +128,11 @@ class: `RFC_ABAP_INSTALL_AND_RUN(_EX)`, `SXPG_COMMAND_EXECUTE(_LONG)`,
 `RPY_*_INSERT`, `RPY_*_UPDATE` and other program writers
 (`RS_FUNCTIONMODULE_INSERT`, `RS_FUNCTION_POOL_INSERT`, `INSERT_REPORT`).
 Programs are written through `WriteSource`.
+
+These denylists are exact names (plus the `BAPI_XBP_`, `CALL_TRANSACTION`
+and `RPY_` patterns named above) and best-effort: they catch the generic
+entry points vsp knows of, not every function module that could do the same
+thing. They are mistake prevention for trusted code, not a sandbox.
 
 The declared `Op` is validated when vsp starts. A Read action declares a read
 operation (`OpRead`, `OpSearch`, `OpQuery`, `OpFreeSQL`, `OpIntelligence`).
@@ -200,7 +208,7 @@ What the extensions proposed with #340 can and cannot do on v0:
 
 | Extension | Can do on v0 | Cannot do on v0 | Why |
 |---|---|---|---|
-| classic-badi | Read the classic BAdI tables through `RFC_READ_TABLE` and ADT GETs. From one Execute action: write a scratch report in `$TMP` with `WriteSource` (created and activated), run it with `RunJob`, read the job log, `Delete` it. | Run its own XBP sequence (`BAPI_XBP_*`), use raw ADT writes, or make non-read RFC calls under `--allowed-packages`. | `RunJob` replaces the XBP sequence and keeps the cleanup in core; writes are typed and gated by the core. |
-| idoc-types | The same: metadata through `RFC_READ_TABLE`, `DDIF_FIELDINFO_GET` and `RFC_GET_FUNCTION_INTERFACE`; scratch report with `WriteSource`, `RunJob`, `Delete`. | Call IDoc BAPIs from a Read action, or hold a long dedicated RFC connection. | The read-FM allowlist; dedicated connections are not in v0. |
+| classic-badi | Read the classic BAdI tables through `RFC_READ_TABLE` and ADT GETs. From one Execute action: write a scratch report in `$TMP` with `WriteSource` (created and activated), run it with `RunJob`, read the job log, `Delete` it. | Run its own XBP sequence (`BAPI_XBP_*`), use raw ADT writes, or run its job or make non-read RFC calls under `--allowed-packages`. | `RunJob` replaces the XBP sequence and keeps the cleanup in core; writes are typed and gated by the core. |
+| idoc-types | The same: metadata through `RFC_READ_TABLE`, `DDIF_FIELDINFO_GET` and `RFC_GET_FUNCTION_INTERFACE`; scratch report with `WriteSource`, `RunJob`, `Delete`. | Call IDoc BAPIs from a Read action, run its job under `--allowed-packages`, or hold a long dedicated RFC connection. | The read-FM allowlist; jobs fail closed under `--allowed-packages`; dedicated connections are not in v0. |
 | transport-import | Read system info, TPALOG and E070 rows (with `OPTIONS` only without `--block-free-sql`). From a Mutate or Execute action (not under `--allowed-packages`), read the import queue and add requests to it. | Start or schedule any import, run the import dispatcher, run async tasks, add CLI subcommands. | vsp never runs a transport import: the denylist runs first for every class. |
 | forms | ADT reads. `Activate` of a form object whose package the core resolves from its ADT URL, inside `--allowed-packages`. | Write form objects: raw ADT writes are gone, `WriteSource` covers source-based objects (PROG, CLAS, INTF, ...), not forms, and the ZADT_VSP form service is not in v0. Activate an object whose package cannot be resolved under `--allowed-packages`. | Raw ADT is read-only; the package gate fails closed; ZADT_VSP and CLI subcommands are not in v0. |
