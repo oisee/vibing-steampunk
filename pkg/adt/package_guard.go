@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/xml"
 	"fmt"
+	"io"
 	"net/url"
 	"strings"
 )
@@ -140,31 +141,55 @@ func (c *Client) getObjectPackage(ctx context.Context, objectURL string, inLockS
 	return "", fmt.Errorf("package metadata not found")
 }
 
-// packageRefOf returns the upper-cased package name from the packageRef that
-// is a direct child of the root element of an object metadata document, or an
-// empty string if there is none. Nested packageRef elements are ignored.
+// adtCoreNS is the namespace of the packageRef an object metadata document
+// names its package with.
+const adtCoreNS = "http://www.sap.com/adt/core"
+
+// packageRefOf returns the upper-cased package name from the adtcore
+// packageRef that is a direct child of the root element of an object metadata
+// document. The whole document is read first: it returns an empty string, and
+// the gate refuses, unless the document parses to its end with one root
+// element and exactly one such packageRef carrying a non-empty adtcore:name.
+// Nested packageRef elements and those of other namespaces are ignored.
 func packageRefOf(body []byte) string {
 	decoder := xml.NewDecoder(bytes.NewReader(body))
-	depth := 0
+	depth, roots, refs := 0, 0, 0
+	pkg := ""
 	for {
 		token, err := decoder.Token()
+		if err == io.EOF {
+			break
+		}
 		if err != nil {
 			return ""
 		}
 		switch t := token.(type) {
 		case xml.StartElement:
 			depth++
-			if depth == 2 && t.Name.Local == "packageRef" {
+			if depth == 1 {
+				roots++
+			}
+			if depth == 2 && t.Name.Space == adtCoreNS && t.Name.Local == "packageRef" {
+				refs++
+				names := 0
 				for _, attr := range t.Attr {
-					if attr.Name.Local == "name" {
-						return strings.ToUpper(strings.TrimSpace(attr.Value))
+					if attr.Name.Space == adtCoreNS && attr.Name.Local == "name" {
+						names++
+						pkg = strings.ToUpper(strings.TrimSpace(attr.Value))
 					}
+				}
+				if names != 1 {
+					return ""
 				}
 			}
 		case xml.EndElement:
 			depth--
 		}
 	}
+	if depth != 0 || roots != 1 || refs != 1 {
+		return ""
+	}
+	return pkg
 }
 
 func normalizeObjectURLForPackageCheck(objectURL string) string {

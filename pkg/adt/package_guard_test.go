@@ -143,6 +143,54 @@ func TestPackageRefOf(t *testing.T) {
 			want: "",
 		},
 		{
+			// A packageRef from another namespace naming an allowed package,
+			// placed before the real one, must not decide the package.
+			name: "foreign namespace first",
+			body: head + `<evil:packageRef xmlns:evil="urn:example:evil" adtcore:name="$TMP"/>` +
+				`<adtcore:packageRef adtcore:name="ZOTHER"/>` + tail,
+			want: "ZOTHER",
+		},
+		{
+			name: "foreign namespace only",
+			body: head + `<packageRef xmlns="urn:example:evil" adtcore:name="$TMP"/>` + tail,
+			want: "",
+		},
+		{
+			name: "two packageRefs",
+			body: head + `<adtcore:packageRef adtcore:name="$TMP"/><adtcore:packageRef adtcore:name="ZOTHER"/>` + tail,
+			want: "",
+		},
+		{
+			name: "name attribute from another namespace",
+			body: head + `<adtcore:packageRef xmlns:evil="urn:example:evil" evil:name="$TMP"/>` + tail,
+			want: "",
+		},
+		{
+			name: "two name attributes",
+			body: head + `<adtcore:packageRef adtcore:name="ZOTHER" adtcore:name="$TMP"/>` + tail,
+			want: "",
+		},
+		{
+			name: "empty name",
+			body: head + `<adtcore:packageRef adtcore:name=" "/>` + tail,
+			want: "",
+		},
+		{
+			name: "truncated after the packageRef",
+			body: head + `<adtcore:packageRef adtcore:name="$TMP"/><program:child>`,
+			want: "",
+		},
+		{
+			name: "malformed after the packageRef",
+			body: head + `<adtcore:packageRef adtcore:name="$TMP"/><a></b>` + tail,
+			want: "",
+		},
+		{
+			name: "second root element",
+			body: head + `<adtcore:packageRef adtcore:name="$TMP"/>` + tail + head + tail,
+			want: "",
+		},
+		{
 			name: "not xml",
 			body: `REPORT zdemo_report.`,
 			want: "",

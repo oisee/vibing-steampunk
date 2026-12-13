@@ -242,6 +242,10 @@ func TestClient_CheckObjectPackageSafety_FallsBackToMetadata(t *testing.T) {
 		{name: "allowed package", metadata: newMetadataResponse("ZPKG"), allowed: "Z*"},
 		{name: "foreign package", metadata: newMetadataResponse("ZOTHER"), allowed: "$TMP", wantErr: "operations on package 'ZOTHER'"},
 		{name: "no packageRef", metadata: newMetadataResponse(""), allowed: "Z*", wantErr: "package metadata not found"},
+		{name: "foreign-namespace packageRef before the real one", metadata: newTestResponse(`<?xml version="1.0" encoding="UTF-8"?>
+<program:abapProgram xmlns:program="http://www.sap.com/adt/programs/programs" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZDEMO_REPORT">` +
+			`<evil:packageRef xmlns:evil="urn:example:evil" adtcore:name="$TMP"/><adtcore:packageRef adtcore:name="ZOTHER"/></program:abapProgram>`),
+			allowed: "$TMP", wantErr: "operations on package 'ZOTHER'"},
 		{name: "metadata GET fails", metadata: nil, allowed: "Z*", wantErr: "package metadata not found"},
 		{name: "metadata GET answers 500", metadata: &http.Response{
 			StatusCode: http.StatusInternalServerError,
