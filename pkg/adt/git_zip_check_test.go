@@ -93,3 +93,63 @@ func TestGitImportNeedsZipCheck(t *testing.T) {
 		}
 	}
 }
+
+// A PROG include and a TABL structure live outside the usual collection:
+// found there, they exist; missing only when both addresses answer 404.
+func TestCheckGitZipObjectsAlternativeCollections(t *testing.T) {
+	cl := newStubbedClient(t, &adtRecorder{}, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/sap/bc/adt/programs/includes/zdemo_include", "/sap/bc/adt/ddic/structures/zdemo_struct":
+			_, _ = io.WriteString(w, "<x/>")
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, testADTNotFound)
+		}
+	})
+	res := cl.CheckGitZipObjects(context.Background(), []GitZipObject{
+		{Type: "PROG", Name: "ZDEMO_INCLUDE"}, {Type: "TABL", Name: "ZDEMO_STRUCT"},
+		{Type: "PROG", Name: "ZDEMO_GONE"}, {Type: "TABL", Name: "ZDEMO_GONE_T"},
+	})
+	if got := res.Summary(); got != "not created: PROG ZDEMO_GONE, TABL ZDEMO_GONE_T" || res.Present != 2 {
+		t.Errorf("summary %q, present %d", got, res.Present)
+	}
+}
+
+// A 401 sends the credentials once, and stops the check: the rest is
+// unchecked. So do a 5xx and a transport error.
+func TestCheckGitZipObjectsStops(t *testing.T) {
+	objs := []GitZipObject{{Type: "PROG", Name: "ZDEMO_A"}, {Type: "PROG", Name: "ZDEMO_B"}, {Type: "PROG", Name: "ZDEMO_C"}}
+	for _, status := range []int{http.StatusUnauthorized, http.StatusInternalServerError, http.StatusServiceUnavailable} {
+		rec := &adtRecorder{}
+		cl := newStubbedClient(t, rec, func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "zdemo_a") {
+				_, _ = io.WriteString(w, "<x/>")
+				return
+			}
+			w.WriteHeader(status)
+		})
+		res := cl.CheckGitZipObjects(context.Background(), objs)
+		gets := 0
+		for _, c := range rec.snapshot() {
+			if strings.HasSuffix(c.path, "zdemo_b") {
+				gets++
+			}
+			if strings.HasSuffix(c.path, "zdemo_c") {
+				t.Errorf("%d: read on after the stop: %s", status, c.path)
+			}
+		}
+		if gets != 1 {
+			t.Errorf("%d: ZDEMO_B read %d times, want once", status, gets)
+		}
+		if len(res.Missing) != 0 || len(res.Unchecked) != 2 || !strings.Contains(res.Note, fmt.Sprint(status)) {
+			t.Errorf("%d: missing %v, unchecked %v, note %q", status, res.Missing, res.Unchecked, res.Note)
+		}
+	}
+
+	cl := newStubbedClient(t, &adtRecorder{}, func(http.ResponseWriter, *http.Request) {})
+	cl.config.BaseURL = "http://127.0.0.1:1"
+	res := cl.CheckGitZipObjects(context.Background(), objs)
+	if res.Checked != 1 || len(res.Unchecked) != 3 || !strings.Contains(res.Note, "transport error") {
+		t.Errorf("transport error: checked %d, unchecked %v, note %q", res.Checked, res.Unchecked, res.Note)
+	}
+}
