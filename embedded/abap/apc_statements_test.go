@@ -7,7 +7,8 @@ import (
 )
 
 // abapStatements joins continuation lines and removes comments. Mask literals
-// before matching, so quoted text cannot look like an APC statement or clause.
+// before matching, so quoted text cannot look like an APC statement or clause,
+// and turn the chain colon into a space, so "WAIT: UP TO" reads as "WAIT UP TO".
 func maskAPCLiterals(s string) string {
 	runes := []rune(s)
 	var quote rune
@@ -35,12 +36,12 @@ func maskAPCLiterals(s string) string {
 			runes[i] = ' '
 		}
 	}
-	return strings.ToUpper(string(runes))
+	return strings.ToUpper(strings.ReplaceAll(string(runes), ":", " "))
 }
 
 var apcForbidden = []*regexp.Regexp{
 	regexp.MustCompile(`^SUBMIT\b`),
-	regexp.MustCompile(`^WAIT\s+(UP|FOR)\b`),
+	regexp.MustCompile(`^WAIT\s+(UP|FOR|UNTIL)\b`),
 	regexp.MustCompile(`^COMMIT\s+WORK\s+AND\s+WAIT\b`),
 	regexp.MustCompile(`^CALL\s+TRANSACTION\b`),
 	regexp.MustCompile(`^LEAVE\s+TO\b`),
@@ -82,6 +83,11 @@ func TestAPCForbiddenContinuationAndLiterals(t *testing.T) {
 		"COMMIT WORK\n AND WAIT.",
 		"CALL\n TRANSACTION 'SE38'.",
 		"LEAVE\n TO TRANSACTION 'SE38'.",
+		"WAIT: UP TO 1 SECONDS.",
+		"CALL: FUNCTION 'X' DESTINATION 'NONE'.",
+		"LEAVE: TO TRANSACTION 'X'.",
+		"WAIT UNTIL flag = 'X' UP TO 5 SECONDS.",
+		"WAIT:\n UNTIL flag = abap_true.",
 	} {
 		if got := forbiddenAPCStatements(src); len(got) != 1 {
 			t.Errorf("%q: got %v, want one forbidden statement", src, got)
@@ -93,6 +99,8 @@ func TestAPCForbiddenContinuationAndLiterals(t *testing.T) {
 		"WRITE 'CALL FUNCTION X DESTINATION NONE'.",
 		"WRITE `SUBMIT X. WAIT UP TO 1 SECONDS`.",
 		"CALL FUNCTION 'X' EXPORTING text = 'DESTINATION NONE'.",
+		"DATA: lv_wait TYPE i, lv_until TYPE i.",
+		"WRITE: 'WAIT: UP TO 1 SECONDS'.",
 	} {
 		if got := forbiddenAPCStatements(src); len(got) != 0 {
 			t.Errorf("%q: unexpected forbidden statement %v", src, got)
