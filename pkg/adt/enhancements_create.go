@@ -286,7 +286,7 @@ func sourceCodePluginBody(opts SourceCodePluginOptions, target enhancedObject, l
 	}
 	lang := ""
 	if language != "" {
-		lang = fmt.Sprintf(` adtcore:masterLanguage=%q adtcore:language=%q`, xmlAttr(language), xmlAttr(language))
+		lang = fmt.Sprintf(` adtcore:masterLanguage="%s" adtcore:language="%s"`, escapeXML(language), escapeXML(language))
 	}
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <enho:enhancement xmlns:enho="http://www.sap.com/adt/enhancements/enho" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="%s" adtcore:type="ENHO/XHH" adtcore:description="%s"%s>
@@ -299,13 +299,7 @@ func sourceCodePluginBody(opts SourceCodePluginOptions, target enhancedObject, l
     </enho:hookTechnology>
   </enho:contentSpecific>
 </enho:enhancement>`,
-		xmlAttr(opts.Name), xmlAttr(opts.Description), lang, xmlAttr(opts.Package),
-		xmlAttr(target.URI), xmlAttr(target.Type), xmlAttr(target.Name),
-		xmlAttr(target.Program), mode, xmlAttr(opts.Option))
-}
-
-func xmlAttr(s string) string {
-	var b strings.Builder
-	_ = xml.EscapeText(&b, []byte(s))
-	return strings.ReplaceAll(b.String(), `"`, "&quot;")
+		escapeXML(opts.Name), escapeXML(opts.Description), lang, escapeXML(opts.Package),
+		escapeXML(target.URI), escapeXML(target.Type), escapeXML(target.Name),
+		escapeXML(target.Program), mode, escapeXML(opts.Option))
 }

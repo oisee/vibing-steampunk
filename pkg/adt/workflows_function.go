@@ -209,9 +209,9 @@ func (c *Client) writeFunctionModule(ctx context.Context, group, name, processin
 // SAP fills the defaults ("notClassified" / "any") when they are omitted.
 func functionModuleMetadataXML(info *FunctionModuleInfo, processingType string) string {
 	var attrs strings.Builder
-	fmt.Fprintf(&attrs, ` fmodule:processingType=%q`, processingType)
+	fmt.Fprintf(&attrs, ` fmodule:processingType="%s"`, escapeXML(processingType))
 	if info.ReleaseState != "" {
-		fmt.Fprintf(&attrs, ` fmodule:releaseState=%q`, info.ReleaseState)
+		fmt.Fprintf(&attrs, ` fmodule:releaseState="%s"`, escapeXML(info.ReleaseState))
 	}
 	if strings.EqualFold(processingType, FunctionProcessingRFC) {
 		scope := info.RFCScope
@@ -222,7 +222,7 @@ func functionModuleMetadataXML(info *FunctionModuleInfo, processingType string) 
 		if version == "" {
 			version = "any"
 		}
-		fmt.Fprintf(&attrs, ` fmodule:rfcScope=%q fmodule:rfcVersion=%q`, scope, version)
+		fmt.Fprintf(&attrs, ` fmodule:rfcScope="%s" fmodule:rfcVersion="%s"`, escapeXML(scope), escapeXML(version))
 	}
 
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
@@ -235,10 +235,10 @@ func functionModuleMetadataXML(info *FunctionModuleInfo, processingType string) 
 </fmodule:abapFunctionModule>`,
 		nsFModules, nsADTCore,
 		escapeXML(info.Description),
-		strings.ToUpper(info.Name),
+		escapeXML(strings.ToUpper(info.Name)),
 		attrs.String(),
-		strings.ToUpper(info.Group),
-		url.PathEscape(strings.ToLower(info.Group)))
+		escapeXML(strings.ToUpper(info.Group)),
+		escapeXML(url.PathEscape(strings.ToLower(info.Group))))
 }
 
 // CreateFunctionModuleOptions describes a function module to create inside an

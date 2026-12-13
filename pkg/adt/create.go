@@ -373,12 +373,12 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
 </%s>`,
 			typeInfo.rootName, typeInfo.namespace,
 			escapeXML(opts.Description),
-			opts.Name,
-			opts.ObjectType,
-			responsible,
-			opts.PackageName,
-			softwareComponent,
-			transportLayer,
+			escapeXML(opts.Name),
+			escapeXML(string(opts.ObjectType)),
+			escapeXML(responsible),
+			escapeXML(opts.PackageName),
+			escapeXML(softwareComponent),
+			escapeXML(transportLayer),
 			typeInfo.rootName)
 	}
 
@@ -395,11 +395,11 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
 </%s>`,
 			typeInfo.rootName, typeInfo.namespace,
 			escapeXML(opts.Description),
-			opts.Name,
-			opts.ObjectType,
-			responsible,
-			strings.ToUpper(opts.ParentName),
-			url.PathEscape(strings.ToLower(opts.ParentName)),
+			escapeXML(opts.Name),
+			escapeXML(string(opts.ObjectType)),
+			escapeXML(responsible),
+			escapeXML(strings.ToUpper(opts.ParentName)),
+			escapeXML(url.PathEscape(strings.ToLower(opts.ParentName))),
 			typeInfo.rootName)
 	}
 
@@ -416,10 +416,10 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
 </%s>`,
 			typeInfo.rootName, typeInfo.namespace,
 			escapeXML(opts.Description),
-			opts.Name,
-			opts.ObjectType,
-			responsible,
-			opts.PackageName,
+			escapeXML(opts.Name),
+			escapeXML(string(opts.ObjectType)),
+			escapeXML(responsible),
+			escapeXML(opts.PackageName),
 			typeInfo.rootName)
 	}
 
@@ -455,15 +455,15 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
 </%s>`,
 			typeInfo.rootName, typeInfo.namespace,
 			escapeXML(opts.Description),
-			opts.Name,
-			opts.ObjectType,
-			responsible,
-			opts.PackageName,
-			opts.Name,
-			strings.ToUpper(opts.ServiceDefinition),
-			bindingCategory,
-			bindingType,
-			bindingVersion,
+			escapeXML(opts.Name),
+			escapeXML(string(opts.ObjectType)),
+			escapeXML(responsible),
+			escapeXML(opts.PackageName),
+			escapeXML(opts.Name),
+			escapeXML(strings.ToUpper(opts.ServiceDefinition)),
+			escapeXML(bindingCategory),
+			escapeXML(bindingType),
+			escapeXML(bindingVersion),
 			typeInfo.rootName)
 	}
 
@@ -480,10 +480,10 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
   <adtcore:packageRef adtcore:name="%s"/>
 </blue:blueSource>`,
 			escapeXML(opts.Description),
-			opts.Name,
-			opts.ObjectType,
-			responsible,
-			opts.PackageName)
+			escapeXML(opts.Name),
+			escapeXML(string(opts.ObjectType)),
+			escapeXML(responsible),
+			escapeXML(opts.PackageName))
 	}
 
 	// DDLX requires a language and a fully qualified package reference.
@@ -502,9 +502,9 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
       adtcore:uri="/sap/bc/adt/packages/%s"
       adtcore:type="DEVC/K"
       adtcore:name="%s"/>
-</%s>`, typeInfo.rootName, typeInfo.namespace, escapeXML(opts.Name), opts.ObjectType,
+</%s>`, typeInfo.rootName, typeInfo.namespace, escapeXML(opts.Name), escapeXML(string(opts.ObjectType)),
 			escapeXML(opts.Description), escapeXML(language),
-			url.PathEscape(strings.ToLower(opts.PackageName)), escapeXML(opts.PackageName), typeInfo.rootName)
+			escapeXML(url.PathEscape(strings.ToLower(opts.PackageName))), escapeXML(opts.PackageName), typeInfo.rootName)
 	}
 
 	// Standard object creation (DDLS uses standard body)
@@ -518,18 +518,9 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
 </%s>`,
 		typeInfo.rootName, typeInfo.namespace,
 		escapeXML(opts.Description),
-		opts.Name,
-		opts.ObjectType,
-		responsible,
-		opts.PackageName,
+		escapeXML(opts.Name),
+		escapeXML(string(opts.ObjectType)),
+		escapeXML(responsible),
+		escapeXML(opts.PackageName),
 		typeInfo.rootName)
-}
-
-func escapeXML(s string) string {
-	s = strings.ReplaceAll(s, "&", "&amp;")
-	s = strings.ReplaceAll(s, "<", "&lt;")
-	s = strings.ReplaceAll(s, ">", "&gt;")
-	s = strings.ReplaceAll(s, "\"", "&quot;")
-	s = strings.ReplaceAll(s, "'", "&apos;")
-	return s
 }
