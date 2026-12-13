@@ -80,8 +80,10 @@ Install tools:
   SAP(action="system", params={"type": "deploy_zip", "source": "abapgit-standalone", "package": "$ZGIT"})
       deploy_zip and deploy_from_file take "timeout" (seconds) for the whole call.
       deploy_zip (and its dry_run plan) goes through ADT, which expands only PROG, CLAS, INTF, DDLS, BDEF, SRVD:
-      TABL, SHLP, DEVC (subpackages) and every other type are skipped; for a class only the main source is
-      written, not its test classes or local includes ([+...] in the plan). For those, use git_import_zip.
+      TABL, SHLP, DEVC (subpackages) and every other type are skipped; for those, use git_import_zip.
+      A class's includes ([+...] in the plan: locals_def, locals_imp, macros, testclasses) are written
+      under the class's lock with its main source; the result lists the includes written per class
+      and reports any include that could not be written.
   abapGit install is CLI-only for now (vsp install abapgit --edition standalone);
   the MCP install tool is being rebuilt (#277).
 
