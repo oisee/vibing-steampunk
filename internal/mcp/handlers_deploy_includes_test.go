@@ -39,13 +39,21 @@ func deployIncludesZIP(t *testing.T) []byte {
 }
 
 type deployCall struct {
-	method, path, action, session, body string
+	method, path, action, session, body, corrNr string
 }
 
 // newDeployIncludesServer fakes ADT for deploy_zip. The testclasses include
 // answers 404 to its first PUT, as for a class that has none yet. failPath,
 // when set, answers 500 to every PUT on that path.
 func newDeployIncludesServer(t *testing.T, failPath string) (*Server, func() []deployCall) {
+	t.Helper()
+	return newDeployServer(t, &Config{Mode: "expert"}, failPath, "")
+}
+
+// newDeployServer is newDeployIncludesServer on cfg (its connection fields
+// are filled in here), with corrNr, when set, returned by the LOCK as the
+// request the object is already captured in.
+func newDeployServer(t *testing.T, cfg *Config, failPath, corrNr string) (*Server, func() []deployCall) {
 	t.Helper()
 	var mu sync.Mutex
 	var calls []deployCall
@@ -55,14 +63,14 @@ func newDeployIncludesServer(t *testing.T, failPath string) (*Server, func() []d
 		var body bytes.Buffer
 		_, _ = body.ReadFrom(r.Body)
 		mu.Lock()
-		calls = append(calls, deployCall{r.Method, r.URL.EscapedPath(), r.URL.Query().Get("_action"), r.Header.Get("X-sap-adt-sessiontype"), body.String()})
+		calls = append(calls, deployCall{r.Method, r.URL.EscapedPath(), r.URL.Query().Get("_action"), r.Header.Get("X-sap-adt-sessiontype"), body.String(), r.URL.Query().Get("corrNr")})
 		mu.Unlock()
 		switch {
 		case r.Method == http.MethodPost && r.URL.Query().Get("_action") == "LOCK":
 			w.Header().Set("Content-Type", "application/vnd.sap.as+xml")
 			_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?>
 <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0"><asx:values><DATA>
-<LOCK_HANDLE>HANDLE-1</LOCK_HANDLE><MODIFICATION_SUPPORT>Modification</MODIFICATION_SUPPORT>
+<LOCK_HANDLE>HANDLE-1</LOCK_HANDLE><CORRNR>` + corrNr + `</CORRNR><MODIFICATION_SUPPORT>Modification</MODIFICATION_SUPPORT>
 </DATA></asx:values></asx:abap>`))
 			return
 		case r.Method == http.MethodPut && failPath != "" && r.URL.EscapedPath() == failPath:
@@ -83,7 +91,8 @@ func newDeployIncludesServer(t *testing.T, failPath string) (*Server, func() []d
 		_, _ = w.Write([]byte(fakeEmptyXML))
 	}))
 	t.Cleanup(ts.Close)
-	s := NewServer(&Config{BaseURL: ts.URL, Username: "u", Password: "p", Client: "001", Language: "EN", Mode: "expert"})
+	cfg.BaseURL, cfg.Username, cfg.Password, cfg.Client, cfg.Language = ts.URL, "u", "p", "001", "EN"
+	s := NewServer(cfg)
 	return s, func() []deployCall {
 		mu.Lock()
 		defer mu.Unlock()
@@ -201,5 +210,90 @@ func TestDeployZipReportsAFailedClassInclude(t *testing.T) {
 	}
 	if !unlocked {
 		t.Errorf("the class lock was not released after a failed include")
+	}
+}
+
+// The LOCK of an object already captured in a request returns that request.
+// With transportable edits disabled, deploy_zip must refuse to write under
+// that lock, release it, and report the class as failed.
+func TestDeployZipRefusesALockTransportThePolicyDisallows(t *testing.T) {
+	s, snapshot := newDeployServer(t, &Config{Mode: "expert"}, "", "TR-EXAMPLE")
+	res, err := s.deployZipArchive(context.Background(), "test.zip", "$ZDEMO", deployIncludesZIP(t), false, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := resultText(res)
+	calls := snapshot()
+	unlocked := false
+	for _, c := range calls {
+		if c.method == http.MethodPut {
+			t.Errorf("PUT %s sent under a lock in a disallowed request", c.path)
+		}
+		if c.method == http.MethodPost && strings.HasSuffix(strings.ToLower(c.path), "/includes") {
+			t.Errorf("include created under a lock in a disallowed request: %s", c.path)
+		}
+		if c.action == "UNLOCK" {
+			unlocked = true
+		}
+	}
+	if !unlocked {
+		t.Errorf("the class lock was not released after the refusal; calls=%+v", calls)
+	}
+	// BLOCKED, not UPLOAD FAIL: refused after the LOCK and before any write
+	// was tried, not left to the gate inside the first write.
+	if !strings.Contains(text, "BLOCKED") {
+		t.Errorf("the lock's request was not refused before the writes: %s", text)
+	}
+	if !strings.Contains(text, "TR-EXAMPLE") || !strings.Contains(text, "transportable") {
+		t.Errorf("the refusal does not name the request and the policy: %s", text)
+	}
+	if !strings.Contains(text, "0 uploaded, 1 failed") {
+		t.Errorf("a refused class counted as uploaded: %s", text)
+	}
+}
+
+// With transportable edits allowed but only for other requests, the lock's
+// request is refused by the whitelist.
+func TestDeployZipRefusesALockTransportOutsideTheWhitelist(t *testing.T) {
+	cfg := &Config{Mode: "expert", AllowTransportableEdits: true, AllowedTransports: []string{"OTHER*"}}
+	s, snapshot := newDeployServer(t, cfg, "", "TR-EXAMPLE")
+	res, err := s.deployZipArchive(context.Background(), "test.zip", "$ZDEMO", deployIncludesZIP(t), false, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range snapshot() {
+		if c.method == http.MethodPut {
+			t.Errorf("PUT %s sent under a lock in a request outside the whitelist", c.path)
+		}
+	}
+	if text := resultText(res); !strings.Contains(text, "0 uploaded, 1 failed") {
+		t.Errorf("a refused class counted as uploaded: %s", text)
+	}
+}
+
+// When the policy allows the lock's request, every write under the lock
+// carries it: the main source and each include.
+func TestDeployZipPassesAnAllowedLockTransportToEveryWrite(t *testing.T) {
+	cfg := &Config{Mode: "expert", AllowTransportableEdits: true, AllowedTransports: []string{"TR-*"}}
+	s, snapshot := newDeployServer(t, cfg, "", "TR-EXAMPLE")
+	res, err := s.deployZipArchive(context.Background(), "test.zip", "$ZDEMO", deployIncludesZIP(t), false, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := resultText(res); !strings.Contains(text, "1 uploaded, 0 failed") {
+		t.Fatalf("summary: %s", text)
+	}
+	puts := 0
+	for _, c := range lockWindow(t, snapshot()) {
+		if c.method != http.MethodPut {
+			continue
+		}
+		puts++
+		if c.corrNr != "TR-EXAMPLE" {
+			t.Errorf("PUT %s carries corrNr %q, want the lock's TR-EXAMPLE", c.path, c.corrNr)
+		}
+	}
+	if puts < 3 {
+		t.Errorf("want PUTs for main and both includes, got %d", puts)
 	}
 }

@@ -263,8 +263,26 @@ func (s *Server) deployZipArchive(ctx context.Context, source, packageName strin
 			continue
 		}
 
+		// An object already captured in a request comes back from the LOCK
+		// with that request (CorrNr), and SAP binds the writes to it whether
+		// or not they name it. Run it through the transportable-edit policy
+		// as the regular write paths do, and pass it on to every write, so
+		// the gate inside each write sees the request it is really in.
+		transport, err := s.adtClient.ResolveLockTransport("", lockResult.CorrNr, "DeployZip")
+		if err != nil {
+			unlockErr := s.unlockAfterUpload(objCtx, objectURL, lockResult.LockHandle)
+			fmt.Fprintf(&sb, "BLOCKED: %v\n", err)
+			uploadFailed++
+			uploadFailures = append(uploadFailures, fmt.Sprintf("%s %s: %v", obj.Type, obj.Name, err))
+			if unlockErr != nil {
+				uploadFailures = append(uploadFailures,
+					fmt.Sprintf("%s %s: LEFT LOCKED — unlock also failed: %v (clear it in SM12, or wait for the ADT session timeout)", obj.Type, obj.Name, unlockErr))
+			}
+			continue
+		}
+
 		// Upload source (no syntax check!)
-		err = s.adtClient.UpdateSource(objCtx, sourceURL, obj.MainSource, lockResult.LockHandle, "")
+		err = s.adtClient.UpdateSource(objCtx, sourceURL, obj.MainSource, lockResult.LockHandle, transport)
 		var written []string
 		var includeFailures []string
 		if err == nil && obj.Type == "CLAS" && len(obj.Includes) > 0 {
@@ -272,7 +290,7 @@ func (s *Server) deployZipArchive(ctx context.Context, source, packageName strin
 			// same stateful session as the main source: no stateless request
 			// between the LOCK and these writes (#91). objCtx carries the
 			// class's package check, which covers its includes too.
-			written, includeFailures = s.writeClassIncludesLocked(objCtx, obj, lockResult.LockHandle, "")
+			written, includeFailures = s.writeClassIncludesLocked(objCtx, obj, lockResult.LockHandle, transport)
 		}
 		if err != nil {
 			// Always try to unlock even if upload fails — on a context of its
