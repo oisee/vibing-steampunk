@@ -914,6 +914,10 @@
             "description": "Name of the ABAP class",
             "type": "string"
           },
+          "description": {
+            "description": "Object title; used at creation and updated for existing objects even if activation fails",
+            "type": "string"
+          },
           "lock_handle": {
             "description": "Optional lock handle. Omit it and this call takes and releases its own lock on the parent class (#169).",
             "type": "string"

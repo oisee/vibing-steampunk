@@ -35,6 +35,9 @@ func (s *Server) registerClassIncludeTools(shouldRegister func(string) bool) {
 			mcp.WithString("transport",
 				mcp.Description("Transport request number (optional for local packages)"),
 			),
+			mcp.WithString("description",
+				mcp.Description("Object title; used at creation and updated for existing objects even if activation fails"),
+			),
 		), s.handleCreateTestInclude)
 	}
 

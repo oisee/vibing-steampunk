@@ -34,6 +34,7 @@ type DeployResult struct {
 // for an existing object deployment.
 type DeployFromFileOptions struct {
 	ExpectedSourceHash string
+	Description        string
 }
 
 // CreateFromFile creates a new ABAP object from a file and activates it.
@@ -47,6 +48,10 @@ type DeployFromFileOptions struct {
 //
 //	result, err := client.CreateFromFile(ctx, "/path/to/zcl_test.clas.abap", "$TMP", "")
 func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, transport string) (result *DeployResult, err error) {
+	return c.createFromFileWithOptions(ctx, filePath, packageName, transport, nil)
+}
+
+func (c *Client) createFromFileWithOptions(ctx context.Context, filePath, packageName, transport string, opts *DeployFromFileOptions) (result *DeployResult, err error) {
 	var recovered bool
 	defer func() {
 		if recovered && result != nil {
@@ -70,6 +75,10 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 		return nil, fmt.Errorf("reading file: %w", err)
 	}
 	source := string(sourceBytes)
+	description := info.Description
+	if opts != nil && opts.Description != "" {
+		description = opts.Description
+	}
 
 	// 3. Create object
 	var chosen TransportChoice
@@ -77,7 +86,7 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 		ObjectType:  info.ObjectType,
 		Name:        info.ObjectName,
 		ParentName:  info.ParentName, // For function modules: function group name
-		Description: info.Description,
+		Description: description,
 		PackageName: packageName,
 		Transport:   transport,
 		Chosen:      &chosen,
@@ -618,7 +627,7 @@ func (c *Client) DeployFromFileWithOptions(ctx context.Context, filePath, packag
 			if opts != nil && opts.ExpectedSourceHash != "" {
 				return nil, fmt.Errorf("expected_source_hash is only valid when updating an existing object")
 			}
-			return c.CreateFromFile(ctx, filePath, packageName, transport)
+			return c.createFromFileWithOptions(ctx, filePath, packageName, transport, opts)
 		}
 		// Authentication, network and server failures are inconclusive. Do not
 		// turn them into an update attempt; fail closed before locking or writing.
