@@ -283,17 +283,24 @@ func TestDeployZipPassesAnAllowedLockTransportToEveryWrite(t *testing.T) {
 	if text := resultText(res); !strings.Contains(text, "1 uploaded, 0 failed") {
 		t.Fatalf("summary: %s", text)
 	}
-	puts := 0
+	puts, includePosts := 0, 0
 	for _, c := range lockWindow(t, snapshot()) {
-		if c.method != http.MethodPut {
+		switch {
+		case c.method == http.MethodPut:
+			puts++
+		case c.method == http.MethodPost && strings.Contains(c.path, "/includes"):
+			includePosts++
+		default:
 			continue
 		}
-		puts++
 		if c.corrNr != "TR-EXAMPLE" {
-			t.Errorf("PUT %s carries corrNr %q, want the lock's TR-EXAMPLE", c.path, c.corrNr)
+			t.Errorf("%s %s carries corrNr %q, want the lock's TR-EXAMPLE", c.method, c.path, c.corrNr)
 		}
 	}
 	if puts < 3 {
 		t.Errorf("want PUTs for main and both includes, got %d", puts)
+	}
+	if includePosts < 1 {
+		t.Errorf("want the test include's create POST in the lock window, got %d", includePosts)
 	}
 }
