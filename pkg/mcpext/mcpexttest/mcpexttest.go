@@ -43,6 +43,9 @@ type JobCall struct {
 // every class. The safety configuration (--read-only, --disallowed-ops,
 // --allowed-packages, ...) is the server's and is not modelled here.
 type Env struct {
+	// UnimplementedEnv answers any Env method added later until this fake
+	// implements it, so tests built on the fake keep compiling.
+	mcpext.UnimplementedEnv
 	Action     mcpext.Action
 	ADTFunc    func(context.Context, mcpext.Request) (*mcpext.Response, error)
 	RFCFunc    func(context.Context, string, map[string]any) (map[string]any, error)
