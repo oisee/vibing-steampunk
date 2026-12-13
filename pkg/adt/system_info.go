@@ -8,46 +8,6 @@ import (
 	"strings"
 )
 
-// --- Transaction Operations ---
-
-// Transaction represents an SAP transaction.
-type Transaction struct {
-	Name        string
-	Description string
-	Program     string
-}
-
-// GetTransaction retrieves information about a transaction.
-func (c *Client) GetTransaction(ctx context.Context, tcode string) (*Transaction, error) {
-	tcode = strings.ToUpper(tcode)
-
-	resp, err := c.transport.Request(ctx, fmt.Sprintf("/sap/bc/adt/vit/wb/object_type/TRAN/object_name/%s", tcode), &RequestOptions{
-		Method: http.MethodGet,
-		Accept: "application/xml",
-	})
-	if err != nil {
-		return nil, fmt.Errorf("getting transaction: %w", err)
-	}
-
-	// Parse transaction info
-	type tranInfo struct {
-		Name        string `xml:"name,attr"`
-		Description string `xml:"description,attr"`
-		Program     string `xml:"program,attr"`
-	}
-
-	var ti tranInfo
-	if err := xml.Unmarshal(resp.Body, &ti); err != nil {
-		return nil, fmt.Errorf("parsing transaction: %w", err)
-	}
-
-	return &Transaction{
-		Name:        ti.Name,
-		Description: ti.Description,
-		Program:     ti.Program,
-	}, nil
-}
-
 // --- Type Info Operations ---
 
 // TypeInfo describes a DDIC data element.
@@ -183,11 +143,11 @@ func (c *Client) GetSystemInfo(ctx context.Context) (*SystemInfo, error) {
 		info.ABAPRelease = getString(row, "RELEASE")
 	}
 
-	// Try to get kernel info from CVERS (optional)
-	kernelResult, err := c.RunQuery(ctx, "SELECT RELEASE FROM CVERS WHERE COMPONENT = 'SAP_ABA'", 1)
-	if err == nil && len(kernelResult.Rows) > 0 {
-		info.KernelRelease = getString(kernelResult.Rows[0], "RELEASE")
-	}
+	// KernelRelease is left empty here. The kernel is not a software component,
+	// so CVERS has no row for it: the query this replaces read SAP_ABA's release
+	// (75I on S/4HANA 2023) and reported it as the kernel (916 on the same
+	// system). An empty field is better than a wrong one. RFC_SYSTEM_INFO
+	// (RFCKERNRL) has the real value where RFC is configured. See #441.
 
 	// Try to detect HANA from CVERS (optional)
 	hanaResult, err := c.RunQuery(ctx,

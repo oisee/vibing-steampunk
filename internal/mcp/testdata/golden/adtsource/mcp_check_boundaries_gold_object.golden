@@ -1,6 +1,6 @@
 === isError
 true
 === text
-Failed to read source for ZGOLD_REPORT: unsupported object type:  (supported: PROG, CLAS, INTF, FUNC, FUGR, INCL, DDLS, VIEW, BDEF, SRVD, SRVB, MSAG, ENHO)
+Failed to read source for ZGOLD_REPORT: unsupported object type:  (supported: PROG, CLAS, INTF, FUNC, FUGR, INCL, DDLS, DDLX, VIEW, BDEF, SRVD, SRVB, MSAG, ENHO)
 === requests
 

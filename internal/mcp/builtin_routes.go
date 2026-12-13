@@ -44,6 +44,7 @@ var builtinRouteLiterals = map[string]bool{
 	"CONNECTION":                  true,
 	"COVERAGE":                    true,
 	"DDLS":                        true,
+	"DDLX":                        true,
 	"DELETE_BREAKPOINT":           true,
 	"DETACH":                      true,
 	"DEVC":                        true,

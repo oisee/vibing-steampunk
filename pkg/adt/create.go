@@ -24,6 +24,7 @@ const (
 	ObjectTypePackage       CreatableObjectType = "DEVC/K"
 	ObjectTypeMessageClass  CreatableObjectType = "MSAG/N"
 	// RAP object types (read-only via ADT, created via RAP generators)
+	ObjectTypeDDLX CreatableObjectType = "DDLX/EX"  // CDS Metadata Extension
 	ObjectTypeDDLS CreatableObjectType = "DDLS/DF"  // CDS DDL Source
 	ObjectTypeBDEF CreatableObjectType = "BDEF/BDO" // Behavior Definition
 	ObjectTypeSRVD CreatableObjectType = "SRVD/SRV" // Service Definition
@@ -146,6 +147,11 @@ var objectTypes = map[CreatableObjectType]objectTypeInfo{
 		namespace:    `xmlns:pack="http://www.sap.com/adt/packages"`,
 	},
 	// RAP object types
+	ObjectTypeDDLX: {
+		creationPath: "/sap/bc/adt/ddic/ddlx/sources",
+		rootName:     "ddlx:ddlxSource",
+		namespace:    `xmlns:ddlx="http://www.sap.com/adt/ddic/ddlxsources"`,
+	},
 	ObjectTypeDDLS: {
 		creationPath: "/sap/bc/adt/ddic/ddl/sources",
 		rootName:     "ddl:ddlSource",
@@ -257,6 +263,13 @@ func (c *Client) CreateObject(ctx context.Context, opts CreateObjectOptions) err
 
 	// BDEF requires specific content type
 	contentType := "application/*"
+	if opts.ObjectType == ObjectTypeDDLX {
+		contentType = "application/vnd.sap.adt.ddic.ddlx.v1+xml"
+		if opts.MasterLanguage == "" {
+			opts.MasterLanguage = c.config.Language
+		}
+		body = buildCreateObjectBody(opts, typeInfo, defaultResponsible)
+	}
 	if opts.ObjectType == ObjectTypeBDEF {
 		contentType = "application/vnd.sap.adt.blues.v1+xml"
 	}
@@ -471,6 +484,27 @@ func buildCreateObjectBody(opts CreateObjectOptions, typeInfo objectTypeInfo, de
 			opts.ObjectType,
 			responsible,
 			opts.PackageName)
+	}
+
+	// DDLX requires a language and a fully qualified package reference.
+	if opts.ObjectType == ObjectTypeDDLX {
+		language := opts.MasterLanguage
+		if language == "" {
+			language = "EN"
+		}
+		return fmt.Sprintf(`<?xml version="1.0" encoding="utf-8"?>
+<%s %s xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="%s"
+  adtcore:type="%s"
+  adtcore:description="%s"
+  adtcore:language="%s">
+  <adtcore:packageRef
+      adtcore:uri="/sap/bc/adt/packages/%s"
+      adtcore:type="DEVC/K"
+      adtcore:name="%s"/>
+</%s>`, typeInfo.rootName, typeInfo.namespace, escapeXML(opts.Name), opts.ObjectType,
+			escapeXML(opts.Description), escapeXML(language),
+			url.PathEscape(strings.ToLower(opts.PackageName)), escapeXML(opts.PackageName), typeInfo.rootName)
 	}
 
 	// Standard object creation (DDLS uses standard body)
