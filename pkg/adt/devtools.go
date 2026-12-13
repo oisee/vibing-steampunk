@@ -177,8 +177,7 @@ type InactiveObjectRecord struct {
 // objectURL is the ADT URL of the object (e.g., "/sap/bc/adt/programs/programs/ZTEST")
 // objectName is the technical name (e.g., "ZTEST")
 func (c *Client) Activate(ctx context.Context, objectURL string, objectName string) (*ActivationResult, error) {
-	// Safety check
-	if err := c.checkSafety(OpActivate, "Activate"); err != nil {
+	if err := c.checkMutation(ctx, MutationContext{Op: OpActivate, OpName: "Activate", ObjectURL: objectURL}); err != nil {
 		return nil, err
 	}
 

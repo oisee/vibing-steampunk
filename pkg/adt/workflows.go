@@ -48,6 +48,12 @@ func (c *Client) WriteProgram(ctx context.Context, programName string, source st
 		ProgramName: programName,
 		ObjectURL:   objectURL,
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	// Step 1: Syntax check before making changes
 	syntaxErrors, err := c.SyntaxCheck(ctx, objectURL, source)
@@ -90,7 +96,7 @@ func (c *Client) WriteProgram(ctx context.Context, programName string, source st
 	result.Transport, result.TransportNote = transport, trNote
 
 	// Step 3: Update source
-	err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, transport)
+	recovered, err = c.updateSourceWithReadBack(ctx, sourceURL, source, lock.LockHandle, transport)
 	if err != nil {
 		result.Message = fmt.Sprintf("Failed to update source: %v", err)
 		return result, nil
@@ -151,6 +157,12 @@ func (c *Client) WriteInclude(ctx context.Context, includeName string, source st
 		IncludeName: includeName,
 		ObjectURL:   objectURL,
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	syntaxErrors, err := c.SyntaxCheck(ctx, objectURL, source)
 	if err != nil {
@@ -174,7 +186,7 @@ func (c *Client) WriteInclude(ctx context.Context, includeName string, source st
 	held := c.holdLock(objectURL, lock.LockHandle)
 	defer held.releaseOnReturn(ctx, &result.Message)
 
-	if err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, transport); err != nil {
+	if recovered, err = c.updateSourceWithReadBack(ctx, sourceURL, source, lock.LockHandle, transport); err != nil {
 		result.Message = fmt.Sprintf("Failed to update source: %v", err)
 		return result, nil
 	}
@@ -238,6 +250,12 @@ func (c *Client) WriteClass(ctx context.Context, className string, source string
 		ClassName: className,
 		ObjectURL: objectURL,
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	// Step 1: Syntax check
 	syntaxErrors, err := c.SyntaxCheck(ctx, objectURL, source)
@@ -279,7 +297,7 @@ func (c *Client) WriteClass(ctx context.Context, className string, source string
 	result.Transport, result.TransportNote = transport, trNote
 
 	// Step 3: Update source
-	err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, transport)
+	recovered, err = c.updateSourceWithReadBack(ctx, sourceURL, source, lock.LockHandle, transport)
 	if err != nil {
 		result.Message = fmt.Sprintf("Failed to update source: %v", err)
 		return result, nil
@@ -348,6 +366,12 @@ func (c *Client) CreateAndActivateProgram(ctx context.Context, programName strin
 		ProgramName: programName,
 		ObjectURL:   objectURL,
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	// Step 1: Create the program
 	var chosen TransportChoice
@@ -385,7 +409,7 @@ func (c *Client) CreateAndActivateProgram(ctx context.Context, programName strin
 	defer held.releaseOnReturn(ctx, &result.Message)
 
 	// Step 3: Update source
-	err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, transport)
+	recovered, err = c.updateSourceWithReadBack(ctx, sourceURL, source, lock.LockHandle, transport)
 	if err != nil {
 		result.Message = fmt.Sprintf("Failed to update source: %v", err)
 		return result, nil
@@ -450,6 +474,12 @@ func (c *Client) CreateClassWithTests(ctx context.Context, className string, des
 		ClassName: className,
 		ObjectURL: objectURL,
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	// Step 1: Create the class
 	err := c.CreateObject(ctx, CreateObjectOptions{
@@ -482,7 +512,7 @@ func (c *Client) CreateClassWithTests(ctx context.Context, className string, des
 	defer held.releaseOnReturn(ctx, &result.Message)
 
 	// Step 3: Update main source
-	err = c.UpdateSource(ctx, sourceURL, classSource, lock.LockHandle, transport)
+	recovered, err = c.updateSourceWithReadBack(ctx, sourceURL, classSource, lock.LockHandle, transport)
 	if err != nil {
 		result.Message = fmt.Sprintf("Failed to update class source: %v", err)
 		return result, nil

@@ -341,6 +341,9 @@ func (t *Transport) request(ctx context.Context, path string, opts *RequestOptio
 	// Read response body
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
+		if resp.StatusCode >= http.StatusBadRequest {
+			return nil, fmt.Errorf("reading error response body: %w", &APIError{StatusCode: resp.StatusCode, Path: path, Message: err.Error()})
+		}
 		return nil, fmt.Errorf("reading response body: %w", err)
 	}
 	traceHTTPResponse(resp, body)

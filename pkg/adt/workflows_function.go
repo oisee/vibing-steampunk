@@ -98,14 +98,15 @@ func (c *Client) GetFunctionModule(ctx context.Context, group, name string) (*Fu
 // metadata under a lock. Activation of the owning group is left to the caller,
 // which usually has a source write to activate anyway.
 func (c *Client) SetFunctionModuleProcessingType(ctx context.Context, group, name, processingType string) error {
-	return c.writeFunctionModule(ctx, group, name, processingType, "", "")
+	var recovered bool
+	return c.writeFunctionModule(ctx, group, name, processingType, "", "", &recovered)
 }
 
 // writeFunctionModule performs the metadata and/or source write of a function
 // module inside a single lock: LOCK → PUT metadata → PUT source → UNLOCK.
 // Either write is optional. Doing both under one lock keeps the ENQUEUE
 // footprint to one acquire/release even for a full create-and-fill flow.
-func (c *Client) writeFunctionModule(ctx context.Context, group, name, processingType, source, transport string) (retErr error) {
+func (c *Client) writeFunctionModule(ctx context.Context, group, name, processingType, source, transport string, recovered *bool) (retErr error) {
 	objectURL := GetObjectURL(ObjectTypeFunctionMod, name, group)
 
 	// Gate here, above the lock. Two reasons.
@@ -188,7 +189,7 @@ func (c *Client) writeFunctionModule(ctx context.Context, group, name, processin
 	}
 
 	if source != "" {
-		if err := c.UpdateSource(ctx, objectURL+"/source/main", source, lock.LockHandle, transport); err != nil {
+		if err := c.updateSourceAndRecord(ctx, objectURL+"/source/main", source, lock.LockHandle, transport, recovered); err != nil {
 			return err
 		}
 	}
@@ -305,6 +306,12 @@ func (c *Client) CreateFunctionModule(ctx context.Context, opts CreateFunctionMo
 		Group:     strings.ToUpper(opts.Group),
 		Name:      strings.ToUpper(opts.Name),
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	if err := c.CreateObject(ctx, CreateObjectOptions{
 		ObjectType:  ObjectTypeFunctionMod,
@@ -330,7 +337,7 @@ func (c *Client) CreateFunctionModule(ctx context.Context, opts CreateFunctionMo
 		processingType = FunctionProcessingRFC
 	}
 	if processingType != "" || opts.Source != "" {
-		if err := c.writeFunctionModule(ctx, opts.Group, opts.Name, processingType, opts.Source, opts.Transport); err != nil {
+		if err := c.writeFunctionModule(ctx, opts.Group, opts.Name, processingType, opts.Source, opts.Transport, &recovered); err != nil {
 			result.Message = fmt.Sprintf("Function module created, but filling it failed: %v", err)
 			return result, err
 		}

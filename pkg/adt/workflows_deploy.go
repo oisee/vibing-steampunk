@@ -47,6 +47,12 @@ type DeployFromFileOptions struct {
 //
 //	result, err := client.CreateFromFile(ctx, "/path/to/zcl_test.clas.abap", "$TMP", "")
 func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, transport string) (result *DeployResult, err error) {
+	var recovered bool
+	defer func() {
+		if recovered && result != nil {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 	// Safety check
 	if err := c.checkSafety(OpCreate, "CreateFromFile"); err != nil {
 		return nil, err
@@ -173,7 +179,7 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 	if err != nil {
 		return nil, err
 	}
-	err = c.UpdateSource(ctx, sourceURL, source, lockResult.LockHandle, transport)
+	err = c.updateSourceAndRecord(ctx, sourceURL, source, lockResult.LockHandle, transport, &recovered)
 	if err != nil {
 		return &DeployResult{
 			FilePath:   filePath,
@@ -262,6 +268,12 @@ func (c *Client) UpdateFromFile(ctx context.Context, filePath, transport string)
 // UpdateFromFileWithOptions is UpdateFromFile with an optional source version
 // precondition. Its check happens after the object lock is acquired.
 func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transport string, opts *DeployFromFileOptions) (result *DeployResult, err error) {
+	var recovered bool
+	defer func() {
+		if recovered && result != nil {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 	if opts != nil {
 		ctx = withExpectedSourceHash(ctx, opts.ExpectedSourceHash)
 	}
@@ -425,7 +437,7 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 		if err != nil {
 			return nil, err
 		}
-		err = c.UpdateSource(ctx, sourceURL, source, lockResult.LockHandle, transport)
+		err = c.updateSourceAndRecord(ctx, sourceURL, source, lockResult.LockHandle, transport, &recovered)
 		if err != nil {
 			return &DeployResult{
 				FilePath:   filePath,
