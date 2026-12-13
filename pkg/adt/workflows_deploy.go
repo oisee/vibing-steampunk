@@ -28,6 +28,10 @@ type DeployResult struct {
 	TargetSourceHash   string   `json:"targetSourceHash,omitempty"`
 	VerifiedSourceHash string   `json:"verifiedSourceHash,omitempty"`
 	Message            string   `json:"message,omitempty"`
+	// ActivationFailed is set only when the source was written and activation
+	// alone failed. Callers that follow up on a written object (the
+	// description update) read this, not ObjectURL, which a refusal carries too.
+	ActivationFailed bool `json:"-"`
 }
 
 // DeployFromFileOptions configures an optional optimistic-concurrency guard
@@ -225,13 +229,14 @@ func (c *Client) createFromFileWithOptions(ctx context.Context, filePath, packag
 	activation, err := c.Activate(ctx, objectURL, info.ObjectName)
 	if err != nil {
 		return &DeployResult{
-			FilePath:   filePath,
-			ObjectURL:  objectURL,
-			ObjectName: info.ObjectName,
-			ObjectType: string(info.ObjectType),
-			Success:    false,
-			Errors:     []string{fmt.Sprintf("activation failed: %v", err)},
-			Message:    fmt.Sprintf("Source written but activation failed: %v", err),
+			FilePath:         filePath,
+			ObjectURL:        objectURL,
+			ObjectName:       info.ObjectName,
+			ObjectType:       string(info.ObjectType),
+			Success:          false,
+			Errors:           []string{fmt.Sprintf("activation failed: %v", err)},
+			ActivationFailed: true,
+			Message:          fmt.Sprintf("Source written but activation failed: %v", err),
 		}, nil
 	}
 	// A refusal is not an err: SAP answers 200 and puts the reason in the
@@ -241,13 +246,14 @@ func (c *Client) createFromFileWithOptions(ctx context.Context, filePath, packag
 	// has the last word.
 	if !activation.Success {
 		return &DeployResult{
-			FilePath:     filePath,
-			ObjectURL:    objectURL,
-			ObjectName:   info.ObjectName,
-			ObjectType:   string(info.ObjectType),
-			Success:      false,
-			SyntaxErrors: activation.ProblemLines(),
-			Message:      fmt.Sprintf("Source written but %s %s did not activate", info.ObjectType, info.ObjectName),
+			FilePath:         filePath,
+			ObjectURL:        objectURL,
+			ObjectName:       info.ObjectName,
+			ObjectType:       string(info.ObjectType),
+			Success:          false,
+			SyntaxErrors:     activation.ProblemLines(),
+			ActivationFailed: true,
+			Message:          fmt.Sprintf("Source written but %s %s did not activate", info.ObjectType, info.ObjectName),
 		}, nil
 	}
 
@@ -484,13 +490,14 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 	activation, err := c.Activate(ctx, objectURL, info.ObjectName)
 	if err != nil {
 		return &DeployResult{
-			FilePath:   filePath,
-			ObjectURL:  objectURL,
-			ObjectName: info.ObjectName,
-			ObjectType: string(info.ObjectType),
-			Success:    false,
-			Errors:     []string{fmt.Sprintf("activation failed: %v", err)},
-			Message:    fmt.Sprintf("Source written but activation failed: %v", err),
+			FilePath:         filePath,
+			ObjectURL:        objectURL,
+			ObjectName:       info.ObjectName,
+			ObjectType:       string(info.ObjectType),
+			Success:          false,
+			Errors:           []string{fmt.Sprintf("activation failed: %v", err)},
+			ActivationFailed: true,
+			Message:          fmt.Sprintf("Source written but activation failed: %v", err),
 		}, nil
 	}
 	// Same trap as in CreateFromFile: the refusal arrives inside a 200, and an
@@ -499,13 +506,14 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 	// reported as a success.
 	if !activation.Success {
 		return &DeployResult{
-			FilePath:     filePath,
-			ObjectURL:    objectURL,
-			ObjectName:   info.ObjectName,
-			ObjectType:   string(info.ObjectType),
-			Success:      false,
-			SyntaxErrors: activation.ProblemLines(),
-			Message:      fmt.Sprintf("Source written but %s %s did not activate", info.ObjectType, info.ObjectName),
+			FilePath:         filePath,
+			ObjectURL:        objectURL,
+			ObjectName:       info.ObjectName,
+			ObjectType:       string(info.ObjectType),
+			Success:          false,
+			SyntaxErrors:     activation.ProblemLines(),
+			ActivationFailed: true,
+			Message:          fmt.Sprintf("Source written but %s %s did not activate", info.ObjectType, info.ObjectName),
 		}, nil
 	}
 

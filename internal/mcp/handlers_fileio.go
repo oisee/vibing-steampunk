@@ -65,7 +65,10 @@ func (s *Server) deployFromFile(ctx context.Context, request mcp.CallToolRequest
 
 	output, _ := json.MarshalIndent(result, "", "  ")
 	res := mcp.NewToolResultText(string(output))
-	if result != nil && result.ObjectURL != "" {
+	// The title follows a written object only: on success, or when the source
+	// landed and activation alone failed. A refusal (drift, syntax, lock,
+	// transport) wrote nothing and must change nothing else either.
+	if result != nil && (result.Success || result.ActivationFailed) {
 		res = s.withDescription(ctx, res, result.ObjectType, result.ObjectName, getStringParam(request.GetArguments(), "parent"), getStringParam(request.GetArguments(), "description"), transport)
 	}
 	if result != nil && result.Success && strings.HasPrefix(strings.ToUpper(result.ObjectType), "PROG") {
