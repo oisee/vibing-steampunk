@@ -6,10 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/oisee/vibing-steampunk/pkg/adt"
 )
@@ -105,4 +109,103 @@ func TestGitWaitError(t *testing.T) {
 			t.Errorf("%v / %v: %v", c.werr, c.parent, err)
 		}
 	}
+}
+
+// delete-objects' old local --expect shadows the global identity pin: a
+// pin-shaped value must still reach the pin, and a version value the
+// version list.
+func TestGitDeleteObjects_ExpectReachesTheIdentityPin(t *testing.T) {
+	run := func(t *testing.T, args ...string) (error, func() int64) {
+		t.Helper()
+		hits, _, _ := uploadCLIEnv(t, "")
+		restoreCommandFlags(t)
+		withExpectFlag(t, "")
+		t.Setenv("SAP_EXPECT", "")
+		t.Cleanup(func() { rootCmd.SetArgs(nil); rootCmd.SetErr(nil) })
+		rootCmd.SetErr(io.Discard)
+		rootCmd.SetArgs(append([]string{"git", "delete-objects", "--package", "$ZDEMO_TMP"}, args...))
+		return rootCmd.Execute(), hits
+	}
+	t.Run("pin reaches resolveSystemParams", func(t *testing.T) {
+		_, _, _ = uploadCLIEnv(t, "")
+		restoreCommandFlags(t)
+		withExpectFlag(t, "")
+		t.Setenv("SAP_EXPECT", "")
+		if err := gitDeleteObjectsCmd.Flags().Set("expect", "SID.100/TESTUSER"); err != nil {
+			t.Fatal(err)
+		}
+		versions, err := gitDeleteVersionExpects(gitDeleteObjectsCmd, io.Discard)
+		if err != nil || len(versions) != 0 {
+			t.Fatalf("versions %v, err %v", versions, err)
+		}
+		params, err := resolveSystemParams(gitDeleteObjectsCmd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if params.Expect != "SID.100/TESTUSER" || params.ExpectSource != "--expect" {
+			t.Errorf("pin %q from %q, want SID.100/TESTUSER from --expect", params.Expect, params.ExpectSource)
+		}
+	})
+	t.Run("wrong user is refused before contact", func(t *testing.T) {
+		err, hits := run(t, "--expect", "SID.100/OTHERUSER", "PROG ZDEMO_REPORT")
+		if !adt.IsIdentityMismatch(err) {
+			t.Fatalf("want an identity refusal, got %v", err)
+		}
+		if n := hits(); n != 0 {
+			t.Errorf("the system was contacted %d times", n)
+		}
+	})
+	t.Run("malformed pin is an error, not a version", func(t *testing.T) {
+		err, hits := run(t, "--expect", "SID.1/TESTUSER", "PROG ZDEMO_REPORT")
+		if err == nil || !strings.Contains(err.Error(), "identity pin") {
+			t.Fatalf("got %v", err)
+		}
+		if n := hits(); n != 0 {
+			t.Errorf("the system was contacted %d times", n)
+		}
+	})
+	t.Run("old spelling of a version still works, with a warning", func(t *testing.T) {
+		restoreCommandFlags(t)
+		withExpectFlag(t, "")
+		_ = gitDeleteObjectsCmd.Flags().Set("expect", "CLAS ZCL_DEMO_X sha256=abc")
+		_ = gitDeleteObjectsCmd.Flags().Set("expect-version", "PROG ZDEMO_REPORT stamp=v2:x")
+		var warn bytes.Buffer
+		versions, err := gitDeleteVersionExpects(gitDeleteObjectsCmd, &warn)
+		if err != nil || len(versions) != 2 || expectFlag != "" {
+			t.Fatalf("versions %v, pin %q, err %v", versions, expectFlag, err)
+		}
+		if !strings.Contains(warn.String(), "deprecated") {
+			t.Errorf("no deprecation warning: %q", warn.String())
+		}
+	})
+}
+
+// No subcommand's own flag may shadow a global safety flag (the identity
+// pin, the system, transportable edits), except the deprecated
+// delete-objects --expect, which hands pins back to the pin.
+func TestNoSubcommandFlagShadowsAGlobalSafetyFlag(t *testing.T) {
+	global := map[string]bool{"expect": true, "system": true, "allow-transportable-edits": true}
+	for name := range global {
+		if rootCmd.PersistentFlags().Lookup(name) == nil {
+			t.Fatalf("global --%s is missing", name)
+		}
+	}
+	var walk func(*cobra.Command)
+	walk = func(c *cobra.Command) {
+		for _, set := range []*pflag.FlagSet{c.LocalNonPersistentFlags(), c.PersistentFlags()} {
+			set.VisitAll(func(f *pflag.Flag) {
+				if c == rootCmd || !global[f.Name] {
+					return
+				}
+				if c == gitDeleteObjectsCmd && f.Name == "expect" {
+					return
+				}
+				t.Errorf("%s: --%s shadows the global --%s", c.CommandPath(), f.Name, f.Name)
+			})
+		}
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(rootCmd)
 }
