@@ -8,12 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **mcpext v0:** Replace exposed ADT and RFC clients with action-bound calls that enforce read, mutation, package, free-SQL and job gates; deny all transport-import function modules.
+- **mcpext v0:** Extensions get an action-bound `Env` instead of the server's ADT and RFC clients. Raw `Env.ADT` is read-only for every class (GET, HEAD, core read POSTs); repository writes are the typed `CreateObject`, `WriteSource`, `Activate` and `Delete`, which call the core's own gated client methods. RFC: read allowlist for Read actions; for Mutate/Execute the declared op and `OpWorkflow`, refused under `--allowed-packages`, with a denylist for code, job, transaction and program-writing FMs. `RunJob` (Execute, `OpWorkflow`) runs reports through the core's XBP runner. Response headers are allowlisted.
+- **mcpext v0:** Add `System`, per-system `Setting`, verbose `Logf`, `Versioned`, parameter/result helpers, `UnimplementedEnv`, and a recording, optionally gated `mcpexttest.Env` with `Check`. The API is additive-only for callers during v0.
 - **RFC:** vsp never runs a transport import. `SAP(action="rfc", op=call/run)`, `vsp rfc call/run`, `CallRFC`, `RunReport` and the XBP job runner refuse the import FMs (`CTS_API_IMPORT_CHANGE_REQUEST`, `TMS_MGR_IMPORT_TR_REQUEST`, `TMS_UI_IMPORT_TR_REQUEST`, `TMS_TP_IMPORT`, `TRINT_TP_INTERFACE`) and the import dispatcher (`RDDIMPDP`, `RDDIMPDP_CLIENT_*`), before logon and whatever the flags say. Reading and filling the import queue stay allowed.
-- **mcpext v0:** Extension ADT paths must be local `/sap/bc/adt/` paths without `..`, and a `sap-*` query parameter is refused. A stateful write's package lookup joins its session (#91). `mcpexttest.Env` applies the core's class rules when its `Action` is set, and `Check` runs each Read handler once on a gated fake.
-- **mcpext v0:** Gate fixes: `Package` vouches only for an `OpCreate` POST whose body's `adtcore:packageRef` names it; PUT, DELETE, `_action` and activation need `ObjectURL`; activation bodies are parsed as XML by namespace; `corrNr` goes through the transportable-edit and allowed-transport checks; `/sap/bc/adt/cts/` is `OpTransport`; non-read RFC checks `OpWorkflow`; `RFC_ABAP_INSTALL_AND_RUN(_EX)` and `SXPG_*` execution FMs are refused; response headers are allowlisted (no Set-Cookie, no CSRF token).
-- **mcpext v0:** A write with `ObjectURL` must target it (`Path` under it; an activation's objects under it). `mcpext.UnimplementedEnv` keeps outside `Env` implementations building when `Env` grows.
-- **mcpext v0:** Add per-system `Setting`, verbose `Logf`, `System`, `RunJob`, `Versioned`, parameter/result helpers and a recording `mcpexttest` Env. The API remains additive-only during v0.
 
 ## [2.62.1] - 2026-11-16
 ### Bug Fixes
