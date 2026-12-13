@@ -115,17 +115,97 @@ func CheckExtensionADT(a mcpext.Action, req mcpext.Request) error {
 	if a.Class != mcpext.Mutate && a.Class != mcpext.Execute {
 		return fmt.Errorf("extension action of unknown class %d refuses ADT %s", int(a.Class), method)
 	}
-	if req.Package != "" && a.Op != adt.OpCreate {
-		return fmt.Errorf("extension ADT: an explicit Package is only accepted for a create; give ObjectURL for an existing object")
-	}
 	if req.LockHandle != "" && !req.Stateful {
 		return fmt.Errorf("extension ADT: a lock handle needs a stateful request")
+	}
+	if req.Package != "" {
+		return checkCreate(a, method, req)
+	}
+	if req.ObjectURL == "" && writesAnObject(method, req) {
+		return fmt.Errorf("extension ADT %s %s changes an existing object: give its ObjectURL, so the package gate judges it", method, req.Path)
 	}
 	if req.ObjectURL != "" {
 		return checkWriteTarget(req)
 	}
 	return nil
 }
+
+// writesAnObject reports whether a write changes an existing object: PUT,
+// DELETE, an _action (LOCK, UNLOCK, ...) or an activation.
+func writesAnObject(method string, req mcpext.Request) bool {
+	if method == http.MethodPut || method == http.MethodDelete || req.Path == extensionActivationPath {
+		return true
+	}
+	for k := range req.Query {
+		if strings.EqualFold(strings.TrimSpace(k), "_action") {
+			return true
+		}
+	}
+	return false
+}
+
+// checkCreate accepts an explicit Package only for what it can vouch for: a
+// create, that is an OpCreate action's POST to a collection, with no
+// ObjectURL and no _action, whose body's adtcore:packageRef names that very
+// package. Anything else would let the package of a new object vouch for an
+// existing one.
+func checkCreate(a mcpext.Action, method string, req mcpext.Request) error {
+	if a.Op != adt.OpCreate {
+		return fmt.Errorf("extension ADT: an explicit Package is only accepted for a create (OpCreate); give ObjectURL for an existing object")
+	}
+	if method != http.MethodPost || req.ObjectURL != "" || writesAnObject(method, req) || strings.HasPrefix(req.Path, extensionCTSPrefix) {
+		return fmt.Errorf("extension ADT: an explicit Package is only accepted for a POST that creates an object, not %s %s", method, req.Path)
+	}
+	refs, err := packageRefs(req.Body)
+	if err != nil {
+		return fmt.Errorf("extension ADT create: %w", err)
+	}
+	for _, r := range refs {
+		if !strings.EqualFold(strings.TrimSpace(r), strings.TrimSpace(req.Package)) {
+			return fmt.Errorf("extension ADT create: the body puts the object in package %s, not in Package %s", r, req.Package)
+		}
+	}
+	return nil
+}
+
+// packageRefs reads the adtcore:packageRef names of a create body. A body
+// that does not parse, or names no package, is refused.
+func packageRefs(body []byte) ([]string, error) {
+	dec := xml.NewDecoder(bytes.NewReader(body))
+	var refs []string
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("the body does not parse as XML: %w", err)
+		}
+		el, ok := tok.(xml.StartElement)
+		if !ok || !strings.EqualFold(el.Name.Local, "packageRef") {
+			continue
+		}
+		if el.Name.Space != adtCoreNS {
+			return nil, fmt.Errorf("packageRef in namespace %q cannot be checked", el.Name.Space)
+		}
+		name := ""
+		for _, at := range el.Attr {
+			if at.Name.Local == "name" && (at.Name.Space == adtCoreNS || at.Name.Space == "") {
+				name = at.Value
+			}
+		}
+		if name == "" {
+			return nil, fmt.Errorf("a packageRef names no package")
+		}
+		refs = append(refs, name)
+	}
+	if len(refs) == 0 {
+		return nil, fmt.Errorf("the body names no adtcore:packageRef to check against Package")
+	}
+	return refs, nil
+}
+
+const extensionCTSPrefix = "/sap/bc/adt/cts/"
 
 // checkWriteTarget ties a write to the object the package gate judges: the
 // Path must be ObjectURL or sit below it, so the package checked is the

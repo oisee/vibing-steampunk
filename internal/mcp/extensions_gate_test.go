@@ -148,13 +148,13 @@ func TestExtensionPackageGate(t *testing.T) {
 		refusal string // empty: the write goes out
 	}{
 		{"create outside the allowlist", []string{"ZIN"}, false, adt.OpCreate,
-			mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs", Package: "ZOUT"}, "ZOUT"},
+			mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs", Package: "ZOUT", Body: createBody("ZOUT")}, "ZOUT"},
 		{"create inside the allowlist", []string{"$TMP"}, false, adt.OpCreate,
-			mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs", Package: "$TMP"}, ""},
+			mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs", Package: "$TMP", Body: createBody("$TMP")}, ""},
 		{"existing object outside the allowlist", []string{"ZIN"}, false, adt.OpUpdate, put, "$TMP"},
 		{"existing object inside the allowlist", []string{"$TMP"}, false, adt.OpUpdate, put, ""},
 		{"no ObjectURL: unverifiable", []string{"$TMP"}, false, adt.OpUpdate,
-			mcpext.Request{Method: "PUT", Path: gateObjectURL + "/source/main"}, "requires either ObjectURL or Package"},
+			mcpext.Request{Method: "POST", Path: gateObjectURL + "/includes"}, "requires either ObjectURL or Package"},
 		{"package not found: unverifiable", []string{"$TMP"}, true, adt.OpUpdate, put, "resolving package"},
 		{"an existing object cannot claim a package", []string{"$TMP"}, false, adt.OpUpdate,
 			mcpext.Request{Method: "PUT", Path: gateObjectURL + "/source/main", Package: "$TMP"}, "only accepted for a create"},
@@ -176,6 +176,60 @@ func TestExtensionPackageGate(t *testing.T) {
 				t.Errorf("refused write sent %v", got)
 			}
 		})
+	}
+}
+
+func createBody(pkg string) []byte {
+	return []byte(`<program:abapProgram xmlns:program="http://www.sap.com/adt/programs/programs" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZNEW">` +
+		`<adtcore:packageRef adtcore:name="` + pkg + `"/></program:abapProgram>`)
+}
+
+// An explicit Package vouches only for the object a create makes: it cannot
+// carry a write to an existing object past the package gate.
+func TestExtensionPackageOnlyVouchesForACreate(t *testing.T) {
+	other := "/sap/bc/adt/programs/programs/zother"
+	for name, c := range map[string]struct {
+		req mcpext.Request
+		ok  bool
+	}{
+		"create with a matching packageRef": {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs", Package: "$TMP", Body: createBody("$TMP")}, true},
+		"DELETE a foreign object":           {mcpext.Request{Method: "DELETE", Path: other, Package: "$TMP"}, false},
+		"PUT a foreign object":              {mcpext.Request{Method: "PUT", Path: other + "/source/main", Package: "$TMP"}, false},
+		"LOCK a foreign object":             {mcpext.Request{Method: "POST", Path: other, Query: url.Values{"_ACTION": {"LOCK"}}, Package: "$TMP", Stateful: true}, false},
+		"activate a foreign object":         {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", Package: "$TMP", Body: []byte(`<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core"><adtcore:objectReference adtcore:uri="` + other + `"/></adtcore:objectReferences>`)}, false},
+		"body in another package":           {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs", Package: "$TMP", Body: createBody("ZFOREIGN")}, false},
+		"body naming no package":            {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs", Package: "$TMP", Body: []byte(`<x/>`)}, false},
+		"Package and ObjectURL":             {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/programs/programs", Package: "$TMP", ObjectURL: gateObjectURL, Body: createBody("$TMP")}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, sap := adtGate(t, Config{AllowedPackages: []string{"$TMP"}}, mcpext.Mutate, adt.OpCreate)
+			_, err := e.ADT(context.Background(), c.req)
+			got := writes(sap.take())
+			if c.ok {
+				if err != nil || len(got) != 1 {
+					t.Errorf("want the create to go out: err=%v writes=%v", err, got)
+				}
+				return
+			}
+			if err == nil || len(got) != 0 {
+				t.Errorf("want a refusal before the wire: err=%v writes=%v", err, got)
+			}
+		})
+	}
+	// Without --allowed-packages there is no package gate, but a write to an
+	// existing object still has to name it.
+	for _, req := range []mcpext.Request{
+		{Method: "PUT", Path: other + "/source/main"},
+		{Method: "DELETE", Path: other},
+		{Method: "POST", Path: other, Query: url.Values{"_action": {"LOCK"}}, Stateful: true},
+		{Method: "POST", Path: "/sap/bc/adt/activation", Body: []byte(`<x/>`)},
+	} {
+		e, sap := adtGate(t, Config{}, mcpext.Mutate, adt.OpUpdate)
+		_, err := e.ADT(context.Background(), req)
+		wantRefusal(t, req.Method+" "+req.Path+" without ObjectURL", err, "give its ObjectURL")
+		if got := writes(sap.take()); len(got) != 0 {
+			t.Errorf("%s %s: sent %v", req.Method, req.Path, got)
+		}
 	}
 }
 
