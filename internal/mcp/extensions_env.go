@@ -418,7 +418,36 @@ func (e serverEnv) ADT(ctx context.Context, req mcpext.Request) (*mcpext.Respons
 	if err != nil {
 		return nil, err
 	}
-	return &mcpext.Response{StatusCode: r.StatusCode, Headers: map[string][]string(r.Headers.Clone()), Body: r.Body}, nil
+	return &mcpext.Response{StatusCode: r.StatusCode, Headers: extensionResponseHeaders(r.Headers), Body: r.Body}, nil
+}
+
+// extensionResponseHeaders is what an extension sees of SAP's answer headers:
+// the content and caching ones, and sap-adt-* ones that are not cookie,
+// token, session or auth material. Set-Cookie, x-csrf-token and the rest of
+// the session stay with the core.
+func extensionResponseHeaders(h http.Header) map[string][]string {
+	out := map[string][]string{}
+	for k, vs := range h {
+		ck := http.CanonicalHeaderKey(k)
+		lk := strings.ToLower(ck)
+		ok := extensionResponseHeaderAllow[ck]
+		if !ok && strings.HasPrefix(lk, "sap-adt-") {
+			ok = true
+			for _, bad := range []string{"cookie", "token", "csrf", "session", "auth", "secret", "password"} {
+				if strings.Contains(lk, bad) {
+					ok = false
+				}
+			}
+		}
+		if ok {
+			out[ck] = append([]string(nil), vs...)
+		}
+	}
+	return out
+}
+
+var extensionResponseHeaderAllow = map[string]bool{
+	"Content-Type": true, "Content-Length": true, "Location": true, "Etag": true, "Last-Modified": true,
 }
 
 func (e serverEnv) RFC(ctx context.Context, fm string, params map[string]any) (_ map[string]any, rfcErr error) {

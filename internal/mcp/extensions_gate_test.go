@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"reflect"
@@ -351,6 +352,46 @@ func TestExtensionCTSIsATransportOperation(t *testing.T) {
 				t.Errorf("refused call sent %v", got)
 			}
 		})
+	}
+}
+
+// SAP's session material stays with the core: an extension sees only the
+// content and caching headers and harmless sap-adt-* ones.
+func TestExtensionResponseHeadersAreAllowlisted(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Type", "application/xml")
+		h.Set("ETag", "201912121212")
+		h.Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
+		h.Set("Location", "/sap/bc/adt/programs/programs/znew")
+		h.Set("sap-adt-object-version", "active")
+		h.Add("Set-Cookie", "SAP_SESSIONID_X=secret; path=/")
+		h.Set("x-csrf-token", "TOKEN-VALUE")
+		h.Set("sap-adt-csrf-token", "TOKEN-VALUE")
+		h.Set("sap-adt-session-cookie", "x")
+		h.Set("sap-adt-sessionid", "x")
+		h.Set("www-authenticate", "Basic")
+		h.Set("sap-server", "true")
+		_, _ = w.Write([]byte("<x/>"))
+	}))
+	t.Cleanup(srv.Close)
+	s := NewServer(&Config{BaseURL: srv.URL, Username: "TESTUSER", Password: "p", Client: "001"})
+	e := serverEnv{s: s, action: gateAction(mcpext.Read, adt.OpRead), ext: "gateext"}
+	r, err := e.ADT(context.Background(), mcpext.Request{Path: gateObjectURL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k := range r.Headers {
+		switch http.CanonicalHeaderKey(k) {
+		case "Content-Type", "Content-Length", "Etag", "Last-Modified", "Location", "Sap-Adt-Object-Version":
+		default:
+			t.Errorf("header %s reached the extension", k)
+		}
+	}
+	for _, k := range []string{"Content-Type", "Etag", "Last-Modified", "Location", "Sap-Adt-Object-Version"} {
+		if len(r.Headers[k]) == 0 {
+			t.Errorf("header %s withheld", k)
+		}
 	}
 }
 
