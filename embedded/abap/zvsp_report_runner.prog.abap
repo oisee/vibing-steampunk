@@ -63,6 +63,9 @@ START-OF-SELECTION.
     MESSAGE |Run request { gv_key } belongs to job { gv_req_job }, not { gv_jobname }| TYPE 'E'.
   ENDIF.
   DELETE FROM DATABASE indx(zv) ID gv_key.
+  " Commit the delete now: a SUBMIT that aborts the job (an unknown variant,
+  " an E message) rolls back the open LUW and would restore the request row.
+  COMMIT WORK.
   IF gv_max_rows <= 0.
     gv_max_rows = 1000.
   ENDIF.

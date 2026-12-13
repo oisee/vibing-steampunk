@@ -158,6 +158,9 @@ func TestReportRowsAreBoundToTheJobName(t *testing.T) {
 	if rdel < 0 || rdel < rcheck {
 		t.Error("runner deletes its request before checking the stored job name")
 	}
+	if stmtIndex(run, rdel+1, "commit work") != rdel+1 || rdel+1 > submit {
+		t.Error("runner must COMMIT its request delete before the SUBMIT: an aborting report rolls the delete back")
+	}
 	rexp := stmtIndex(run, 0, "export alv =", "to database indx(zv)")
 	if rexp < 0 || !strings.Contains(strings.ToLower(run[rexp]), "jobname = gv_jobname") {
 		t.Error("runner exports the ALV without its job name")
