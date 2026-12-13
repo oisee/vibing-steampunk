@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"strings"
@@ -331,20 +332,19 @@ func (t *Transport) request(ctx context.Context, path string, opts *RequestOptio
 	t.applyProxyContextIDGuard(req, opts)
 
 	// Execute request
+	var putSent atomic.Bool
+	req = traceSourcePUTSend(req, &putSent)
 	traceHTTPRequest(req, opts.Body)
 	resp, err := t.do(req)
 	if err != nil {
-		return nil, fmt.Errorf("executing request: %w", err)
+		return nil, fmt.Errorf("executing request: %w", markPUTSent(err, &putSent))
 	}
 	defer resp.Body.Close()
 
 	// Read response body
-	body, err := io.ReadAll(resp.Body)
+	body, err := readResponseBody(resp, path, &putSent)
 	if err != nil {
-		if resp.StatusCode >= http.StatusBadRequest {
-			return nil, fmt.Errorf("reading error response body: %w", &APIError{StatusCode: resp.StatusCode, Path: path, Message: err.Error()})
-		}
-		return nil, fmt.Errorf("reading response body: %w", err)
+		return nil, err
 	}
 	traceHTTPResponse(resp, body)
 	t.adoptServerCookies(resp)
@@ -478,16 +478,18 @@ func (t *Transport) retryRequest(ctx context.Context, path string, opts *Request
 	}
 	t.applyProxyContextIDGuard(req, opts)
 
+	var putSent atomic.Bool
+	req = traceSourcePUTSend(req, &putSent)
 	traceHTTPRequest(req, opts.Body)
 	resp, err := t.do(req)
 	if err != nil {
-		return nil, fmt.Errorf("executing retry request: %w", err)
+		return nil, fmt.Errorf("executing retry request: %w", markPUTSent(err, &putSent))
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := readResponseBody(resp, path, &putSent)
 	if err != nil {
-		return nil, fmt.Errorf("reading response body: %w", err)
+		return nil, err
 	}
 	traceHTTPResponse(resp, body)
 	// A retry runs exactly when SAP has just issued a new session — after a
@@ -511,6 +513,42 @@ func (t *Transport) retryRequest(ctx context.Context, path string, opts *Request
 		Headers:    resp.Header,
 		Body:       body,
 	}, nil
+}
+
+// traceSourcePUTSend records, for a PUT, that net/http wrote the whole request
+// without error. Only then can a later failure mean the write landed; a CSRF
+// probe, the identity pin or the context gate failing leaves it unset.
+func traceSourcePUTSend(req *http.Request, sent *atomic.Bool) *http.Request {
+	if req.Method != http.MethodPut {
+		return req
+	}
+	trace := &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
+		if info.Err == nil {
+			sent.Store(true)
+		}
+	}}
+	return req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
+}
+
+// markPUTSent wraps err as a sourcePUTSentError once the PUT was written.
+func markPUTSent(err error, sent *atomic.Bool) error {
+	if sent.Load() {
+		return &sourcePUTSentError{err}
+	}
+	return err
+}
+
+// readResponseBody reads the body. A failure under an error status stays an
+// APIError, so the server's refusal is never mistaken for a dropped response.
+func readResponseBody(resp *http.Response, path string, sent *atomic.Bool) ([]byte, error) {
+	body, err := io.ReadAll(resp.Body)
+	if err == nil {
+		return body, nil
+	}
+	if resp.StatusCode >= http.StatusBadRequest {
+		return nil, fmt.Errorf("reading error response body: %w", &APIError{StatusCode: resp.StatusCode, Path: path, Message: err.Error()})
+	}
+	return nil, fmt.Errorf("reading response body: %w", markPUTSent(err, sent))
 }
 
 // rememberSession keeps the CSRF token and the session id a response carries.

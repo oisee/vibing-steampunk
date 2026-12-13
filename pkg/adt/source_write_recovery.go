@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
-	"net/url"
-	"strings"
 )
 
 const sourceReadBackWarning = "the server dropped the response to the write; the source was read back and matches"
@@ -18,6 +15,12 @@ const sourceReadBackWarning = "the server dropped the response to the write; the
 type sourceRequestError struct{ error }
 
 func (e *sourceRequestError) Unwrap() error { return e.error }
+
+// sourcePUTSentError is attached only after net/http's WroteRequest callback.
+// A CSRF probe or a lock gate failure must never be treated as a landed PUT.
+type sourcePUTSentError struct{ error }
+
+func (e *sourcePUTSentError) Unwrap() error { return e.error }
 
 func ambiguousSourcePUT(err error) bool {
 	var requestErr *sourceRequestError
@@ -32,8 +35,10 @@ func ambiguousSourcePUT(err error) bool {
 	if errors.As(err, &opErr) && opErr.Op == "dial" {
 		return false
 	}
-	var urlErr *url.Error
-	return errors.As(err, &urlErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || strings.Contains(err.Error(), "reading response body")
+	// Only a PUT that net/http finished writing can have landed. Everything
+	// else (CSRF fetch, identity pin, context gate, dial) failed before it.
+	var sentErr *sourcePUTSentError
+	return errors.As(err, &sentErr)
 }
 
 // updateSourceWithReadBack confirms an ambiguous PUT without ever resending it.
