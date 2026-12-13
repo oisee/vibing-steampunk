@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 
 	openrfc "github.com/oisee/open-rfc-go/rfc"
@@ -118,7 +120,52 @@ func CheckExtensionADT(a mcpext.Action, req mcpext.Request) error {
 	if req.LockHandle != "" && !req.Stateful {
 		return fmt.Errorf("extension ADT: a lock handle needs a stateful request")
 	}
+	if req.ObjectURL != "" {
+		return checkWriteTarget(req)
+	}
 	return nil
+}
+
+// checkWriteTarget ties a write to the object the package gate judges: the
+// Path must be ObjectURL or sit below it, so the package checked is the
+// package of what is written. An activation names its objects in the body;
+// each of them must sit under ObjectURL.
+func checkWriteTarget(req mcpext.Request) error {
+	obj := strings.TrimRight(req.ObjectURL, "/")
+	if err := adt.CheckExtensionPath(obj); err != nil {
+		return fmt.Errorf("extension ADT ObjectURL: %w", err)
+	}
+	if req.Path == extensionActivationPath {
+		uris := activationURIs.FindAllSubmatch(req.Body, -1)
+		if len(uris) == 0 {
+			return fmt.Errorf("extension ADT activation names no object (adtcore:uri) to check against ObjectURL %s", obj)
+		}
+		for _, m := range uris {
+			if !underObject(html.UnescapeString(string(m[1])), obj) {
+				return fmt.Errorf("extension ADT activation of %s is not under ObjectURL %s", m[1], obj)
+			}
+		}
+		return nil
+	}
+	if !underObject(req.Path, obj) {
+		return fmt.Errorf("extension ADT %s %s does not write ObjectURL %s: the package gate must judge the object written", extensionMethod(req.Method), req.Path, obj)
+	}
+	return nil
+}
+
+const extensionActivationPath = "/sap/bc/adt/activation"
+
+var activationURIs = regexp.MustCompile(`adtcore:uri\s*=\s*"([^"]*)"`)
+
+// underObject reports whether path is obj or below it. ADT object URLs are
+// compared without case: SAP lower-cases names in them, callers do not
+// always.
+func underObject(path, obj string) bool {
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	p, o := strings.ToLower(path), strings.ToLower(obj)
+	return p == o || strings.HasPrefix(p, o+"/")
 }
 
 func isExtensionReadPOST(path string) bool {

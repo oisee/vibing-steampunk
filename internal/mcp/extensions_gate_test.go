@@ -131,7 +131,8 @@ func TestExtensionADTChecksDeclaredOperation(t *testing.T) {
 	}
 	// Another op is not affected by U.
 	e, _ = adtGate(t, Config{DisallowedOps: "U"}, mcpext.Mutate, adt.OpActivate)
-	if _, err := e.ADT(context.Background(), mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL}); err != nil {
+	if _, err := e.ADT(context.Background(), mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL,
+		Body: []byte(`<adtcore:objectReference adtcore:uri="` + gateObjectURL + `" adtcore:name="ZDEMO_REPORT"/>`)}); err != nil {
 		t.Errorf("activation with only U disallowed: %v", err)
 	}
 }
@@ -173,6 +174,48 @@ func TestExtensionPackageGate(t *testing.T) {
 			wantRefusal(t, c.name, err, c.refusal)
 			if len(got) != 0 {
 				t.Errorf("refused write sent %v", got)
+			}
+		})
+	}
+}
+
+// The package gate judges ObjectURL, so a write must go to ObjectURL or below
+// it; otherwise an allowed object's package would vouch for another one.
+func TestExtensionWriteMustTargetItsObjectURL(t *testing.T) {
+	other := "/sap/bc/adt/programs/programs/zother"
+	act := func(uris ...string) []byte {
+		var b strings.Builder
+		b.WriteString(`<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core">`)
+		for _, u := range uris {
+			b.WriteString(`<adtcore:objectReference adtcore:uri="` + u + `"/>`)
+		}
+		b.WriteString(`</adtcore:objectReferences>`)
+		return []byte(b.String())
+	}
+	for name, c := range map[string]struct {
+		req mcpext.Request
+		ok  bool
+	}{
+		"source of the object":       {mcpext.Request{Method: "PUT", Path: gateObjectURL + "/source/main", ObjectURL: gateObjectURL}, true},
+		"the object itself":          {mcpext.Request{Method: "DELETE", Path: gateObjectURL, ObjectURL: gateObjectURL}, true},
+		"another object":             {mcpext.Request{Method: "PUT", Path: other + "/source/main", ObjectURL: gateObjectURL}, false},
+		"a sibling sharing a prefix": {mcpext.Request{Method: "PUT", Path: gateObjectURL + "x/source/main", ObjectURL: gateObjectURL}, false},
+		"activation of the object":   {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL, Body: act(gateObjectURL)}, true},
+		"activation of another":      {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL, Body: act(gateObjectURL, other)}, false},
+		"activation naming nothing":  {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, sap := adtGate(t, Config{AllowedPackages: []string{"$TMP"}}, mcpext.Mutate, adt.OpUpdate)
+			_, err := e.ADT(context.Background(), c.req)
+			got := writes(sap.take())
+			if c.ok {
+				if err != nil || len(got) != 1 {
+					t.Errorf("want the write to go out: err=%v writes=%v", err, got)
+				}
+				return
+			}
+			if err == nil || len(got) != 0 {
+				t.Errorf("want a refusal before the wire: err=%v writes=%v", err, got)
 			}
 		})
 	}
