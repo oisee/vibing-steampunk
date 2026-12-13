@@ -178,6 +178,7 @@ func gitImportStatusResult(out map[string]any, st *adt.GitImportStatus, werr err
 			out["tadir"] = r.Tadir
 			out["decisions"] = r.Decisions
 			out["acceptedDataLoss"] = r.AcceptedDataLoss
+			out["wouldAcceptDataLoss"] = r.WouldAcceptDataLoss
 			out["ignoredDataLoss"] = r.IgnoredDataLoss
 			if r.Transport != "" {
 				out["transport"] = r.Transport

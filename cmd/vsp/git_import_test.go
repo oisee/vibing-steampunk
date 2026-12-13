@@ -69,6 +69,23 @@ func TestGitAcceptDataLossFlagAndOutput(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), "accepted data loss: TABL ZDEMO_TABLE (non-empty table, accepted by caller)") || !strings.Contains(string(data), "ignored data-loss override: TABL ZDEMO_OTHER") {
 		t.Errorf("output %q: %v", data, err)
 	}
+
+	// A refused import says "would accept", never "accepted".
+	f, err = os.CreateTemp(t.TempDir(), "refused-*.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = f
+	printGitImportStatus(&adt.GitImportStatus{Result: &adt.GitImportResult{
+		Outcome: adt.GitRefused, Code: "DATA_LOSS",
+		WouldAcceptDataLoss: []adt.GitAcceptedDataLoss{{ObjType: "TABL", ObjName: "ZDEMO_EMPTY", Reason: "empty table"}},
+	}})
+	os.Stderr = old
+	_ = f.Close()
+	data, err = os.ReadFile(f.Name())
+	if err != nil || !strings.Contains(string(data), "would accept data loss (import refused): TABL ZDEMO_EMPTY (empty table)") || strings.Contains(string(data), "accepted data loss") {
+		t.Errorf("refused output %q: %v", data, err)
+	}
 }
 
 // Every refusal of vsp git import-zip and delete-objects comes before the

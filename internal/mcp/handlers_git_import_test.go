@@ -200,6 +200,9 @@ func TestGitImportZipHappyPath(t *testing.T) {
 	if accepted, _ := out["acceptedDataLoss"].([]any); len(accepted) != 1 || accepted[0].(map[string]any)["reason"] != "empty table" {
 		t.Errorf("accepted %v", out["acceptedDataLoss"])
 	}
+	if would, ok := out["wouldAcceptDataLoss"].([]any); !ok || len(would) != 0 {
+		t.Errorf("an imported result has nothing it would accept: %v", out["wouldAcceptDataLoss"])
+	}
 	if ignored, _ := out["ignoredDataLoss"].([]any); len(ignored) != 1 {
 		t.Errorf("ignored %v", out["ignoredDataLoss"])
 	}

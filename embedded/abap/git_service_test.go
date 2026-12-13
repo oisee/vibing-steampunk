@@ -321,7 +321,11 @@ var (
 		"IF LV_MESSAGE IS NOT INITIAL", "LV_CODE = `PACKAGE_NOT_LISTED`", "ELSE",
 		"EVALUATE_CHECKS( EXPORTING IS_PARAMS = IS_PARAMS IV_NEW_REPO = LV_CREATED IMPORTING EV_CODE = LV_CODE EV_MESSAGE = LV_MESSAGE ET_DECISIONS = RS_RESULT-DECISIONS ET_ACCEPTED = RS_RESULT-ACCEPTED_DATA_LOSS ET_IGNORED = RS_RESULT-IGNORED_DATA_LOSS CHANGING CS_CHECKS = LS_CHECKS )",
 		"ENDIF",
+		// A refusal imports nothing: what it would accept is moved out of
+		// accepted_data_loss before anything is logged.
+		"IF LV_CODE IS NOT INITIAL", "RS_RESULT-WOULD_ACCEPT_DATA_LOSS = RS_RESULT-ACCEPTED_DATA_LOSS", "CLEAR RS_RESULT-ACCEPTED_DATA_LOSS", "ENDIF",
 		"LOOP AT RS_RESULT-ACCEPTED_DATA_LOSS INTO DATA(LS_ACCEPTED_LOG)", "APPEND VALUE #( TYPE = `W` *", "ENDLOOP",
+		"LOOP AT RS_RESULT-WOULD_ACCEPT_DATA_LOSS INTO DATA(LS_WOULD_LOG)", "APPEND VALUE #( TYPE = `I` TEXT = |WOULD ACCEPT DATA LOSS (IMPORT REFUSED): *", "ENDLOOP",
 		"LOOP AT RS_RESULT-IGNORED_DATA_LOSS INTO DATA(LV_IGNORED_LOG)", "APPEND VALUE #( TYPE = `I` *", "ENDLOOP",
 		"IF LV_CODE IS NOT INITIAL", "RS_RESULT-OUTCOME = `REFUSED`", "RS_RESULT-CODE = LV_CODE", "RS_RESULT-MESSAGE = *",
 		"IF LV_CREATED = ABAP_TRUE", "ZCL_ABAPGIT_REPO_SRV=>GET_INSTANCE( )->DELETE( LI_REPO )", "COMMIT WORK", "RS_RESULT-REPO_CREATED = ABAP_FALSE",
@@ -832,6 +836,15 @@ func checkGitPolicy(stmts []string) []string {
 		bad = append(bad, "abapGit loads a zip only in do_import, after zip_limits")
 	}
 
+	// The job log says "accepted" only for accepted_data_loss, which a
+	// refusal has emptied; would_accept_data_loss says "would accept".
+	jl := methodStatements(stmts, "JOB_LOG")
+	if seqAt(jl, "LOOP AT IS_RESULT-ACCEPTED_DATA_LOSS INTO DATA(LS_ACCEPTED)", "LV_LINE = |VSP ACCEPTED DATA LOSS *", "MESSAGE LV_LINE TYPE 'S'", "ENDLOOP",
+		"LOOP AT IS_RESULT-WOULD_ACCEPT_DATA_LOSS INTO DATA(LS_WOULD)", "LV_LINE = |VSP WOULD ACCEPT DATA LOSS *", "MESSAGE LV_LINE TYPE 'S'", "ENDLOOP") < 0 ||
+		strings.Count(strings.ToUpper(strings.Join(jl, "\n")), "ACCEPTED DATA LOSS") != 1 {
+		bad = append(bad, "job_log may say \"accepted data loss\" only for accepted_data_loss, and \"would accept\" for a refused import")
+	}
+
 	need("IMPORT_BEGIN", gitBeginPackages, "the target must be among the packages listed, each a package name")
 	need("IMPORT_BEGIN", gitBeginParams, "overwrite only on \"true\"")
 	need("IMPORT_BEGIN", gitBeginDataLoss, "accept_data_loss must be split and checked entry by entry: TABL ZNAME, no wildcard")
@@ -1052,6 +1065,10 @@ func TestGitServiceGuardBites(t *testing.T) {
 		"data loss (overwrite list): unlisted non-empty accepted": {"lv_over_has_rows = 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_over_ref ] )",
 			"lv_over_has_rows >= 0"},
 		"data loss: raw name in FROM": {"    DATA(lv_table) = CONV dd02l-tabname( lv_ddic_name ).", "    DATA(lv_table) = CONV dd02l-tabname( iv_name )."},
+		"data loss: refused import still accepted": {"          CLEAR rs_result-accepted_data_loss.\n", ""},
+		"data loss: refused import not reported": {"          rs_result-would_accept_data_loss = rs_result-accepted_data_loss.\n", ""},
+		"data loss: job log says accepted when refused": {"      lv_line = |VSP would accept data loss { ls_would-obj_type }",
+			"      lv_line = |VSP accepted data loss { ls_would-obj_type }"},
 		"data loss: entries left undecided": {"        <ls_loss_ok>-decision = 'Y'.", ""},
 		"data loss: wildcard override": {"      FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\\z' IN lv_accept.", "      FIND PCRE '^TABL Z[A-Z0-9_*]{1,29}\\z' IN lv_accept."},
 		"data loss: overwrite bypassed": {"              IF is_params-overwrite = abap_false.\n                ev_code = `OVERWRITE_REFUSED`.",

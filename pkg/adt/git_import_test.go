@@ -561,6 +561,34 @@ func TestStartGitImportCommitWithoutAnswer(t *testing.T) {
 	}
 }
 
+// A refused import accepted nothing: what it would have accepted comes in a
+// field of its own, never as accepted.
+func TestGitImportStatusRefusedWouldAccept(t *testing.T) {
+	ws := &fakeGitWS{status: []map[string]any{
+		{"job": "ZVSP_GIT_IMPORT", "job_count": "12345678", "job_found": true, "job_status": "F", "outcome": "done",
+			"result": map[string]any{
+				"outcome": "refused", "code": "DATA_LOSS", "package": "$ZDEMO",
+				"accepted_data_loss":     []map[string]any{},
+				"would_accept_data_loss": []map[string]any{{"obj_type": "TABL", "obj_name": " ZDEMO_EMPTY ", "reason": "empty table", "has_rows": false}},
+			}},
+	}}
+	cl := NewClient("http://sap.invalid", "TESTUSER", "pw")
+	st, err := cl.WaitGitImport(context.Background(), ws, "12345678")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := st.Result
+	if r == nil || r.Outcome != GitRefused || r.Code != "DATA_LOSS" {
+		t.Fatalf("result %+v", r)
+	}
+	if len(r.AcceptedDataLoss) != 0 {
+		t.Errorf("a refused import reports accepted data loss: %+v", r.AcceptedDataLoss)
+	}
+	if len(r.WouldAcceptDataLoss) != 1 || r.WouldAcceptDataLoss[0].ObjName != "ZDEMO_EMPTY" || r.WouldAcceptDataLoss[0].HasRows {
+		t.Errorf("would accept %+v", r.WouldAcceptDataLoss)
+	}
+}
+
 func TestGitImportStatusParsesTheResult(t *testing.T) {
 	ws := &fakeGitWS{status: []map[string]any{
 		{"job": "ZVSP_GIT_IMPORT", "job_count": "12345678", "job_found": true, "job_status": "R", "outcome": "pending"},

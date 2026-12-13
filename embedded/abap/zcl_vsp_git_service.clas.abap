@@ -136,6 +136,8 @@ CLASS zcl_vsp_git_service DEFINITION
         tadir        TYPE tt_tadir_row,
         decisions    TYPE tt_decision,
         accepted_data_loss TYPE tt_accepted_loss,
+        "! A refused import accepts nothing: what it would have accepted.
+        would_accept_data_loss TYPE tt_accepted_loss,
         ignored_data_loss TYPE string_table,
       END OF ty_result,
       tt_devclass TYPE STANDARD TABLE OF devclass WITH DEFAULT KEY.
@@ -1276,11 +1278,22 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
                                      et_ignored   = rs_result-ignored_data_loss
                            CHANGING  cs_checks    = ls_checks ).
         ENDIF.
+        " A refusal imports nothing, so nothing was accepted.
+        IF lv_code IS NOT INITIAL.
+          rs_result-would_accept_data_loss = rs_result-accepted_data_loss.
+          CLEAR rs_result-accepted_data_loss.
+        ENDIF.
         LOOP AT rs_result-accepted_data_loss INTO DATA(ls_accepted_log).
           APPEND VALUE #( type = `W`
                           text = |Accepted data loss: { ls_accepted_log-reason }|
                           obj_type = ls_accepted_log-obj_type
                           obj_name = ls_accepted_log-obj_name ) TO rs_result-log.
+        ENDLOOP.
+        LOOP AT rs_result-would_accept_data_loss INTO DATA(ls_would_log).
+          APPEND VALUE #( type = `I`
+                          text = |Would accept data loss (import refused): { ls_would_log-reason }|
+                          obj_type = ls_would_log-obj_type
+                          obj_name = ls_would_log-obj_name ) TO rs_result-log.
         ENDLOOP.
         LOOP AT rs_result-ignored_data_loss INTO DATA(lv_ignored_log).
           APPEND VALUE #( type = `I` text = |Ignored accept_data_loss entry { lv_ignored_log }: no data-loss warning|
@@ -1650,6 +1663,7 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
           lt_tadir TYPE string_table,
           lt_dec   TYPE string_table,
           lt_accepted TYPE string_table,
+          lt_would TYPE string_table,
           lt_ignored TYPE string_table.
 
     LOOP AT is_result-log INTO DATA(ls_log).
@@ -1686,6 +1700,14 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
         ( zcl_vsp_utils=>json_bool( iv_key = 'has_rows' iv_value = ls_accepted-has_rows ) )
       ) ) ) TO lt_accepted.
     ENDLOOP.
+    LOOP AT is_result-would_accept_data_loss INTO DATA(ls_would).
+      APPEND zcl_vsp_utils=>json_obj( zcl_vsp_utils=>json_join( VALUE #(
+        ( zcl_vsp_utils=>json_str( iv_key = 'obj_type' iv_value = ls_would-obj_type ) )
+        ( zcl_vsp_utils=>json_str( iv_key = 'obj_name' iv_value = ls_would-obj_name ) )
+        ( zcl_vsp_utils=>json_str( iv_key = 'reason' iv_value = ls_would-reason ) )
+        ( zcl_vsp_utils=>json_bool( iv_key = 'has_rows' iv_value = ls_would-has_rows ) )
+      ) ) ) TO lt_would.
+    ENDLOOP.
     LOOP AT is_result-ignored_data_loss INTO DATA(lv_ignored).
       APPEND |"{ zcl_vsp_utils=>escape_json( lv_ignored ) }"| TO lt_ignored.
     ENDLOOP.
@@ -1706,6 +1728,7 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
       ( |"tadir":{ zcl_vsp_utils=>json_arr( zcl_vsp_utils=>json_join( lt_tadir ) ) }| )
       ( |"decisions":{ zcl_vsp_utils=>json_arr( zcl_vsp_utils=>json_join( lt_dec ) ) }| )
       ( |"accepted_data_loss":{ zcl_vsp_utils=>json_arr( zcl_vsp_utils=>json_join( lt_accepted ) ) }| )
+      ( |"would_accept_data_loss":{ zcl_vsp_utils=>json_arr( zcl_vsp_utils=>json_join( lt_would ) ) }| )
       ( |"ignored_data_loss":{ zcl_vsp_utils=>json_arr( zcl_vsp_utils=>json_join( lt_ignored ) ) }| )
     ) ) ).
   ENDMETHOD.
@@ -1735,6 +1758,10 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
     ENDIF.
     LOOP AT is_result-accepted_data_loss INTO DATA(ls_accepted).
       lv_line = |VSP accepted data loss { ls_accepted-obj_type } { ls_accepted-obj_name }: { ls_accepted-reason }|.
+      MESSAGE lv_line TYPE 'S'.
+    ENDLOOP.
+    LOOP AT is_result-would_accept_data_loss INTO DATA(ls_would).
+      lv_line = |VSP would accept data loss { ls_would-obj_type } { ls_would-obj_name } (import refused): { ls_would-reason }|.
       MESSAGE lv_line TYPE 'S'.
     ENDLOOP.
     LOOP AT is_result-ignored_data_loss INTO DATA(lv_ignored).

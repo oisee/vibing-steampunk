@@ -827,7 +827,10 @@ type GitImportResult struct {
 	Tadir            []GitTadirRow         `json:"tadir"`
 	Decisions        []GitDecision         `json:"decisions,omitempty"`
 	AcceptedDataLoss []GitAcceptedDataLoss `json:"acceptedDataLoss"`
-	IgnoredDataLoss  []string              `json:"ignoredDataLoss"`
+	// WouldAcceptDataLoss: the import was refused, so nothing was accepted;
+	// these warnings would have been. AcceptedDataLoss is empty then.
+	WouldAcceptDataLoss []GitAcceptedDataLoss `json:"wouldAcceptDataLoss"`
+	IgnoredDataLoss     []string              `json:"ignoredDataLoss"`
 }
 
 // GitAcceptedDataLoss is one TABL whose data-loss warning was accepted.
@@ -873,13 +876,21 @@ type gitResultAnswer struct {
 		Action   string `json:"action"`
 		Decision string `json:"decision"`
 	} `json:"decisions"`
-	AcceptedDataLoss []struct {
-		ObjType string `json:"obj_type"`
-		ObjName string `json:"obj_name"`
-		Reason  string `json:"reason"`
-		HasRows bool   `json:"has_rows"`
-	} `json:"accepted_data_loss"`
-	IgnoredDataLoss []string `json:"ignored_data_loss"`
+	AcceptedDataLoss    []gitAcceptedAnswer `json:"accepted_data_loss"`
+	WouldAcceptDataLoss []gitAcceptedAnswer `json:"would_accept_data_loss"`
+	IgnoredDataLoss     []string            `json:"ignored_data_loss"`
+}
+
+type gitAcceptedAnswer struct {
+	ObjType string `json:"obj_type"`
+	ObjName string `json:"obj_name"`
+	Reason  string `json:"reason"`
+	HasRows bool   `json:"has_rows"`
+}
+
+func (d gitAcceptedAnswer) result() GitAcceptedDataLoss {
+	t := strings.TrimSpace
+	return GitAcceptedDataLoss{ObjType: t(d.ObjType), ObjName: t(d.ObjName), Reason: t(d.Reason), HasRows: d.HasRows}
 }
 
 func (a *gitResultAnswer) result() *GitImportResult {
@@ -887,7 +898,7 @@ func (a *gitResultAnswer) result() *GitImportResult {
 	r := &GitImportResult{Outcome: a.Outcome, Code: a.Code, Message: t(a.Message), System: a.System, Client: a.Client,
 		Package: t(a.Package), RepoKey: t(a.RepoKey), RepoName: t(a.RepoName), RepoCreated: a.RepoCreated, PackageCreated: a.PkgCreated,
 		Transport: t(a.Transport), InfoCount: a.InfoCount, Log: []GitLogLine{}, Tadir: []GitTadirRow{}, Decisions: []GitDecision{},
-		AcceptedDataLoss: []GitAcceptedDataLoss{}, IgnoredDataLoss: []string{}}
+		AcceptedDataLoss: []GitAcceptedDataLoss{}, WouldAcceptDataLoss: []GitAcceptedDataLoss{}, IgnoredDataLoss: []string{}}
 	for _, l := range a.Log {
 		r.Log = append(r.Log, GitLogLine{Type: t(l.Type), Text: t(l.Text), ObjType: t(l.ObjType), ObjName: t(l.ObjName)})
 	}
@@ -898,7 +909,10 @@ func (a *gitResultAnswer) result() *GitImportResult {
 		r.Decisions = append(r.Decisions, GitDecision{ObjType: t(d.ObjType), ObjName: t(d.ObjName), DevClass: t(d.DevClass), Action: d.Action, Decision: t(d.Decision)})
 	}
 	for _, d := range a.AcceptedDataLoss {
-		r.AcceptedDataLoss = append(r.AcceptedDataLoss, GitAcceptedDataLoss{ObjType: t(d.ObjType), ObjName: t(d.ObjName), Reason: t(d.Reason), HasRows: d.HasRows})
+		r.AcceptedDataLoss = append(r.AcceptedDataLoss, d.result())
+	}
+	for _, d := range a.WouldAcceptDataLoss {
+		r.WouldAcceptDataLoss = append(r.WouldAcceptDataLoss, d.result())
 	}
 	for _, d := range a.IgnoredDataLoss {
 		r.IgnoredDataLoss = append(r.IgnoredDataLoss, t(d))
