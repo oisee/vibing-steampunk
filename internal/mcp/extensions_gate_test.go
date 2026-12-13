@@ -132,7 +132,7 @@ func TestExtensionADTChecksDeclaredOperation(t *testing.T) {
 	// Another op is not affected by U.
 	e, _ = adtGate(t, Config{DisallowedOps: "U"}, mcpext.Mutate, adt.OpActivate)
 	if _, err := e.ADT(context.Background(), mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL,
-		Body: []byte(`<adtcore:objectReference adtcore:uri="` + gateObjectURL + `" adtcore:name="ZDEMO_REPORT"/>`)}); err != nil {
+		Body: []byte(`<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core"><adtcore:objectReference adtcore:uri="` + gateObjectURL + `" adtcore:name="ZDEMO_REPORT"/></adtcore:objectReferences>`)}); err != nil {
 		t.Errorf("activation with only U disallowed: %v", err)
 	}
 }
@@ -202,7 +202,15 @@ func TestExtensionWriteMustTargetItsObjectURL(t *testing.T) {
 		"a sibling sharing a prefix": {mcpext.Request{Method: "PUT", Path: gateObjectURL + "x/source/main", ObjectURL: gateObjectURL}, false},
 		"activation of the object":   {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL, Body: act(gateObjectURL)}, true},
 		"activation of another":      {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL, Body: act(gateObjectURL, other)}, false},
-		"activation naming nothing":  {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL}, false},
+		"single quotes, other prefix": {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL,
+			Body: []byte(`<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core" xmlns:a='http://www.sap.com/adt/core'><adtcore:objectReference adtcore:uri="` + gateObjectURL + `"/><a:objectReference a:uri='` + other + `'/></adtcore:objectReferences>`)}, false},
+		"uri outside the core namespace": {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL,
+			Body: []byte(`<x:objectReferences xmlns:x="urn:other" xmlns:adtcore="http://www.sap.com/adt/core"><x:objectReference x:uri="` + other + `" adtcore:uri="` + gateObjectURL + `"/></x:objectReferences>`)}, false},
+		"object reference without uri": {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL,
+			Body: []byte(`<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core"><adtcore:objectReference adtcore:uri="` + gateObjectURL + `"/><adtcore:objectReference adtcore:name="ZOTHER"/></adtcore:objectReferences>`)}, false},
+		"body that does not parse": {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL,
+			Body: []byte(`<adtcore:objectReference xmlns:adtcore="http://www.sap.com/adt/core" adtcore:uri="` + gateObjectURL + `"`)}, false},
+		"activation naming nothing": {mcpext.Request{Method: "POST", Path: "/sap/bc/adt/activation", ObjectURL: gateObjectURL}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, sap := adtGate(t, Config{AllowedPackages: []string{"$TMP"}}, mcpext.Mutate, adt.OpUpdate)

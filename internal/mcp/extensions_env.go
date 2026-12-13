@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"bytes"
+	"encoding/xml"
 	"fmt"
-	"html"
+	"io"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 
 	openrfc "github.com/oisee/open-rfc-go/rfc"
@@ -136,13 +137,13 @@ func checkWriteTarget(req mcpext.Request) error {
 		return fmt.Errorf("extension ADT ObjectURL: %w", err)
 	}
 	if req.Path == extensionActivationPath {
-		uris := activationURIs.FindAllSubmatch(req.Body, -1)
-		if len(uris) == 0 {
-			return fmt.Errorf("extension ADT activation names no object (adtcore:uri) to check against ObjectURL %s", obj)
+		uris, err := activationURIs(req.Body)
+		if err != nil {
+			return fmt.Errorf("extension ADT activation: %w", err)
 		}
-		for _, m := range uris {
-			if !underObject(html.UnescapeString(string(m[1])), obj) {
-				return fmt.Errorf("extension ADT activation of %s is not under ObjectURL %s", m[1], obj)
+		for _, u := range uris {
+			if !underObject(u, obj) {
+				return fmt.Errorf("extension ADT activation of %s is not under ObjectURL %s", u, obj)
 			}
 		}
 		return nil
@@ -155,7 +156,48 @@ func checkWriteTarget(req mcpext.Request) error {
 
 const extensionActivationPath = "/sap/bc/adt/activation"
 
-var activationURIs = regexp.MustCompile(`adtcore:uri\s*=\s*"([^"]*)"`)
+const adtCoreNS = "http://www.sap.com/adt/core"
+
+// activationURIs reads the objects an activation body names: every uri
+// attribute in the ADT core namespace, whatever its prefix or quoting. A body
+// that does not parse, a uri attribute outside that namespace, an object
+// reference without one, or a body naming nothing is refused: what cannot be
+// checked is not sent.
+func activationURIs(body []byte) ([]string, error) {
+	dec := xml.NewDecoder(bytes.NewReader(body))
+	var uris []string
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("the body does not parse as XML: %w", err)
+		}
+		el, ok := tok.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		found := false
+		for _, at := range el.Attr {
+			if !strings.EqualFold(at.Name.Local, "uri") {
+				continue
+			}
+			if at.Name.Space != adtCoreNS {
+				return nil, fmt.Errorf("uri attribute %q of <%s> is not in the ADT core namespace, so it cannot be checked", at.Name.Space+":"+at.Name.Local, el.Name.Local)
+			}
+			uris = append(uris, at.Value)
+			found = true
+		}
+		if strings.EqualFold(el.Name.Local, "objectReference") && !found {
+			return nil, fmt.Errorf("an objectReference names no adtcore:uri, so it cannot be checked")
+		}
+	}
+	if len(uris) == 0 {
+		return nil, fmt.Errorf("the body names no object (adtcore:uri) to check against ObjectURL")
+	}
+	return uris, nil
+}
 
 // underObject reports whether path is obj or below it. ADT object URLs are
 // compared without case: SAP lower-cases names in them, callers do not
