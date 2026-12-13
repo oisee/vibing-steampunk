@@ -23,8 +23,9 @@ const (
 	ObjectTypeTable         CreatableObjectType = "TABL/DT"
 	ObjectTypePackage       CreatableObjectType = "DEVC/K"
 	ObjectTypeMessageClass  CreatableObjectType = "MSAG/N"
-	// RAP object types (read-only via ADT, created via RAP generators)
+	// RAP object types
 	ObjectTypeDDLS CreatableObjectType = "DDLS/DF"  // CDS DDL Source
+	ObjectTypeDDLX CreatableObjectType = "DDLX/EX"  // CDS Metadata Extension
 	ObjectTypeBDEF CreatableObjectType = "BDEF/BDO" // Behavior Definition
 	ObjectTypeSRVD CreatableObjectType = "SRVD/SRV" // Service Definition
 	ObjectTypeSRVB CreatableObjectType = "SRVB/SVB" // Service Binding
@@ -151,6 +152,11 @@ var objectTypes = map[CreatableObjectType]objectTypeInfo{
 		rootName:     "ddl:ddlSource",
 		namespace:    `xmlns:ddl="http://www.sap.com/adt/ddic/ddlsources"`,
 	},
+	ObjectTypeDDLX: {
+		creationPath: "/sap/bc/adt/ddic/ddlx/sources",
+		rootName:     "ddlx:ddlxSource",
+		namespace:    `xmlns:ddlx="http://www.sap.com/adt/ddic/ddlxsources"`,
+	},
 	ObjectTypeBDEF: {
 		creationPath: "/sap/bc/adt/bo/behaviordefinitions",
 		rootName:     "bdef:behaviorDefinition",
@@ -257,6 +263,11 @@ func (c *Client) CreateObject(ctx context.Context, opts CreateObjectOptions) err
 
 	// BDEF requires specific content type
 	contentType := "application/*"
+	accept := ""
+	if opts.ObjectType == ObjectTypeDDLX {
+		contentType = "application/vnd.sap.adt.ddic.ddlx.v1+xml"
+		accept = contentType
+	}
 	if opts.ObjectType == ObjectTypeBDEF {
 		contentType = "application/vnd.sap.adt.blues.v1+xml"
 	}
@@ -274,6 +285,7 @@ func (c *Client) CreateObject(ctx context.Context, opts CreateObjectOptions) err
 		Query:       params,
 		Body:        []byte(body),
 		ContentType: contentType,
+		Accept:      accept,
 	})
 
 	// If we hit a lock conflict, try to clean up orphan lock and retry once
@@ -289,6 +301,7 @@ func (c *Client) CreateObject(ctx context.Context, opts CreateObjectOptions) err
 				Query:       params,
 				Body:        []byte(body),
 				ContentType: contentType,
+				Accept:      accept,
 			})
 		}
 	}

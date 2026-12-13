@@ -14,12 +14,14 @@ These tools replace 11 granular read/write operations with intelligent parameter
 
 | Tool | Description | Mode |
 |------|-------------|------|
-| `GetSource` | Unified read for any ABAP source. Parameters: `type` (PROG/CLAS/INTF/FUNC/FUGR/INCL/DDLS/VIEW/BDEF/SRVD/SRVB/MSAG), `name`, optional `parent` (for FUNC), optional `include` (for CLAS). | Focused |
-| `WriteSource` | Unified write with auto-upsert. Parameters: `type` (PROG/CLAS/INTF/DDLS/BDEF/SRVD), `name`, `source`, `mode`, `options`. Supports create and update for classic ABAP and RAP types. | Focused |
+| `GetSource` | Unified read for any ABAP source. Parameters: `type` (PROG/CLAS/INTF/FUNC/FUGR/INCL/DDLS/DDLX/VIEW/BDEF/SRVD/SRVB/MSAG), `name`, optional `parent` (for FUNC), optional `include` (for CLAS). | Focused |
+| `WriteSource` | Unified write with auto-upsert. Parameters: `type` (PROG/CLAS/INTF/DDLS/DDLX/BDEF/SRVD), `name`, `source`, `mode`, `options`. Supports create and update for classic ABAP and RAP types. | Focused |
 
 **Benefits:** 70% token reduction, simplified tool selection, extensible for new types.
 
-**RAP Support (NEW):** WriteSource now supports creating and updating CDS views (DDLS), behavior definitions (BDEF), and service definitions (SRVD).
+**RAP Support (NEW):** WriteSource now supports creating and updating CDS views (DDLS), CDS metadata extensions (DDLX), behavior definitions (BDEF), and service definitions (SRVD).
+
+DDLX creation checks the proposed source against the inactive version; updates check the active version. If SAP does not process the check, WriteSource stops before saving the source. A failed create can leave an inactive shell, and a failed activation can leave saved inactive source; inspect the object before retrying.
 
 **Guarded updates:** Call `GetSource(include_hash=true)` to receive `{source, sourceHash}`. Supply that hash as `expected_source_hash` to `WriteSource`, `EditSource`, `ImportFromFile`, or `DeployFromFile`; VSP checks it again after acquiring the write lock and rejects `SOURCE_DRIFT` rather than overwriting another editor's work. Guarded successes include the requested target and verified read-back hashes.
 
@@ -135,13 +137,14 @@ These tools replace 11 granular read/write operations with intelligent parameter
 |------|-------------|------|
 | `LockObject` | Acquire edit lock | Focused |
 | `UnlockObject` | Release edit lock | Focused |
-| `CreateObject` | Create new object (program, class, interface, include, function group, function module, package, **DDLS, BDEF, SRVD, SRVB**) | Expert |
+| `CreateObject` | Create new object (program, class, interface, include, function group, function module, package, **DDLS, DDLX, BDEF, SRVD, SRVB**) | Expert |
 | `UpdateSource` | Write source code | Expert |
 | `DeleteObject` | Delete an object | Expert |
 
 **RAP Object Creation (NEW):** CreateObject now supports:
 - `DDLS/DF` - CDS DDL Source (view definitions)
 - `BDEF/BDO` - Behavior Definition
+- `DDLX/EX` - CDS Metadata Extension
 - `SRVD/SRV` - Service Definition
 - `SRVB/SVB` - Service Binding (requires `service_definition`, optional `binding_version`, `binding_category`)
 

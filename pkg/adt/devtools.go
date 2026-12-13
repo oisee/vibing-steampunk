@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -30,9 +31,29 @@ type SyntaxCheckResult struct {
 // pass the include URL directly - no /source/main suffix will be added.
 // content is the source code to check
 func (c *Client) SyntaxCheck(ctx context.Context, objectURL string, content string) ([]SyntaxCheckResult, error) {
-	body, err := c.postCheckRun(ctx, objectURL, content)
+	results, err := c.syntaxCheckVersion(ctx, objectURL, content, "active")
+	var notProcessed *checkRunNotProcessedError
+	if strings.HasPrefix(objectURL, "/sap/bc/adt/ddic/ddlx/sources/") &&
+		((errors.As(err, &notProcessed) && strings.EqualFold(notProcessed.status, "notProcessed")) ||
+			IsNotFoundError(err)) {
+		// An inactive-only extension can remain after creation or a failed
+		// activation. The same proposed source must still pass a processed check.
+		return c.syntaxCheckVersion(ctx, objectURL, content, "inactive")
+	}
+	return results, err
+}
+
+// syntaxCheckVersion selects the repository version for the supplied source check.
+// DDLX needs an explicit version and must not mistake an unprocessed report for success.
+func (c *Client) syntaxCheckVersion(ctx context.Context, objectURL, content, version string) ([]SyntaxCheckResult, error) {
+	body, err := c.postCheckRunVersion(ctx, objectURL, content, version)
 	if err != nil {
 		return nil, fmt.Errorf("syntax check failed: %w", err)
+	}
+	if strings.HasPrefix(objectURL, "/sap/bc/adt/ddic/ddlx/sources/") {
+		if err := checkRunProcessed(body); err != nil {
+			return nil, err
+		}
 	}
 	return parseSyntaxCheckResults(body)
 }
@@ -40,6 +61,11 @@ func (c *Client) SyntaxCheck(ctx context.Context, objectURL string, content stri
 // postCheckRun sends content to the ABAP check run for objectURL and returns
 // SAP's answer. The content is checked, not saved.
 func (c *Client) postCheckRun(ctx context.Context, objectURL string, content string) ([]byte, error) {
+	return c.postCheckRunVersion(ctx, objectURL, content, "active")
+}
+
+// postCheckRunVersion checks supplied content against the named repository version.
+func (c *Client) postCheckRunVersion(ctx context.Context, objectURL, content, version string) ([]byte, error) {
 	// Build the request body
 	// The checkObject URI identifies the object being checked (no /source/main needed).
 	// The artifact URI identifies the source location:
@@ -59,14 +85,14 @@ func (c *Client) postCheckRun(ctx context.Context, objectURL string, content str
 
 	body := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <chkrun:checkObjectList xmlns:chkrun="http://www.sap.com/adt/checkrun" xmlns:adtcore="http://www.sap.com/adt/core">
-  <chkrun:checkObject adtcore:uri="%s" chkrun:version="active">
+  <chkrun:checkObject adtcore:uri="%s" chkrun:version="%s">
     <chkrun:artifacts>
       <chkrun:artifact chkrun:contentType="text/plain; charset=utf-8" chkrun:uri="%s">
         <chkrun:content>%s</chkrun:content>
       </chkrun:artifact>
     </chkrun:artifacts>
   </chkrun:checkObject>
-</chkrun:checkObjectList>`, checkObjectURI, artifactURI, encodedContent)
+</chkrun:checkObjectList>`, checkObjectURI, version, artifactURI, encodedContent)
 
 	resp, err := c.transport.Request(ctx, "/sap/bc/adt/checkruns?reporters=abapCheckRun", &RequestOptions{
 		Method:      http.MethodPost,

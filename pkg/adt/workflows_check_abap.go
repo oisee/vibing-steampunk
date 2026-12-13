@@ -173,10 +173,21 @@ func checkRunProcessed(data []byte) error {
 			return errors.New("syntax check report has no status, so the code cannot be shown to have been checked")
 		}
 		if !strings.EqualFold(r.Status, "processed") {
-			return fmt.Errorf("SAP did not check the code (status %s): %s", r.Status, r.StatusText)
+			return &checkRunNotProcessedError{status: r.Status, text: r.StatusText}
 		}
 	}
 	return nil
+}
+
+// checkRunNotProcessedError reports a check report SAP answered but did not
+// run, so callers can tell "not checked yet" from a real syntax failure.
+type checkRunNotProcessedError struct {
+	status string
+	text   string
+}
+
+func (e *checkRunNotProcessedError) Error() string {
+	return fmt.Sprintf("SAP did not check the code (status %s): %s", e.status, e.text)
 }
 
 // checkABAPFindings places syntax check messages in the caller's snippet.

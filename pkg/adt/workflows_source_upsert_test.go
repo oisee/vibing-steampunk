@@ -69,14 +69,14 @@ func TestUpsertDistinguishesAbsentFromUnanswered(t *testing.T) {
 }
 
 // The fix is only worth having if it holds for every type that has a probe,
-// and there are eight of them. One case per type, because the switch is eight
-// separate lines and a fix applied to seven of them is the same defect.
+// and there are nine of them. One case per type, because the switch is nine
+// separate lines and a fix applied to eight of them is the same defect.
 //
-// FUNC is the ninth writable type and is absent here on purpose: WriteSource
+// FUNC is a separate writable type and is absent here on purpose: WriteSource
 // resolves a function module's group before it gets anywhere near the existence
 // check, so a probe failure is not a state it can reach.
 func TestNoAnswerRefusesToGuessForEveryProbedType(t *testing.T) {
-	for _, objType := range []string{"PROG", "CLAS", "INTF", "DDLS", "BDEF", "SRVD", "SRVB", "TABL"} {
+	for _, objType := range []string{"PROG", "CLAS", "INTF", "DDLS", "DDLX", "BDEF", "SRVD", "SRVB", "TABL"} {
 		t.Run(objType, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusInternalServerError)

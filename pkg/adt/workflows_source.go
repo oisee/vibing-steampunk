@@ -36,6 +36,7 @@ type GetSourceOptions struct {
 //   - FUGR: Function groups (name = function group name)
 //   - INCL: Includes (name = include name)
 //   - DDLS: CDS DDL sources (name = DDL source name)
+//   - DDLX: CDS metadata extensions (name = metadata extension name)
 //   - VIEW: DDIC database views (name = view name) - classic SE11 views
 //   - BDEF: Behavior Definitions (name = BDEF name) - RAP behavior implementation
 //   - SRVD: Service Definitions (name = SRVD name) - RAP service exposure
@@ -100,6 +101,9 @@ func (c *Client) GetSource(ctx context.Context, objectType, name string, opts *G
 	case "DDLS":
 		return c.GetDDLS(ctx, name)
 
+	case "DDLX":
+		return c.GetDDLX(ctx, name)
+
 	case "VIEW":
 		return c.GetView(ctx, name)
 
@@ -140,7 +144,7 @@ func (c *Client) GetSource(ctx context.Context, objectType, name string, opts *G
 		return c.GetEnhancement(ctx, name)
 
 	default:
-		return "", fmt.Errorf("unsupported object type: %s (supported: PROG, CLAS, INTF, FUNC, FUGR, INCL, DDLS, VIEW, BDEF, SRVD, SRVB, MSAG, ENHO)", objectType)
+		return "", fmt.Errorf("unsupported object type: %s (supported: PROG, CLAS, INTF, FUNC, FUGR, INCL, DDLS, DDLX, VIEW, BDEF, SRVD, SRVB, MSAG, ENHO)", objectType)
 	}
 }
 
@@ -328,10 +332,10 @@ func (c *Client) WriteSource(ctx context.Context, objectType, name, source strin
 
 	// Validate object type
 	switch objectType {
-	case "PROG", "CLAS", "INTF", "INCL", "DDLS", "BDEF", "SRVD", "SRVB", "TABL":
+	case "PROG", "CLAS", "INTF", "INCL", "DDLS", "DDLX", "BDEF", "SRVD", "SRVB", "TABL":
 		// Supported types
 	default:
-		result.Message = fmt.Sprintf("Unsupported object type: %s (supported: PROG, CLAS, INTF, FUNC, INCL, DDLS, BDEF, SRVD, SRVB, TABL)", objectType)
+		result.Message = fmt.Sprintf("Unsupported object type: %s (supported: PROG, CLAS, INTF, FUNC, INCL, DDLS, DDLX, BDEF, SRVD, SRVB, TABL)", objectType)
 		return result, nil
 	}
 
@@ -396,6 +400,16 @@ func (c *Client) WriteSource(ctx context.Context, objectType, name, source strin
 			_, probeErr = c.GetInclude(ctx, name)
 		case "DDLS":
 			_, probeErr = c.GetDDLS(ctx, name)
+		case "DDLX":
+			_, probeErr = c.GetDDLX(ctx, name)
+			if IsNotFoundError(probeErr) {
+				// An inactive shell may have no active source to read. Probe
+				// its repository metadata before treating the object as absent.
+				exists, err := c.objectExistsByURL(ctx, GetObjectURL(ObjectTypeDDLX, name, "")+"?version=inactive")
+				if exists || err != nil {
+					probeErr = err
+				}
+			}
 		case "BDEF":
 			_, probeErr = c.GetBDEF(ctx, name)
 		case "SRVD":
@@ -516,6 +530,8 @@ func writeSourceUpdateObjectURL(objectType, name string) (string, bool) {
 		return fmt.Sprintf("/sap/bc/adt/programs/includes/%s", url.PathEscape(name)), true
 	case "DDLS":
 		return GetObjectURL(ObjectTypeDDLS, name, ""), true
+	case "DDLX":
+		return GetObjectURL(ObjectTypeDDLX, name, ""), true
 	case "BDEF":
 		return GetObjectURL(ObjectTypeBDEF, name, ""), true
 	case "SRVD":
@@ -750,7 +766,7 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 
 		return result, nil
 
-	case "DDLS", "BDEF", "SRVD":
+	case "DDLS", "DDLX", "BDEF", "SRVD":
 		// Get object type and URL
 		var objType CreatableObjectType
 		var objectURL string
@@ -758,6 +774,9 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 		case "DDLS":
 			objType = ObjectTypeDDLS
 			objectURL = GetObjectURL(ObjectTypeDDLS, name, "")
+		case "DDLX":
+			objType = ObjectTypeDDLX
+			objectURL = GetObjectURL(ObjectTypeDDLX, name, "")
 		case "BDEF":
 			objType = ObjectTypeBDEF
 			objectURL = GetObjectURL(ObjectTypeBDEF, name, "")
@@ -793,7 +812,7 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 		result.Transport, result.TransportNote = opts.Transport, chosen.Reason
 
 		// Created in opts.Package, which CreateObject checked against the
-		// whitelist. Both branches below (BDEF shell fill, DDLS/SRVD source
+		// whitelist. Both branches below (BDEF shell fill, DDLS/DDLX/SRVD source
 		// write) then lock and call UpdateSource; without this mark each would
 		// resolve the package again mid-window and lose the handle (#91).
 		ctx = withMutationPackageChecked(ctx, objectURL)
@@ -844,8 +863,13 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 			return result, nil
 		}
 
-		// Syntax check (for DDLS, SRVD)
-		syntaxErrors, err := c.SyntaxCheck(ctx, objectURL, source)
+		// A newly created DDLX shell has no active version yet. Check the
+		// supplied source against the inactive version instead.
+		checkVersion := "active"
+		if objectType == "DDLX" {
+			checkVersion = "inactive"
+		}
+		syntaxErrors, err := c.syntaxCheckVersion(ctx, objectURL, source, checkVersion)
 		if err != nil {
 			result.Message = fmt.Sprintf("Syntax check failed: %v", err)
 			return result, nil
@@ -871,8 +895,20 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 		held := c.holdLock(objectURL, lock.LockHandle)
 		defer held.releaseOnReturn(ctx, &result.Message)
 
+		// A DDLX lock may return a request even when none was supplied.
+		// Apply the same transport gate used by the update workflow.
+		transport := opts.Transport
+		if objectType == "DDLX" {
+			transport, err = c.resolveWriteTransport(opts.Transport, lock.CorrNr, "WriteSource(DDLX)")
+			if err != nil {
+				result.Message = fmt.Sprintf("Transportable-edit check failed: %v", err)
+				return result, nil
+			}
+			result.Transport = transport
+		}
+
 		// Update source
-		err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, opts.Transport)
+		err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, transport)
 		if err != nil {
 			result.Message = fmt.Sprintf("Failed to update source: %v", err)
 			return result, nil
@@ -1219,12 +1255,14 @@ func (c *Client) writeSourceUpdate(ctx context.Context, objectType, name, source
 
 		return result, nil
 
-	case "DDLS", "BDEF", "SRVD", "TABL":
+	case "DDLS", "DDLX", "BDEF", "SRVD", "TABL":
 		// Get object URL
 		var objectURL string
 		switch objectType {
 		case "DDLS":
 			objectURL = GetObjectURL(ObjectTypeDDLS, name, "")
+		case "DDLX":
+			objectURL = GetObjectURL(ObjectTypeDDLX, name, "")
 		case "BDEF":
 			objectURL = GetObjectURL(ObjectTypeBDEF, name, "")
 		case "SRVD":
