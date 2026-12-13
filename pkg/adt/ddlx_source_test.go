@@ -182,3 +182,12 @@ func TestDDLXUpdateTransportLockAndUnlockAfterFailure(t *testing.T) {
 	}
 	assertWindowStateful(t, calls, lockAt, putAt)
 }
+
+// A namespaced DDLX name keeps its slashes escaped in the URL, the same as a
+// DDLS: an unescaped /DMO/ would address a different resource.
+func TestDDLXNamespacedNameIsEscaped(t *testing.T) {
+	got := GetObjectURL(ObjectTypeDDLX, "/DMO/C_X", "")
+	if want := "/sap/bc/adt/ddic/ddlx/sources/%2Fdmo%2Fc_x"; got != want {
+		t.Fatalf("GetObjectURL(DDLX, /DMO/C_X) = %q, want %q", got, want)
+	}
+}
