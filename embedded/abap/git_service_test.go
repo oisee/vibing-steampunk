@@ -66,6 +66,7 @@ var gitAllowedWrites = map[string]bool{
 	"DELETE FROM DATABASE INDX(ZV) ID LV_KEY":                                              true,
 	"DELETE FROM INDX WHERE RELID = 'ZV' AND SRTFD LIKE 'VSPGITR%' AND AEDAT < @LV_CUTOFF": true,
 	"DELETE ADJACENT DUPLICATES FROM RT_PACKAGES":                                          true,
+	"DELETE ADJACENT DUPLICATES FROM LT_ACCEPT":                                            true,
 }
 
 // normStmt upper-cases a statement and folds its whitespace, as
@@ -231,8 +232,12 @@ var (
 		{"IF CS_CHECKS-DEPENDENCIES-MET = 'N'", "EV_CODE = `DEPENDENCIES_NOT_MET`", "EV_MESSAGE = *", "RETURN", "ENDIF"},
 		{"IF CS_CHECKS-WARNING_PACKAGE IS NOT INITIAL", "LOOP AT CS_CHECKS-WARNING_PACKAGE INTO DATA(LS_PKG)", "APPEND *", "ENDLOOP",
 			"EV_CODE = `PACKAGE_CONFLICT`", "EV_MESSAGE = *", "RETURN", "ENDIF"},
-		{"IF CS_CHECKS-DATA_LOSS IS NOT INITIAL", "LOOP AT CS_CHECKS-DATA_LOSS INTO DATA(LS_LOSS)", "APPEND *", "ENDLOOP",
-			"EV_CODE = `DATA_LOSS`", "EV_MESSAGE = *", "RETURN", "ENDIF"},
+		{"IF CS_CHECKS-DATA_LOSS IS NOT INITIAL", "LOOP AT CS_CHECKS-DATA_LOSS INTO DATA(LS_LOSS)", "DATA(LV_LOSS_REF) = *",
+			"IF LS_LOSS-OBJ_TYPE = 'TABL'", "DATA(LV_LOSS_ROWS) = DATA_LOSS_ROW_COUNT( CONV #( LS_LOSS-OBJ_NAME ) )",
+			"IF LV_LOSS_ROWS >= 0 AND ( LV_LOSS_ROWS = 0 OR LINE_EXISTS( IS_PARAMS-ACCEPT_DATA_LOSS[ TABLE_LINE = LV_LOSS_REF ] ) )",
+			"APPEND VALUE #( OBJ_TYPE = `TABL` *", "CONTINUE", "ENDIF", "ENDIF", "APPEND LV_LOSS_REF TO LT_REFUSED", "ENDLOOP",
+			"IF LT_REFUSED IS NOT INITIAL", "EV_CODE = `DATA_LOSS`", "EV_MESSAGE = *", "RETURN", "ENDIF",
+			"LOOP AT CS_CHECKS-DATA_LOSS ASSIGNING FIELD-SYMBOL(<LS_LOSS_OK>)", "<LS_LOSS_OK>-DECISION = 'Y'", "ENDLOOP", "ENDIF"},
 		{"IF CS_CHECKS-CUSTOMIZING-REQUIRED = ABAP_TRUE", "EV_CODE = `CUSTOMIZING_NOT_SUPPORTED`", "EV_MESSAGE = *", "RETURN", "ENDIF"},
 	}
 	// The one exemption from overwrite: the target package's own entry,
@@ -314,8 +319,10 @@ var (
 	gitImportChecks = []string{
 		"LV_MESSAGE = CHECK_PACKAGES( II_REPO = LI_REPO IT_FILES = LT_FILES IS_PARAMS = IS_PARAMS )",
 		"IF LV_MESSAGE IS NOT INITIAL", "LV_CODE = `PACKAGE_NOT_LISTED`", "ELSE",
-		"EVALUATE_CHECKS( EXPORTING IS_PARAMS = IS_PARAMS IV_NEW_REPO = LV_CREATED IMPORTING EV_CODE = LV_CODE EV_MESSAGE = LV_MESSAGE ET_DECISIONS = RS_RESULT-DECISIONS CHANGING CS_CHECKS = LS_CHECKS )",
+		"EVALUATE_CHECKS( EXPORTING IS_PARAMS = IS_PARAMS IV_NEW_REPO = LV_CREATED IMPORTING EV_CODE = LV_CODE EV_MESSAGE = LV_MESSAGE ET_DECISIONS = RS_RESULT-DECISIONS ET_ACCEPTED = RS_RESULT-ACCEPTED_DATA_LOSS ET_IGNORED = RS_RESULT-IGNORED_DATA_LOSS CHANGING CS_CHECKS = LS_CHECKS )",
 		"ENDIF",
+		"LOOP AT RS_RESULT-ACCEPTED_DATA_LOSS INTO DATA(LS_ACCEPTED_LOG)", "APPEND VALUE #( TYPE = `W` *", "ENDLOOP",
+		"LOOP AT RS_RESULT-IGNORED_DATA_LOSS INTO DATA(LV_IGNORED_LOG)", "APPEND VALUE #( TYPE = `I` *", "ENDLOOP",
 		"IF LV_CODE IS NOT INITIAL", "RS_RESULT-OUTCOME = `REFUSED`", "RS_RESULT-CODE = LV_CODE", "RS_RESULT-MESSAGE = *",
 		"IF LV_CREATED = ABAP_TRUE", "ZCL_ABAPGIT_REPO_SRV=>GET_INSTANCE( )->DELETE( LI_REPO )", "COMMIT WORK", "RS_RESULT-REPO_CREATED = ABAP_FALSE",
 		"RS_RESULT-MESSAGE = *", "CLEAR RS_RESULT-REPO_KEY", "ENDIF",
@@ -340,7 +347,15 @@ var (
 		"DATA(LV_PARAMS) = IS_MESSAGE-PARAMS",
 	}
 	gitBeginParams = []string{
-		"LS_PARAMS = VALUE #( PACKAGE = LV_PACKAGE REPO_NAME = LV_REPO_NAME OVERWRITE = XSDBOOL( LV_OVERWRITE = 'TRUE' ) TRANSPORT = LV_TRANSPORT PACKAGES = LV_PACKAGES )",
+		"LS_PARAMS = VALUE #( PACKAGE = LV_PACKAGE REPO_NAME = LV_REPO_NAME OVERWRITE = XSDBOOL( LV_OVERWRITE = 'TRUE' ) TRANSPORT = LV_TRANSPORT PACKAGES = LV_PACKAGES ACCEPT_DATA_LOSS = LT_ACCEPT )",
+	}
+	gitBeginDataLoss = []string{
+		"DATA LT_ACCEPT TYPE STRING_TABLE",
+		"DATA(LV_ACCEPT_RAW) = TO_UPPER( ZCL_VSP_UTILS=>EXTRACT_PARAM( IV_PARAMS = LV_PARAMS IV_NAME = 'ACCEPT_DATA_LOSS' ) )",
+		"IF LV_ACCEPT_RAW IS NOT INITIAL", "SPLIT LV_ACCEPT_RAW AT ',' INTO TABLE LT_ACCEPT", "ENDIF",
+		"LOOP AT LT_ACCEPT INTO DATA(LV_ACCEPT)",
+		"FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\\Z' IN LV_ACCEPT", "IF SY-SUBRC <> 0",
+		"RS_RESPONSE = ERR( IV_ID = IS_MESSAGE-ID IV_CODE = 'INVALID_PARAM' *", "RETURN", "ENDIF", "ENDLOOP",
 	}
 
 	// import_commit: the size and the SHA-256 declared at begin, then the
@@ -714,9 +729,50 @@ func checkGitPolicy(stmts []string) []string {
 		bad = append(bad, "an existing object may be changed only with overwrite = true")
 	}
 	for w, code := range map[string]string{"WHEN LC_NO_SUPPORT": "UNSUPPORTED_OBJECT", "WHEN LC_PACKMOVE": "PACKAGE_CONFLICT",
-		"WHEN LC_DATA_LOSS": "DATA_LOSS", "WHEN OTHERS": "UNKNOWN_ACTION"} {
+		"WHEN OTHERS": "UNKNOWN_ACTION"} {
 		if b := branch[w]; seqAt(b, "EV_CODE = `"+code+"`", "EV_MESSAGE = *", "RETURN") < 0 || strings.Contains(strings.Join(b, "\n"), "DECISION = 'Y'") {
 			bad = append(bad, w+" must refuse the import ("+code+")")
+		}
+	}
+	if b := branch["WHEN LC_DATA_LOSS"]; seqAt(b,
+		"DATA(LV_OVER_REF) = *", "IF <LS_OVER>-OBJ_TYPE = 'TABL'", "DATA(LV_OVER_ROWS) = DATA_LOSS_ROW_COUNT( CONV #( <LS_OVER>-OBJ_NAME ) )",
+		"IF LV_OVER_ROWS >= 0 AND ( LV_OVER_ROWS = 0 OR LINE_EXISTS( IS_PARAMS-ACCEPT_DATA_LOSS[ TABLE_LINE = LV_OVER_REF ] ) )",
+		"IF IS_PARAMS-OVERWRITE = ABAP_FALSE", "EV_CODE = `OVERWRITE_REFUSED`", "EV_MESSAGE = *", "RETURN", "ENDIF",
+		"<LS_OVER>-DECISION = 'Y'", "LS_DECISION-ACTION = `DATA_LOSS`", "IF NOT LINE_EXISTS( ET_ACCEPTED[ OBJ_TYPE = `TABL` OBJ_NAME = <LS_OVER>-OBJ_NAME ] )",
+		"APPEND VALUE #( OBJ_TYPE = `TABL` *", "ENDIF", "LS_DECISION-DECISION = <LS_OVER>-DECISION", "APPEND LS_DECISION TO ET_DECISIONS", "CONTINUE", "ENDIF", "ENDIF",
+		"EV_CODE = `DATA_LOSS`", "EV_MESSAGE = *", "RETURN") < 0 {
+		bad = append(bad, "WHEN LC_DATA_LOSS must refuse non-TABL, non-empty unlisted, or invalid tables")
+	}
+	count := methodStatements(stmts, "DATA_LOSS_ROW_COUNT")
+	if seqAt(count,
+		"RV_COUNT = -1", "FIND PCRE *", "IF SY-SUBRC <> 0", "RETURN", "ENDIF",
+		"SELECT SINGLE OBJ_NAME FROM TADIR INTO @DATA(LV_TADIR_NAME) WHERE PGMID = 'R3TR' AND OBJECT = 'TABL' AND OBJ_NAME = @IV_NAME AND DELFLAG = @SPACE",
+		"IF SY-SUBRC <> 0", "RETURN", "ENDIF",
+		"SELECT SINGLE TABNAME, CLIDEP FROM DD02L INTO ( @DATA(LV_DDIC_NAME), @DATA(LV_CLIDEP) ) WHERE TABNAME = @IV_NAME AND AS4LOCAL = 'A' AND TABCLASS = 'TRANSP'",
+		"IF SY-SUBRC <> 0", "RETURN", "ENDIF",
+		"DATA(LV_TABLE) = CONV DD02L-TABNAME( LV_DDIC_NAME )", "TRY", "IF LV_CLIDEP = ABAP_TRUE",
+		"SELECT COUNT(*) FROM (LV_TABLE) CLIENT SPECIFIED UP TO 1 ROWS INTO @RV_COUNT", "ELSE",
+		"SELECT COUNT(*) FROM (LV_TABLE) UP TO 1 ROWS INTO @RV_COUNT", "ENDIF", "CATCH CX_ROOT", "RV_COUNT = -1", "ENDTRY") < 0 {
+		bad = append(bad, "data_loss_row_count must validate TADIR and DD02L before the bounded dynamic SELECT")
+	}
+	// A dynamic FROM takes only DD02L's validated name, nowhere else.
+	dynFrom := func(list []string) (n int) {
+		for _, st := range list {
+			if u := strings.ToUpper(st); strings.Contains(u, " FROM (") {
+				n++
+				if !strings.Contains(u, " FROM (LV_TABLE) ") {
+					bad = append(bad, "a dynamic FROM takes only lv_table: "+st)
+				}
+			}
+		}
+		return n
+	}
+	if all, own := dynFrom(stmts), dynFrom(count); all != own || own != 2 {
+		bad = append(bad, "the only dynamic FROMs are data_loss_row_count's two counts")
+	}
+	for _, st := range count {
+		if u := strings.ToUpper(st); strings.HasPrefix(u, "LV_TABLE =") || strings.Contains(u, "INTO LV_TABLE") {
+			bad = append(bad, "lv_table is set once, from DD02L: "+st)
 		}
 	}
 	// Conflicts and unmet requirements refuse before any decision; the
@@ -777,6 +833,7 @@ func checkGitPolicy(stmts []string) []string {
 
 	need("IMPORT_BEGIN", gitBeginPackages, "the target must be among the packages listed, each a package name")
 	need("IMPORT_BEGIN", gitBeginParams, "overwrite only on \"true\"")
+	need("IMPORT_BEGIN", gitBeginDataLoss, "accept_data_loss must be split and checked entry by entry: TABL ZNAME, no wildcard")
 	if i := seqAt(methodStatements(stmts, "IMPORT_BEGIN"), gitBeginOne...); i != 0 || countExact(methodStatements(stmts, "IMPORT_BEGIN"), "CLEAR MS_UPLOAD") != 0 {
 		bad = append(bad, "import_begin must refuse while an upload is in progress, and never clear it (UPLOAD_IN_PROGRESS)")
 	}
@@ -977,6 +1034,27 @@ func TestGitServiceGuardBites(t *testing.T) {
 			""},
 		"evaluate_checks: requirements weakened": {"    IF cs_checks-requirements-met = 'N'.",
 			"    IF cs_checks-requirements-met = 'N' AND 1 = 2."},
+		"data loss: non-empty table accepted": {"lv_loss_rows = 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_loss_ref ] )",
+			"lv_loss_rows >= 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_loss_ref ] )"},
+		"data loss: non-TABL accepted": {"        IF ls_loss-obj_type = 'TABL'.", "        IF 1 = 1."},
+		"data loss: unlisted accepted": {"line_exists( is_params-accept_data_loss[ table_line = lv_loss_ref ] )",
+			"abap_true"},
+		"data loss: unchecked dynamic table": {"    SELECT SINGLE tabname, clidep FROM dd02l INTO ( @DATA(lv_ddic_name), @DATA(lv_clidep) )\n      WHERE tabname = @iv_name AND as4local = 'A' AND tabclass = 'TRANSP'.",
+			"    lv_ddic_name = iv_name."},
+		"data loss: tadir skipped": {"      WHERE pgmid = 'R3TR' AND object = 'TABL' AND obj_name = @iv_name AND delflag = @space.\n    IF sy-subrc <> 0.",
+			"      WHERE pgmid = 'R3TR' AND object = 'TABL' AND obj_name = @iv_name AND delflag = @space.\n    IF 1 = 2."},
+		"data loss: table name reassigned": {"    DATA(lv_table) = CONV dd02l-tabname( lv_ddic_name ).",
+			"    DATA(lv_table) = CONV dd02l-tabname( lv_ddic_name ).\n    lv_table = iv_name."},
+		"data loss: dynamic FROM elsewhere": {"    IF cs_checks-customizing-required = abap_true.",
+			"    SELECT COUNT(*) FROM (is_params-package) INTO @DATA(lv_n).\n    IF cs_checks-customizing-required = abap_true."},
+		"data loss (overwrite list): non-TABL accepted": {"          IF <ls_over>-obj_type = 'TABL'.", "          IF 1 = 1."},
+		"data loss (overwrite list): unlisted non-empty accepted": {"lv_over_rows = 0 OR line_exists( is_params-accept_data_loss[ table_line = lv_over_ref ] )",
+			"lv_over_rows >= 0"},
+		"data loss: raw name in FROM": {"    DATA(lv_table) = CONV dd02l-tabname( lv_ddic_name ).", "    DATA(lv_table) = CONV dd02l-tabname( iv_name )."},
+		"data loss: entries left undecided": {"        <ls_loss_ok>-decision = 'Y'.", ""},
+		"data loss: wildcard override": {"      FIND PCRE '^TABL Z[A-Z0-9_]{1,29}\\z' IN lv_accept.", "      FIND PCRE '^TABL Z[A-Z0-9_*]{1,29}\\z' IN lv_accept."},
+		"data loss: overwrite bypassed": {"              IF is_params-overwrite = abap_false.\n                ev_code = `OVERWRITE_REFUSED`.",
+			"              IF is_params-overwrite = abap_false AND 1 = 2.\n                ev_code = `OVERWRITE_REFUSED`."},
 		"evaluate_checks: any DEVC kept": {"      IF iv_new_repo = abap_true AND <ls_over>-obj_type = 'DEVC' AND <ls_over>-obj_name = is_params-package",
 			"      IF iv_new_repo = abap_true AND <ls_over>-obj_type = 'DEVC'"},
 		"evaluate_checks: any object of a new repo exempt": {"      IF iv_new_repo = abap_true AND <ls_over>-obj_type = 'DEVC' AND <ls_over>-obj_name = is_params-package",
