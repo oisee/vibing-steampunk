@@ -16,7 +16,7 @@ import (
 // so the dot-segment check runs on the decoded path too: ..%2f.. is two dot
 // segments. Gates that match a path match DecodedExtensionPath.
 func CheckExtensionPath(path string) error {
-	bad := !strings.HasPrefix(path, "/sap/bc/adt/") || strings.ContainsAny(path, "?#\\\x00") || hasOtherEscape(path)
+	bad := !strings.HasPrefix(path, "/sap/bc/adt/") || strings.ContainsAny(path, "?#\\\x00") || hasOtherEscape(path) || !plainPathChars(path)
 	if !bad {
 		segs := strings.Split(strings.TrimPrefix(path, "/"), "/")
 		for i, seg := range segs {
@@ -45,6 +45,24 @@ func CheckExtensionPath(path string) error {
 // only escape it lets through).
 func DecodedExtensionPath(path string) string {
 	return strings.ReplaceAll(strings.ToLower(path), "%2f", "/")
+}
+
+// plainPathChars reports whether every byte of path is one an ADT object path
+// is spelled with: letters, digits, "/", "_", "-", ".", "~", "$", "=" (class
+// pool includes, ZCL_X=====CCAU) and "%" (left to hasOtherEscape). Anything
+// else, ";" (matrix parameters, which a server may strip before routing),
+// ",", "+", "@", ":", spaces, non-ASCII, is refused rather than guessed at.
+func plainPathChars(path string) bool {
+	for i := 0; i < len(path); i++ {
+		ch := path[i]
+		switch {
+		case ch >= 'a' && ch <= 'z', ch >= 'A' && ch <= 'Z', ch >= '0' && ch <= '9':
+		case strings.IndexByte("/_-.~$=%", ch) >= 0:
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // hasOtherEscape reports whether s holds a percent sign that is not the start

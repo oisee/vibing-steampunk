@@ -9,7 +9,7 @@ import (
 )
 
 func TestCheckExtensionPath(t *testing.T) {
-	for _, p := range []string{"/sap/bc/adt/programs/programs/zdemo", "/sap/bc/adt/programs/programs/%2fns%2fprog/source/main", "/sap/bc/adt/discovery/", "/sap/bc/adt/programs/programs/%2FNS%2Fprog"} {
+	for _, p := range []string{"/sap/bc/adt/programs/programs/zdemo", "/sap/bc/adt/programs/programs/%2fns%2fprog/source/main", "/sap/bc/adt/discovery/", "/sap/bc/adt/programs/programs/%2FNS%2Fprog", "/sap/bc/adt/programs/includes/zcl_demo=====ccau", "/sap/bc/adt/packages/$zdemo"} {
 		if err := CheckExtensionPath(p); err != nil {
 			t.Errorf("%q refused: %v", p, err)
 		}
@@ -20,7 +20,8 @@ func TestCheckExtensionPath(t *testing.T) {
 		"//evil.example/sap/bc/adt/x", "http://evil.example/sap/bc/adt/x",
 		// %2f decodes to "/": a dot segment behind it is a dot segment.
 		"/sap/bc/adt/abapsource/codecompletion/..%2f../activation/runs", "/sap/bc/adt/x/..%2F..%2Fcts", "/sap/bc/adt/x%2f..",
-		"/sap/bc/adt/x%2f.%2fy", "/sap/bc/adt/x/%2e%2e/y", "/sap/bc/adt/x/%2e./y", "/sap/bc/adt/x/.%2e/y", "/sap/bc/adt/x%2f%2e%2e%2fy"} {
+		"/sap/bc/adt/x%2f.%2fy", "/sap/bc/adt/x/%2e%2e/y", "/sap/bc/adt/x/%2e./y", "/sap/bc/adt/x/.%2e/y", "/sap/bc/adt/x%2f%2e%2e%2fy",
+		"/sap/bc/adt/abapsource/codecompletion/..;x/..;x/activation/runs", "/sap/bc/adt/cts;x/transportrequests", "/sap/bc/adt/x;y", "/sap/bc/adt/x,y", "/sap/bc/adt/x y", "/sap/bc/adt/x+y", "/sap/bc/adt/x@y", "/sap/bc/adt/x:y", "/sap/bc/adt/x\u00e9"} {
 		if err := CheckExtensionPath(p); err == nil {
 			t.Errorf("%q accepted", p)
 		}
