@@ -489,7 +489,7 @@ func gitDeleteVersionExpects(cmd *cobra.Command, warn io.Writer) ([]string, erro
 		if v == "" {
 			continue
 		}
-		if strings.ContainsAny(v, " \t") {
+		if len(strings.Fields(v)) > 1 {
 			fmt.Fprintf(warn, "warning: --expect %q as an object version is deprecated and goes away in the next release: use --expect-version\n", v)
 			expects = append(expects, v)
 			continue

@@ -164,6 +164,24 @@ func TestGitDeleteObjects_ExpectReachesTheIdentityPin(t *testing.T) {
 			t.Errorf("the system was contacted %d times", n)
 		}
 	})
+	t.Run("a pin with blanks around it is still the pin", func(t *testing.T) {
+		restoreCommandFlags(t)
+		withExpectFlag(t, "")
+		_ = gitDeleteObjectsCmd.Flags().Set("expect", "SID.100/TESTUSER\n")
+		versions, err := gitDeleteVersionExpects(gitDeleteObjectsCmd, io.Discard)
+		if err != nil || len(versions) != 0 || expectFlag != "SID.100/TESTUSER" {
+			t.Fatalf("versions %v, pin %q, err %v", versions, expectFlag, err)
+		}
+	})
+	t.Run("a version separated by a line break is a version", func(t *testing.T) {
+		restoreCommandFlags(t)
+		withExpectFlag(t, "")
+		_ = gitDeleteObjectsCmd.Flags().Set("expect", "CLAS\nZCL_DEMO_X\nsha256=abc")
+		versions, err := gitDeleteVersionExpects(gitDeleteObjectsCmd, io.Discard)
+		if err != nil || len(versions) != 1 || expectFlag != "" {
+			t.Fatalf("versions %v, pin %q, err %v", versions, expectFlag, err)
+		}
+	})
 	t.Run("old spelling of a version still works, with a warning", func(t *testing.T) {
 		restoreCommandFlags(t)
 		withExpectFlag(t, "")
@@ -180,13 +198,14 @@ func TestGitDeleteObjects_ExpectReachesTheIdentityPin(t *testing.T) {
 	})
 }
 
-// No subcommand's own flag may shadow a global safety flag (the identity
-// pin, the system, transportable edits), except the deprecated
-// delete-objects --expect, which hands pins back to the pin.
-func TestNoSubcommandFlagShadowsAGlobalSafetyFlag(t *testing.T) {
-	global := map[string]bool{"expect": true, "system": true, "allow-transportable-edits": true}
-	for name := range global {
-		if rootCmd.PersistentFlags().Lookup(name) == nil {
+// No subcommand's own flag may shadow a global persistent flag (the
+// identity pin, the system, transportable edits, ...), except the
+// deprecated delete-objects --expect, which hands pins back to the pin.
+func TestNoSubcommandFlagShadowsAGlobalFlag(t *testing.T) {
+	global := map[string]bool{}
+	rootCmd.PersistentFlags().VisitAll(func(f *pflag.Flag) { global[f.Name] = true })
+	for _, name := range []string{"expect", "system", "allow-transportable-edits"} {
+		if !global[name] {
 			t.Fatalf("global --%s is missing", name)
 		}
 	}
