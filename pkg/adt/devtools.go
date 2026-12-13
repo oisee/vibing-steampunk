@@ -69,7 +69,7 @@ func (c *Client) postCheckRun(ctx context.Context, objectURL string, content str
       </chkrun:artifact>
     </chkrun:artifacts>
   </chkrun:checkObject>
-</chkrun:checkObjectList>`, checkObjectURI, artifactURI, encodedContent)
+</chkrun:checkObjectList>`, escapeXML(checkObjectURI), escapeXML(artifactURI), encodedContent)
 
 	resp, err := c.transport.Request(ctx, "/sap/bc/adt/checkruns?reporters=abapCheckRun", &RequestOptions{
 		Method:      http.MethodPost,
@@ -198,7 +198,7 @@ func (c *Client) Activate(ctx context.Context, objectURL string, objectName stri
 	body := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core">
   <adtcore:objectReference adtcore:uri="%s" adtcore:name="%s"/>
-</adtcore:objectReferences>`, objectURL, objectName)
+</adtcore:objectReferences>`, escapeXML(objectURL), escapeXML(objectName))
 
 	resp, err := c.transport.Request(ctx, "/sap/bc/adt/activation?method=activate&preauditRequested=true", &RequestOptions{
 		Method:      http.MethodPost,
@@ -565,7 +565,7 @@ func (c *Client) ActivateMultiple(ctx context.Context, objects []ObjectRef) (*Ac
 	sb.WriteString("<adtcore:objectReferences xmlns:adtcore=\"http://www.sap.com/adt/core\">\n")
 	for _, obj := range objects {
 		sb.WriteString(fmt.Sprintf("  <adtcore:objectReference adtcore:uri=\"%s\" adtcore:name=\"%s\"/>\n",
-			obj.URI, obj.Name))
+			escapeXML(obj.URI), escapeXML(obj.Name)))
 	}
 	sb.WriteString("</adtcore:objectReferences>")
 
@@ -915,7 +915,7 @@ func (c *Client) RunUnitTests(ctx context.Context, objectURL string, flags *Unit
 </aunit:runConfiguration>`,
 		flags.Harmless, flags.Dangerous, flags.Critical,
 		flags.Short, flags.Medium, flags.Long,
-		objectURL)
+		escapeXML(objectURL))
 
 	resp, err := c.transport.Request(ctx, "/sap/bc/adt/abapunit/testruns", &RequestOptions{
 		Method:      http.MethodPost,
@@ -1275,7 +1275,7 @@ func (c *Client) CreateATCRun(ctx context.Context, worklistID string, objectURL 
 			</adtcore:objectReferences>
 		</objectSet>
 	</objectSets>
-</atc:run>`, maxResults, objectURL)
+</atc:run>`, maxResults, escapeXML(objectURL))
 
 	resp, err := c.transport.Request(ctx, fmt.Sprintf("/sap/bc/adt/atc/runs?worklistId=%s", worklistID), &RequestOptions{
 		Method:      http.MethodPost,
