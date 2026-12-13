@@ -28,12 +28,17 @@ type DeployResult struct {
 	TargetSourceHash   string   `json:"targetSourceHash,omitempty"`
 	VerifiedSourceHash string   `json:"verifiedSourceHash,omitempty"`
 	Message            string   `json:"message,omitempty"`
+	// ActivationFailed is set only when the source was written and activation
+	// alone failed. Callers that follow up on a written object (the
+	// description update) read this, not ObjectURL, which a refusal carries too.
+	ActivationFailed bool `json:"-"`
 }
 
 // DeployFromFileOptions configures an optional optimistic-concurrency guard
 // for an existing object deployment.
 type DeployFromFileOptions struct {
 	ExpectedSourceHash string
+	Description        string
 }
 
 // CreateFromFile creates a new ABAP object from a file and activates it.
@@ -47,6 +52,16 @@ type DeployFromFileOptions struct {
 //
 //	result, err := client.CreateFromFile(ctx, "/path/to/zcl_test.clas.abap", "$TMP", "")
 func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, transport string) (result *DeployResult, err error) {
+	return c.createFromFileWithOptions(ctx, filePath, packageName, transport, nil)
+}
+
+func (c *Client) createFromFileWithOptions(ctx context.Context, filePath, packageName, transport string, opts *DeployFromFileOptions) (result *DeployResult, err error) {
+	var recovered bool
+	defer func() {
+		if recovered && result != nil {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 	// Safety check
 	if err := c.checkSafety(OpCreate, "CreateFromFile"); err != nil {
 		return nil, err
@@ -64,6 +79,10 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 		return nil, fmt.Errorf("reading file: %w", err)
 	}
 	source := string(sourceBytes)
+	description := info.Description
+	if opts != nil && opts.Description != "" {
+		description = opts.Description
+	}
 
 	// 3. Create object
 	var chosen TransportChoice
@@ -71,7 +90,7 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 		ObjectType:  info.ObjectType,
 		Name:        info.ObjectName,
 		ParentName:  info.ParentName, // For function modules: function group name
-		Description: info.Description,
+		Description: description,
 		PackageName: packageName,
 		Transport:   transport,
 		Chosen:      &chosen,
@@ -173,7 +192,7 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 	if err != nil {
 		return nil, err
 	}
-	err = c.UpdateSource(ctx, sourceURL, source, lockResult.LockHandle, transport)
+	err = c.updateSourceAndRecord(ctx, sourceURL, source, lockResult.LockHandle, transport, &recovered)
 	if err != nil {
 		return &DeployResult{
 			FilePath:   filePath,
@@ -210,13 +229,14 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 	activation, err := c.Activate(ctx, objectURL, info.ObjectName)
 	if err != nil {
 		return &DeployResult{
-			FilePath:   filePath,
-			ObjectURL:  objectURL,
-			ObjectName: info.ObjectName,
-			ObjectType: string(info.ObjectType),
-			Success:    false,
-			Errors:     []string{fmt.Sprintf("activation failed: %v", err)},
-			Message:    fmt.Sprintf("Source written but activation failed: %v", err),
+			FilePath:         filePath,
+			ObjectURL:        objectURL,
+			ObjectName:       info.ObjectName,
+			ObjectType:       string(info.ObjectType),
+			Success:          false,
+			Errors:           []string{fmt.Sprintf("activation failed: %v", err)},
+			ActivationFailed: true,
+			Message:          fmt.Sprintf("Source written but activation failed: %v", err),
 		}, nil
 	}
 	// A refusal is not an err: SAP answers 200 and puts the reason in the
@@ -226,13 +246,14 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 	// has the last word.
 	if !activation.Success {
 		return &DeployResult{
-			FilePath:     filePath,
-			ObjectURL:    objectURL,
-			ObjectName:   info.ObjectName,
-			ObjectType:   string(info.ObjectType),
-			Success:      false,
-			SyntaxErrors: activation.ProblemLines(),
-			Message:      fmt.Sprintf("Source written but %s %s did not activate", info.ObjectType, info.ObjectName),
+			FilePath:         filePath,
+			ObjectURL:        objectURL,
+			ObjectName:       info.ObjectName,
+			ObjectType:       string(info.ObjectType),
+			Success:          false,
+			SyntaxErrors:     activation.ProblemLines(),
+			ActivationFailed: true,
+			Message:          fmt.Sprintf("Source written but %s %s did not activate", info.ObjectType, info.ObjectName),
 		}, nil
 	}
 
@@ -262,6 +283,12 @@ func (c *Client) UpdateFromFile(ctx context.Context, filePath, transport string)
 // UpdateFromFileWithOptions is UpdateFromFile with an optional source version
 // precondition. Its check happens after the object lock is acquired.
 func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transport string, opts *DeployFromFileOptions) (result *DeployResult, err error) {
+	var recovered bool
+	defer func() {
+		if recovered && result != nil {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 	if opts != nil {
 		ctx = withExpectedSourceHash(ctx, opts.ExpectedSourceHash)
 	}
@@ -425,7 +452,7 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 		if err != nil {
 			return nil, err
 		}
-		err = c.UpdateSource(ctx, sourceURL, source, lockResult.LockHandle, transport)
+		err = c.updateSourceAndRecord(ctx, sourceURL, source, lockResult.LockHandle, transport, &recovered)
 		if err != nil {
 			return &DeployResult{
 				FilePath:   filePath,
@@ -463,13 +490,14 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 	activation, err := c.Activate(ctx, objectURL, info.ObjectName)
 	if err != nil {
 		return &DeployResult{
-			FilePath:   filePath,
-			ObjectURL:  objectURL,
-			ObjectName: info.ObjectName,
-			ObjectType: string(info.ObjectType),
-			Success:    false,
-			Errors:     []string{fmt.Sprintf("activation failed: %v", err)},
-			Message:    fmt.Sprintf("Source written but activation failed: %v", err),
+			FilePath:         filePath,
+			ObjectURL:        objectURL,
+			ObjectName:       info.ObjectName,
+			ObjectType:       string(info.ObjectType),
+			Success:          false,
+			Errors:           []string{fmt.Sprintf("activation failed: %v", err)},
+			ActivationFailed: true,
+			Message:          fmt.Sprintf("Source written but activation failed: %v", err),
 		}, nil
 	}
 	// Same trap as in CreateFromFile: the refusal arrives inside a 200, and an
@@ -478,13 +506,14 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 	// reported as a success.
 	if !activation.Success {
 		return &DeployResult{
-			FilePath:     filePath,
-			ObjectURL:    objectURL,
-			ObjectName:   info.ObjectName,
-			ObjectType:   string(info.ObjectType),
-			Success:      false,
-			SyntaxErrors: activation.ProblemLines(),
-			Message:      fmt.Sprintf("Source written but %s %s did not activate", info.ObjectType, info.ObjectName),
+			FilePath:         filePath,
+			ObjectURL:        objectURL,
+			ObjectName:       info.ObjectName,
+			ObjectType:       string(info.ObjectType),
+			Success:          false,
+			SyntaxErrors:     activation.ProblemLines(),
+			ActivationFailed: true,
+			Message:          fmt.Sprintf("Source written but %s %s did not activate", info.ObjectType, info.ObjectName),
 		}, nil
 	}
 
@@ -606,7 +635,7 @@ func (c *Client) DeployFromFileWithOptions(ctx context.Context, filePath, packag
 			if opts != nil && opts.ExpectedSourceHash != "" {
 				return nil, fmt.Errorf("expected_source_hash is only valid when updating an existing object")
 			}
-			return c.CreateFromFile(ctx, filePath, packageName, transport)
+			return c.createFromFileWithOptions(ctx, filePath, packageName, transport, opts)
 		}
 		// Authentication, network and server failures are inconclusive. Do not
 		// turn them into an update attempt; fail closed before locking or writing.

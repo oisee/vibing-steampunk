@@ -683,6 +683,7 @@ var sourceCmd = &cobra.Command{
 Subcommands:
   read     Read source code (same as 'vsp source <type> <name>')
   write    Write source code from stdin
+  activate Activate an existing source object
   edit     Surgical string replacement
   context  Source with compressed dependency contracts
 

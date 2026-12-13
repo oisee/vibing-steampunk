@@ -40,7 +40,7 @@ func TestFunctionModuleReusesLockTransport(t *testing.T) {
 				}
 				return http.StatusOK, `<fmodule:abapFunctionModule xmlns:fmodule="http://www.sap.com/adt/functions/fmodules" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZFM" fmodule:processingType="normal"/>`
 			}}
-			if err := transportableEditClient(rec).writeFunctionModule(context.Background(), "ZFG", "ZFM", "rfc", "FUNCTION zfm.\nENDFUNCTION.", tc.supplied); err != nil {
+			if err := transportableEditClient(rec).writeFunctionModule(context.Background(), "ZFG", "ZFM", "rfc", "FUNCTION zfm.\nENDFUNCTION.", tc.supplied, new(bool)); err != nil {
 				t.Fatal(err)
 			}
 			if puts != 2 || unlocks != 1 {
@@ -68,7 +68,7 @@ func TestFunctionModuleLockTransportHonoursPolicy(t *testing.T) {
 			c := transportableEditClient(rec)
 			c.config.Safety.AllowTransportableEdits = allow
 			c.config.Safety.AllowedTransports = []string{"DEVK999999"}
-			err := c.writeFunctionModule(context.Background(), "ZFG", "ZFM", "rfc", "FUNCTION zfm.\nENDFUNCTION.", "")
+			err := c.writeFunctionModule(context.Background(), "ZFG", "ZFM", "rfc", "FUNCTION zfm.\nENDFUNCTION.", "", new(bool))
 			if err == nil || puts != 0 || unlocks != 1 {
 				t.Fatalf("err=%v PUTs=%d UNLOCKs=%d, want refusal, 0 and 1", err, puts, unlocks)
 			}
@@ -92,7 +92,7 @@ func TestFunctionModuleKnownTransportDoesNotHideInvalidLock(t *testing.T) {
 		}
 		return http.StatusOK, `<fmodule:abapFunctionModule xmlns:fmodule="http://www.sap.com/adt/functions/fmodules"/>`
 	}}
-	err := transportableEditClient(rec).writeFunctionModule(context.Background(), "ZFG", "ZFM", "", "FUNCTION zfm.\nENDFUNCTION.", "DEVK900001")
+	err := transportableEditClient(rec).writeFunctionModule(context.Background(), "ZFG", "ZFM", "", "FUNCTION zfm.\nENDFUNCTION.", "DEVK900001", new(bool))
 	if err == nil || !strings.Contains(err.Error(), "423") || puts != 1 || unlocks != 1 {
 		t.Fatalf("err=%v PUTs=%d UNLOCKs=%d, want 423, 1 and 1", err, puts, unlocks)
 	}
