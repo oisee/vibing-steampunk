@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -73,7 +74,12 @@ func (s *Server) deployZip(ctx context.Context, request mcp.CallToolRequest) (*m
 	if derr != nil {
 		return newToolResultError(derr.Error()), nil
 	}
+	return s.deployZipArchive(ctx, source, packageName, zipData, dryRun, typeFilter, nameFilter)
+}
 
+// deployZipArchive is deployZip after the arguments are parsed and the archive
+// is loaded.
+func (s *Server) deployZipArchive(ctx context.Context, source, packageName string, zipData []byte, dryRun bool, typeFilter, nameFilter string) (*mcp.CallToolResult, error) {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "DeployZip: %s → %s\n", source, packageName)
 	sb.WriteString(strings.Repeat("=", 60) + "\n\n")
@@ -119,11 +125,7 @@ func (s *Server) deployZip(ctx context.Context, request mcp.CallToolRequest) (*m
 	for _, obj := range deployable {
 		includeInfo := ""
 		if len(obj.Includes) > 0 {
-			var incTypes []string
-			for t := range obj.Includes {
-				incTypes = append(incTypes, t)
-			}
-			includeInfo = fmt.Sprintf(" [+%s]", strings.Join(incTypes, ","))
+			includeInfo = fmt.Sprintf(" [+%s]", strings.Join(sortedIncludeKeys(obj.Includes), ","))
 		}
 		fmt.Fprintf(&sb, "  ✓ %-6s %-40s%s\n", obj.Type, obj.Name, includeInfo)
 	}
@@ -263,6 +265,15 @@ func (s *Server) deployZip(ctx context.Context, request mcp.CallToolRequest) (*m
 
 		// Upload source (no syntax check!)
 		err = s.adtClient.UpdateSource(objCtx, sourceURL, obj.MainSource, lockResult.LockHandle, "")
+		var written []string
+		var includeFailures []string
+		if err == nil && obj.Type == "CLAS" && len(obj.Includes) > 0 {
+			// The class's other includes go in the same lock window and the
+			// same stateful session as the main source: no stateless request
+			// between the LOCK and these writes (#91). objCtx carries the
+			// class's package check, which covers its includes too.
+			written, includeFailures = s.writeClassIncludesLocked(objCtx, obj, lockResult.LockHandle, "")
+		}
 		if err != nil {
 			// Always try to unlock even if upload fails — on a context of its
 			// own: the upload may have failed because objCtx ran out (a call
@@ -289,7 +300,19 @@ func (s *Server) deployZip(ctx context.Context, request mcp.CallToolRequest) (*m
 				fmt.Sprintf("%s %s: source uploaded but LEFT LOCKED: %v (clear it in SM12, or wait for the ADT session timeout)", obj.Type, obj.Name, err))
 		}
 
-		fmt.Fprintf(&sb, "ok\n")
+		if len(includeFailures) > 0 {
+			fmt.Fprintf(&sb, "PARTIAL [written: main%s]\n", joinIncludeList(written))
+			uploadFailed++
+			for _, f := range includeFailures {
+				uploadFailures = append(uploadFailures, fmt.Sprintf("%s %s: %s", obj.Type, obj.Name, f))
+			}
+			continue
+		}
+		if obj.Type == "CLAS" && len(obj.Includes) > 0 {
+			fmt.Fprintf(&sb, "ok [written: main%s]\n", joinIncludeList(written))
+		} else {
+			fmt.Fprintf(&sb, "ok\n")
+		}
 		uploadSuccess++
 	}
 
@@ -347,4 +370,63 @@ func (s *Server) unlockAfterUpload(ctx context.Context, objectURL, lockHandle st
 	unlockCtx, cancel := adt.CleanupContext(ctx)
 	defer cancel()
 	return s.adtClient.UnlockObject(unlockCtx, objectURL, lockHandle)
+}
+
+// abapGitIncludeOrder is the order a class's includes are written in: local
+// types before the local implementations and macros that use them, test
+// classes last, as abapGit deploys them.
+var abapGitIncludeOrder = map[string]int{"locals_def": 1, "locals_imp": 2, "macros": 3, "testclasses": 4}
+
+// sortedIncludeKeys returns the abapGit include names of an object in write
+// order; names outside the known set sort last, by name.
+func sortedIncludeKeys(includes map[string]string) []string {
+	keys := make([]string, 0, len(includes))
+	for k := range includes {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		oi, oki := abapGitIncludeOrder[keys[i]]
+		oj, okj := abapGitIncludeOrder[keys[j]]
+		if oki != okj {
+			return oki
+		}
+		if oi != oj {
+			return oi < oj
+		}
+		return keys[i] < keys[j]
+	})
+	return keys
+}
+
+func joinIncludeList(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	return "," + strings.Join(names, ",")
+}
+
+// writeClassIncludesLocked writes every include of a class from the archive
+// (locals_def, locals_imp, macros, testclasses) while the caller holds the
+// class's lock, through the client's gated include write. It returns the
+// abapGit names of the includes written and one line per include that was
+// not, so none is dropped silently.
+func (s *Server) writeClassIncludesLocked(ctx context.Context, obj deps.DeploymentObject, lockHandle, transport string) (written, failures []string) {
+	for _, key := range sortedIncludeKeys(obj.Includes) {
+		include, ok := adt.ClassIncludeForAbapGitSuffix(key)
+		if !ok {
+			failures = append(failures, fmt.Sprintf("include %q not written: no ADT include for this abapGit file", key))
+			continue
+		}
+		created, err := s.adtClient.WriteClassIncludeLocked(ctx, obj.Name, include, obj.Includes[key], lockHandle, transport)
+		if err != nil {
+			note := ""
+			if created {
+				note = " (the testclasses include was created, but the write after it failed)"
+			}
+			failures = append(failures, fmt.Sprintf("include %s (%s) not written: %v%s", key, include, err, note))
+			continue
+		}
+		written = append(written, key)
+	}
+	return written, failures
 }
