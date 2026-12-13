@@ -47,6 +47,9 @@ func (c *Client) postCheckRun(ctx context.Context, objectURL string, content str
 	//   - For other objects, append /source/main to point to the source
 	// Using objectURL (without /source/main) for checkObject avoids exceeding
 	// SAP's URI length limit for long namespaced classes.
+	// Callers may pass the source URL itself; appending /source/main to it
+	// again makes SAP answer 500 "URI-Mapping cannot be performed".
+	objectURL = strings.TrimSuffix(strings.TrimSuffix(objectURL, "/"), "/source/main")
 	checkObjectURI := objectURL
 	artifactURI := objectURL
 	// Class includes (/oo/classes/ZCL_FOO/includes/testclasses) have no /source/main suffix.
@@ -225,6 +228,16 @@ func (c *Client) activateWithInactiveParts(ctx context.Context, objectURL, objec
 		// nothing to do. Calling that "still inactive" sends the caller off to
 		// repair an object that is fine.
 		if !objectInactive(objectURL, records) {
+			// SAP refuses an object that does not exist the same silent way.
+			// Only a definite 404 overturns "nothing to do"; an inconclusive
+			// probe keeps the old verdict.
+			base := strings.TrimSuffix(strings.TrimSuffix(objectURL, "/"), "/source/main")
+			if exists, perr := c.objectExistsByURL(ctx, base); perr == nil && !exists {
+				refused.Messages = append(refused.Messages, ActivationResultMessage{
+					Type: "E", ShortText: "Object does not exist: " + objectName + " (" + base + ")",
+				})
+				return refused, nil
+			}
 			return &ActivationResult{Success: true, Messages: []ActivationResultMessage{{
 				Type: "I", ShortText: "Nothing to activate: the object has no inactive version",
 			}}}, nil
