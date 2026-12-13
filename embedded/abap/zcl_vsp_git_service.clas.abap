@@ -1558,7 +1558,8 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
 
 
   METHOD data_loss_has_rows.
-    DATA lv_rows TYPE i.
+    DATA lr_row TYPE REF TO data.
+    FIELD-SYMBOLS <ls_row> TYPE any.
     rv_has_rows = -1.
     " A dynamic FROM name is never taken straight from abapGit or the caller.
     FIND PCRE '^[A-Z][A-Z0-9_]{0,29}\z' IN iv_name.
@@ -1576,15 +1577,18 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
       RETURN.
     ENDIF.
     " The FROM name is DD02L's own, never iv_name. A row of any client
-    " counts. UP TO 1 ROWS: lv_rows is 0 or 1, never the table's size.
+    " counts. SELECT SINGLE reads at most one row: COUNT(*) with UP TO
+    " would still count the whole table.
     DATA(lv_table) = CONV dd02l-tabname( lv_ddic_name ).
     TRY.
+        CREATE DATA lr_row TYPE (lv_table).
+        ASSIGN lr_row->* TO <ls_row>.
         IF lv_clidep = abap_true.
-          SELECT COUNT(*) FROM (lv_table) CLIENT SPECIFIED UP TO 1 ROWS INTO @lv_rows.
+          SELECT SINGLE * FROM (lv_table) CLIENT SPECIFIED INTO @<ls_row>.
         ELSE.
-          SELECT COUNT(*) FROM (lv_table) UP TO 1 ROWS INTO @lv_rows.
+          SELECT SINGLE * FROM (lv_table) INTO @<ls_row>.
         ENDIF.
-        rv_has_rows = COND #( WHEN lv_rows > 0 THEN 1 ELSE 0 ).
+        rv_has_rows = COND #( WHEN sy-subrc = 0 THEN 1 ELSE 0 ).
       CATCH cx_root.
         rv_has_rows = -1.
     ENDTRY.
