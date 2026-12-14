@@ -25,6 +25,9 @@ type abapGitRepo struct {
 	URL     string
 	Package string
 	Offline bool
+	// IgnoreSub is IGNORE_SUBPACKAGES: the repository leaves its
+	// subpackages alone, so abapGit allows another repository below it.
+	IgnoreSub bool
 }
 
 func (r abapGitRepo) describe() string {
@@ -43,9 +46,10 @@ func parseAbapGitRepo(key, data string) (abapGitRepo, error) {
 	var doc struct {
 		Values struct {
 			Repo *struct {
-				URL     string `xml:"URL"`
-				Package string `xml:"PACKAGE"`
-				Offline string `xml:"OFFLINE"`
+				URL       string `xml:"URL"`
+				Package   string `xml:"PACKAGE"`
+				Offline   string `xml:"OFFLINE"`
+				IgnoreSub string `xml:"IGNORE_SUBPACKAGES"`
 			} `xml:"REPO"`
 		} `xml:"values"`
 	}
@@ -63,21 +67,26 @@ func parseAbapGitRepo(key, data string) (abapGitRepo, error) {
 		return abapGitRepo{}, fmt.Errorf("REPO without PACKAGE")
 	}
 	return abapGitRepo{
-		Key:     strings.TrimSpace(key),
-		URL:     strings.TrimSpace(repo.URL),
-		Package: pkg,
-		Offline: strings.EqualFold(strings.TrimSpace(repo.Offline), "X"),
+		Key:       strings.TrimSpace(key),
+		URL:       strings.TrimSpace(repo.URL),
+		Package:   pkg,
+		Offline:   strings.EqualFold(strings.TrimSpace(repo.Offline), "X"),
+		IgnoreSub: strings.EqualFold(strings.TrimSpace(repo.IgnoreSub), "X"),
 	}, nil
 }
 
-// readAbapGitRepos reads the REPO rows of ZABAPGIT. A row that does not parse
-// is skipped with a warning on stderr.
-func readAbapGitRepos(ctx context.Context, query sqlQuery) ([]abapGitRepo, error) {
-	res, err := query(ctx, "SELECT type, value, data_str FROM zabapgit WHERE type = 'REPO'", 1000)
+// repoRowLimit is how many REPO rows are read. A full page may not be all of
+// them, so it is reported as incomplete.
+const repoRowLimit = 5000
+
+// readAbapGitRepos reads the REPO rows of ZABAPGIT; complete is false when
+// the read returned a full page. A row that does not parse is skipped with a
+// warning on stderr.
+func readAbapGitRepos(ctx context.Context, query sqlQuery) (repos []abapGitRepo, complete bool, err error) {
+	res, err := query(ctx, "SELECT type, value, data_str FROM zabapgit WHERE type = 'REPO'", repoRowLimit)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var repos []abapGitRepo
 	for _, row := range res.Rows {
 		key := rowString(row, "VALUE")
 		repo, err := parseAbapGitRepo(key, rowString(row, "DATA_STR"))
@@ -87,15 +96,19 @@ func readAbapGitRepos(ctx context.Context, query sqlQuery) ([]abapGitRepo, error
 		}
 		repos = append(repos, repo)
 	}
-	return repos, nil
+	return repos, len(res.Rows) < repoRowLimit, nil
 }
 
-// packageParents walks TDEVC-PARENTCL up from pkg, at most 10 levels. It
-// stops at an empty parent and when pkg does not exist (yet).
+// parentLevels is how far packageParents walks up.
+const parentLevels = 10
+
+// packageParents walks TDEVC-PARENTCL up from pkg, at most parentLevels
+// levels. It stops at an empty parent and when pkg does not exist (yet). A
+// walk that is still going at the limit returns an error with what it found.
 func packageParents(ctx context.Context, query sqlQuery, pkg string) ([]string, error) {
 	var parents []string
 	seen := map[string]bool{pkg: true}
-	for i := 0; i < 10; i++ {
+	for i := 0; i < parentLevels; i++ {
 		res, err := query(ctx, fmt.Sprintf("SELECT parentcl FROM tdevc WHERE devclass = '%s'", sqlLiteral(pkg)), 1)
 		if err != nil {
 			return parents, err
@@ -111,14 +124,36 @@ func packageParents(ctx context.Context, query sqlQuery, pkg string) ([]string, 
 		parents = append(parents, parent)
 		pkg = parent
 	}
-	return parents, nil
+	return parents, fmt.Errorf("more than %d levels of parent packages", parentLevels)
+}
+
+// existingPackages is the subset of pkgs TDEVC has, in one query.
+func existingPackages(ctx context.Context, query sqlQuery, pkgs []string) (map[string]bool, error) {
+	exist := map[string]bool{}
+	if len(pkgs) == 0 {
+		return exist, nil
+	}
+	quoted := make([]string, 0, len(pkgs))
+	for _, p := range pkgs {
+		quoted = append(quoted, "'"+sqlLiteral(p)+"'")
+	}
+	res, err := query(ctx, "SELECT devclass FROM tdevc WHERE devclass IN ("+strings.Join(quoted, ", ")+")", len(pkgs))
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range res.Rows {
+		exist[strings.ToUpper(strings.TrimSpace(rowString(row, "DEVCLASS")))] = true
+	}
+	return exist, nil
 }
 
 // checkAbapGitRepos is the injector's repository check, done before any
-// write: an online repository on the target, any repository on a subpackage
-// the import writes into, or one on a parent of the target refuses. An
-// offline repository on the target is reused.
-func checkAbapGitRepos(repos []abapGitRepo, destinations, parents []string) error {
+// write: an online repository on the target, a repository on an existing
+// subpackage the import writes into (abapGit skips one whose package is
+// gone), or one on a parent of the target that does not ignore its
+// subpackages refuses. An offline repository on the target is reused.
+// existingSubs nil means unknown: no subpackage refusal.
+func checkAbapGitRepos(repos []abapGitRepo, destinations, parents []string, existingSubs map[string]bool) error {
 	if len(destinations) == 0 {
 		return nil
 	}
@@ -130,14 +165,14 @@ func checkAbapGitRepos(repos []abapGitRepo, destinations, parents []string) erro
 	}
 	for _, sub := range destinations[1:] {
 		for _, r := range repos {
-			if r.Package == sub {
+			if r.Package == sub && existingSubs[sub] {
 				return fmt.Errorf("install abapgit --edition dev: %s, a subpackage the import writes into, has a repository (%s); nothing done", sub, r.describe())
 			}
 		}
 	}
 	for _, parent := range parents {
 		for _, r := range repos {
-			if r.Package == parent {
+			if r.Package == parent && !r.IgnoreSub {
 				return fmt.Errorf("install abapgit --edition dev: %s belongs to the repository on %s (%s); nothing done", target, parent, r.describe())
 			}
 		}
@@ -145,24 +180,59 @@ func checkAbapGitRepos(repos []abapGitRepo, destinations, parents []string) erro
 	return nil
 }
 
+// assessAbapGitRepos reads what checkAbapGitRepos needs besides the
+// repositories and returns its refusal, plus what could not be read. A
+// refusal stands on what was read; a gap only means the injector decides.
+func assessAbapGitRepos(ctx context.Context, query sqlQuery, repos []abapGitRepo, destinations []string) (refusal error, gaps []string) {
+	if len(repos) == 0 || len(destinations) == 0 {
+		return nil, nil
+	}
+	parents, err := packageParents(ctx, query, destinations[0])
+	if err != nil {
+		gaps = append(gaps, fmt.Sprintf("parent packages of %s not read in full (%s)", destinations[0], oneLine(err)))
+	}
+	inDest := map[string]bool{}
+	for _, d := range destinations[1:] {
+		inDest[d] = true
+	}
+	var candidates []string
+	seen := map[string]bool{}
+	for _, r := range repos {
+		if inDest[r.Package] && !seen[r.Package] {
+			seen[r.Package] = true
+			candidates = append(candidates, r.Package)
+		}
+	}
+	sort.Strings(candidates)
+	existing, err := existingPackages(ctx, query, candidates)
+	if err != nil {
+		gaps = append(gaps, fmt.Sprintf("subpackages %s not read (%s)", strings.Join(candidates, ", "), oneLine(err)))
+		existing = nil
+	}
+	return checkAbapGitRepos(repos, destinations, parents, existing), gaps
+}
+
 // preflightAbapGitRepos refuses the install before anything is written when
-// the injector would refuse it on the SAP side. A failed read is only a
-// warning: ZABAPGIT is missing on a system that never had abapGit, free SQL
-// may be blocked, and the injector checks again either way.
+// the injector would refuse it on the SAP side. A failed or partial read is
+// only a warning: ZABAPGIT is missing on a system that never had abapGit,
+// free SQL may be blocked, and the injector checks again either way.
 func preflightAbapGitRepos(ctx context.Context, query sqlQuery, destinations []string) error {
-	repos, err := readAbapGitRepos(ctx, query)
+	repos, complete, err := readAbapGitRepos(ctx, query)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: abapGit repositories not read before the install (%v); the injector checks them on SAP\n", oneLine(err))
 		return nil
 	}
-	if len(repos) == 0 || len(destinations) == 0 {
-		return nil
+	if !complete {
+		fmt.Fprintf(os.Stderr, "Warning: %d or more abapGit repositories, not all read; the injector checks the rest on SAP\n", repoRowLimit)
 	}
-	parents, err := packageParents(ctx, query, destinations[0])
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: parent packages of %s not read (%v); the injector checks them on SAP\n", destinations[0], oneLine(err))
+	refusal, gaps := assessAbapGitRepos(ctx, query, repos, destinations)
+	if refusal != nil {
+		return refusal
 	}
-	return checkAbapGitRepos(repos, destinations, parents)
+	for _, g := range gaps {
+		fmt.Fprintf(os.Stderr, "Warning: %s; the injector checks them on SAP\n", g)
+	}
+	return nil
 }
 
 // zipObject is an R3TR object of the developer version's zip.
@@ -279,7 +349,7 @@ func dryRunAbapGitDev(ctx context.Context, client *adt.Client, devZip []byte, de
 		fmt.Fprintf(out, "  abapGit installed: no\n")
 	}
 
-	repos, err := readAbapGitRepos(ctx, client.RunQuery)
+	repos, complete, err := readAbapGitRepos(ctx, client.RunQuery)
 	if err != nil {
 		fmt.Fprintf(out, "  repositories:     not read (%s); the injector checks them on SAP\n", oneLine(err))
 	} else {
@@ -290,14 +360,15 @@ func dryRunAbapGitDev(ctx context.Context, client *adt.Client, devZip []byte, de
 			}
 		}
 		fmt.Fprintf(out, "  repository on the target: %s (%d repositories in ZABAPGIT)\n", target, len(repos))
-		if len(repos) > 0 {
-			parents, perr := packageParents(ctx, client.RunQuery, destinations[0])
-			if perr != nil {
-				fmt.Fprintf(out, "  parent packages:  not read (%s)\n", oneLine(perr))
-			}
-			if cerr := checkAbapGitRepos(repos, destinations, parents); cerr != nil {
-				fmt.Fprintf(out, "  REFUSED: %s\n", strings.TrimPrefix(cerr.Error(), "install abapgit --edition dev: "))
-			}
+		if !complete {
+			fmt.Fprintf(out, "  not all repositories read (%d or more); the injector checks the rest\n", repoRowLimit)
+		}
+		refusal, gaps := assessAbapGitRepos(ctx, client.RunQuery, repos, destinations)
+		for _, g := range gaps {
+			fmt.Fprintf(out, "  %s; the injector checks them\n", g)
+		}
+		if refusal != nil {
+			fmt.Fprintf(out, "  REFUSED: %s\n", strings.TrimPrefix(refusal.Error(), "install abapgit --edition dev: "))
 		}
 	}
 

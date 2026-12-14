@@ -38,6 +38,11 @@ func repoXML(pkg string, offline *string) string {
 
 func strp(s string) *string { return &s }
 
+// ignoreSubXML is repoXML of an offline repository with IGNORE_SUBPACKAGES set.
+func ignoreSubXML(pkg string) string {
+	return strings.Replace(repoXML(pkg, strp("X")), "</OFFLINE>", "</OFFLINE><IGNORE_SUBPACKAGES>X</IGNORE_SUBPACKAGES>", 1)
+}
+
 func TestParseAbapGitRepo(t *testing.T) {
 	cases := []struct {
 		name, data string
@@ -53,6 +58,7 @@ func TestParseAbapGitRepo(t *testing.T) {
 		{"garbage", "<asx:abap><asx:values><REPO>", "", false, true},
 		{"not XML", "PACKAGE=$ZDEMO", "", false, true},
 		{"no REPO", `<?xml version="1.0" encoding="utf-16"?><asx:abap xmlns:asx="http://www.sap.com/abapxml"><asx:values/></asx:abap>`, "", false, true},
+		{"ignore subpackages", ignoreSubXML("$ZDEMO"), "$ZDEMO", true, false},
 		{"no PACKAGE", strings.Replace(repoXML("", strp("X")), "<PACKAGE></PACKAGE>", "", 1), "", false, true},
 	}
 	for _, c := range cases {
@@ -79,6 +85,8 @@ type fakeSAP struct {
 	parents map[string]string // TDEVC devclass -> parentcl
 	tadir   map[string]string // "TYPE NAME" -> devclass
 	seo     bool              // ZCL_ABAPGIT_REPO_SRV exists
+	exist   map[string]bool   // packages TDEVC has, for the IN-list read
+	existKO bool              // the TDEVC IN-list read fails
 
 	mu      sync.Mutex
 	queries []string
@@ -141,6 +149,17 @@ func (f *fakeSAP) answer(sql string) ([]fakeCol, error) {
 			return []fakeCol{{"CLSNAME", []string{"ZCL_ABAPGIT_REPO_SRV"}}}, nil
 		}
 		return []fakeCol{{"CLSNAME", nil}}, nil
+	case strings.Contains(low, "from tdevc") && strings.Contains(low, "devclass in"):
+		if f.existKO {
+			return nil, errors.New("TDEVC not readable")
+		}
+		var found []string
+		for _, l := range lits {
+			if f.exist[l] {
+				found = append(found, l)
+			}
+		}
+		return []fakeCol{{"DEVCLASS", found}}, nil
 	case strings.Contains(low, "from tdevc"):
 		if p, ok := f.parents[lits[0]]; ok {
 			return []fakeCol{{"PARENTCL", []string{p}}}, nil
@@ -178,8 +197,16 @@ func TestPreflightAbapGitRepos(t *testing.T) {
 		{"offline on the target is reused", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO", strp("X"))}}, ""},
 		{"online on the target", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO", strp(""))}}, "$ZDEMO has an online repository"},
 		{"online on the target, no OFFLINE", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO", nil)}}, "$ZDEMO has an online repository"},
-		{"offline on a subpackage", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", strp("X"))}}, "$ZDEMO_UI, a subpackage the import writes into"},
-		{"online on a subpackage", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UTIL", nil)}}, "$ZDEMO_UTIL, a subpackage"},
+		{"offline on a subpackage", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", strp("X"))}, exist: map[string]bool{"$ZDEMO_UI": true, "$ZDEMO_UTIL": true}}, "$ZDEMO_UI, a subpackage the import writes into"},
+		{"online on a subpackage", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UTIL", nil)}, exist: map[string]bool{"$ZDEMO_UI": true, "$ZDEMO_UTIL": true}}, "$ZDEMO_UTIL, a subpackage"},
+		// abapGit skips a repository whose package is gone.
+		{"on a subpackage that no longer exists", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", strp("X"))},
+			exist: map[string]bool{"$ZDEMO_UTIL": true}}, ""},
+		{"subpackages not readable", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", strp("X"))}, existKO: true}, ""},
+		{"on a parent that ignores subpackages", &fakeSAP{reposOK: true, repos: []string{ignoreSubXML("$ZTOP")},
+			parents: map[string]string{"$ZDEMO": "$ZTOP"}}, ""},
+		{"ignoring parent above a refusing one", &fakeSAP{reposOK: true, repos: []string{ignoreSubXML("$ZTOP"), repoXML("$ZMID", nil)},
+			parents: map[string]string{"$ZDEMO": "$ZMID", "$ZMID": "$ZTOP"}}, "belongs to the repository on $ZMID"},
 		{"on the parent", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZTOP", strp("X"))},
 			parents: map[string]string{"$ZDEMO": "$ZMID", "$ZMID": "$ZTOP", "$ZTOP": ""}}, "$ZDEMO belongs to the repository on $ZTOP"},
 		{"unrelated package", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZOTHER", nil)},
@@ -213,8 +240,12 @@ func TestPackageParents(t *testing.T) {
 	}
 	f := &fakeSAP{parents: chain}
 	parents, err := packageParents(context.Background(), f.query, "$ZDEMO")
-	if err != nil || len(parents) != 10 || len(f.queries) != 10 {
-		t.Fatalf("parents %v, %d queries, err %v; want 10 and 10", parents, len(f.queries), err)
+	if err == nil || len(parents) != 10 || len(f.queries) != 10 {
+		t.Fatalf("parents %v, %d queries, err %v; want 10, 10 and an error for the cut-off walk", parents, len(f.queries), err)
+	}
+	f = &fakeSAP{parents: map[string]string{"$ZDEMO": "$ZA", "$ZA": ""}}
+	if parents, err := packageParents(context.Background(), f.query, "$ZDEMO"); err != nil || len(parents) != 1 {
+		t.Fatalf("short walk: %v, %v", parents, err)
 	}
 	f = &fakeSAP{parents: map[string]string{"$ZDEMO": "$ZA", "$ZA": "$ZDEMO"}}
 	if parents, _ := packageParents(context.Background(), f.query, "$ZDEMO"); len(parents) != 1 {
@@ -226,6 +257,54 @@ func TestPackageParents(t *testing.T) {
 	}
 }
 
+// A full page of REPO rows or a cut-off parent walk is no clean answer: the
+// preflight warns and leaves the decision to the injector.
+func TestPreflightAbapGitReposWarnsOnPartialReads(t *testing.T) {
+	many := make([]string, repoRowLimit)
+	for i := range many {
+		many[i] = repoXML(fmt.Sprintf("$ZOTHER%d", i), nil)
+	}
+	chain := map[string]string{}
+	prev := "$ZDEMO"
+	for i := 0; i < 15; i++ {
+		next := fmt.Sprintf("$ZP%02d", i)
+		chain[prev], prev = next, next
+	}
+	cases := []struct {
+		name, warning string
+		fake          *fakeSAP
+	}{
+		{"full page of repositories", "not all read", &fakeSAP{reposOK: true, repos: many}},
+		{"parent walk cut off", "more than 10 levels", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZOTHER", nil)}, parents: chain}},
+		{"subpackages not readable", "subpackages $ZDEMO_UI not read", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", nil)}, existKO: true}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var err error
+			out := captureStderr(t, func() {
+				err = preflightAbapGitRepos(context.Background(), c.fake.query, demoDestinations)
+			})
+			if err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+			if !strings.Contains(out, "Warning:") || !strings.Contains(out, c.warning) {
+				t.Fatalf("want a warning %q, got:\n%s", c.warning, out)
+			}
+		})
+	}
+	if _, complete, _ := readAbapGitRepos(context.Background(), (&fakeSAP{reposOK: true, repos: many[:repoRowLimit-1]}).query); !complete {
+		t.Fatal("a page short of the limit read as incomplete")
+	}
+	asked := 0
+	_, _, _ = readAbapGitRepos(context.Background(), func(ctx context.Context, sql string, n int) (*adt.TableContentsResult, error) {
+		asked = n
+		return (&fakeSAP{reposOK: true}).query(ctx, sql, n)
+	})
+	if asked < 5000 {
+		t.Fatalf("the REPO read asks for %d rows; a system may have thousands of repositories", asked)
+	}
+}
+
 // fakeADT is the HTTP side of fakeSAP: data preview statements are answered,
 // everything else is refused and recorded as a write.
 func fakeADT(f *fakeSAP, writes *[]string, mu *sync.Mutex) http.HandlerFunc {
@@ -233,6 +312,13 @@ func fakeADT(f *fakeSAP, writes *[]string, mu *sync.Mutex) http.HandlerFunc {
 		w.Header().Set("X-CSRF-Token", "TOKEN")
 		if r.Method == http.MethodPost && r.URL.Path == "/sap/bc/adt/datapreview/freestyle" {
 			body, _ := io.ReadAll(r.Body)
+			if !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(string(body))), "SELECT") {
+				mu.Lock()
+				*writes = append(*writes, "freestyle "+string(body))
+				mu.Unlock()
+				http.Error(w, "fake ADT: not a SELECT", http.StatusBadRequest)
+				return
+			}
 			cols, err := f.answer(string(body))
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
@@ -269,18 +355,23 @@ func previewXML(cols []fakeCol) string {
 // An online repository on the target is refused before the injector is
 // written: nothing but reads reaches SAP.
 func TestInstallAbapGitDevRefusesAnOnlineRepositoryBeforeWriting(t *testing.T) {
-	for name, repo := range map[string]string{
-		"online on the target":    repoXML("$ZDEMO", nil),
-		"offline on a subpackage": repoXML("$ZDEMO_UI", strp("X")),
+	for name, c := range map[string]struct {
+		fake    *fakeSAP
+		refusal string
+	}{
+		"online on the target": {&fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO", nil)}}, "$ZDEMO has an online repository"},
+		"offline on a subpackage": {&fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", strp("X"))},
+			exist: map[string]bool{"$ZDEMO_UI": true}}, "$ZDEMO_UI, a subpackage"},
+		"on a parent": {&fakeSAP{reposOK: true, repos: []string{repoXML("$ZTOP", strp("X"))},
+			parents: map[string]string{"$ZDEMO": "$ZTOP"}}, "belongs to the repository on $ZTOP"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var mu sync.Mutex
 			var writes []string
-			f := &fakeSAP{reposOK: true, repos: []string{repo}}
-			_, err := runEnvOnlyCLIWith(t, fakeADT(f, &writes, &mu), nil,
+			_, err := runEnvOnlyCLIWith(t, fakeADT(c.fake, &writes, &mu), nil,
 				"install", "abapgit", "--edition", "dev", "--package", "$ZDEMO")
-			if err == nil || !strings.Contains(err.Error(), "nothing done") {
-				t.Fatalf("want a repository refusal, got %v", err)
+			if err == nil || !strings.Contains(err.Error(), c.refusal) {
+				t.Fatalf("want a refusal %q, got %v", c.refusal, err)
 			}
 			if len(writes) != 0 {
 				t.Fatalf("writes reached SAP before the refusal: %v", writes)
