@@ -1,6 +1,8 @@
 package deps
 
 import (
+	"archive/zip"
+	"bytes"
 	"strings"
 	"testing"
 )
@@ -88,5 +90,24 @@ func TestIsAbapGitDeveloperVersion(t *testing.T) {
 		if got := IsAbapGitDeveloperVersion(files); got != c.want {
 			t.Errorf("%s: IsAbapGitDeveloperVersion = %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+// Only abapGit's class counts: a program of the same name is not abapGit.
+func TestIsAbapGitDeveloperVersionNeedsTheClass(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, _ := zw.Create("src/zcl_abapgit_repo_srv.prog.abap")
+	_, _ = w.Write([]byte("REPORT zcl_abapgit_repo_srv.\n"))
+	_ = zw.Close()
+	files, err := UnzipInMemory(buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 || files[0].ObjectType != "PROG" {
+		t.Fatalf("fixture did not parse as a program: %+v", files)
+	}
+	if IsAbapGitDeveloperVersion(files) {
+		t.Error("a program named ZCL_ABAPGIT_REPO_SRV was taken for abapGit")
 	}
 }

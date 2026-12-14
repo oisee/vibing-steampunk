@@ -442,7 +442,7 @@ func CreateDeploymentPlan(depName, packageName string, files []ABAPFile) *Deploy
 // program has only as a local class.
 func IsAbapGitDeveloperVersion(files []ABAPFile) bool {
 	for _, f := range files {
-		if strings.EqualFold(f.ObjectName, "ZCL_ABAPGIT_REPO_SRV") {
+		if f.ObjectType == "CLAS" && strings.EqualFold(f.ObjectName, "ZCL_ABAPGIT_REPO_SRV") {
 			return true
 		}
 	}
