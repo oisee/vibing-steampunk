@@ -320,13 +320,22 @@ func restoreCommandFlags(t *testing.T) {
 // It returns the number of requests the fake ADT server saw, and the error.
 func runEnvOnlyCLI(t *testing.T, env map[string]string, args ...string) (int, error) {
 	t.Helper()
+	return runEnvOnlyCLIWith(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "fake ADT rejects writes", http.StatusServiceUnavailable)
+	}, env, args...)
+}
+
+// runEnvOnlyCLIWith is runEnvOnlyCLI with the fake ADT server's answers
+// given by handler.
+func runEnvOnlyCLIWith(t *testing.T, handler http.HandlerFunc, env map[string]string, args ...string) (int, error) {
+	t.Helper()
 	var mu sync.Mutex
 	requests := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		requests++
 		mu.Unlock()
-		http.Error(w, "fake ADT rejects writes", http.StatusServiceUnavailable)
+		handler(w, r)
 	}))
 	t.Cleanup(srv.Close)
 
