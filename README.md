@@ -1917,6 +1917,10 @@ vsp -s a4h install list                           # show installable components
 vsp -s a4h transport list                         # list transports
 vsp -s a4h transport get A4HK900094               # transport details
 
+# A local ABAP server to try vsp against (open-steamgate; no SAP needed)
+vsp osd up                                        # pinned, verified, isolated; see "Run OSD Locally"
+vsp osd status / vsp osd env / vsp osd down
+
 # System management
 vsp systems                                       # list configured systems
 vsp config init                                   # create example configs
@@ -1936,6 +1940,27 @@ Graph-MVP highlights:
 - `SAP(action="analyze", params={"type":"co_change", ...})` for MCP co-change
 - `SAP(action="analyze", params={"type":"impact", ...})` for reverse dependency impact
 - `SAP(action="analyze", params={"type":"where_used_config", ...})` for MCP TVARVC usage
+
+### No SAP System? Run OSD Locally (`vsp osd`)
+
+[open-steamgate](https://github.com/oisee/open-steamgate) (OSD, MIT) is a local ABAP application server that speaks ADT, shipped as one binary. `vsp osd` runs it as a sidecar to try vsp against:
+
+```bash
+vsp osd up                       # download the pinned release, verify, start, wait for ready
+vsp osd up --name b --port 3031 --layer ./my-abapgit-folder   # a second instance, with a layer
+vsp osd status                   # running? ready?
+eval "$(vsp osd env)"            # SAP_URL, SAP_USER=DEVELOPER, SAP_CLIENT=001, SAP_EXPECT=OSD.001/DEVELOPER
+vsp search 'ZCL_*'
+vsp osd down                     # stops only the PID vsp started, after checking it is the osd binary
+vsp osd up --fresh               # wipe the instance's state first
+```
+
+- The binary is the release pinned in this build (`.github/ci/osd.version`). It is downloaded over HTTPS into `<user cache dir>/vsp/osd/<tag>/` and must match both the release's `.sha256` and the sha256 committed in vsp before it is made executable. `--binary PATH` runs your own copy instead.
+- Each instance has its own state in `<user cache dir>/vsp/osd/instances/<name>/` (its own `XDG_DATA_HOME`, `HOME` and database), so it never touches `~/.local/share/open-steamgate`. `GH_TOKEN`, `GITHUB_TOKEN` and SAP passwords are removed from its environment. `VSP_OSD_ROOT` moves the whole tree.
+- A cold start takes about 25–30 s, and a restart on existing state about 6 s.
+- **OSD has no logon check, and it listens on all network interfaces.** The release has no setting to bind it to 127.0.0.1, so anyone who can reach the port can use it with any user and password. Run it on a trusted network or behind a firewall.
+- vsp never edits your `.vsp.json`. `up` prints a system snippet to paste.
+- Live test, not run in CI: `go test -tags osdlive -run TestLive -v -timeout 15m ./pkg/osd/` (downloads about 110 MB; set `VSP_OSD_ROOT` to reuse the download).
 
 ### System Profiles (`.vsp.json`)
 

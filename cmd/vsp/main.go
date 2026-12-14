@@ -69,6 +69,9 @@ Quick start:
   #    HTTP/1.1 message; one at a time; exit on stdin EOF; logs to stderr only)
   vsp --url https://sidecar.invalid --transport-cmd /opt/tools/adt-helper
 
+  # 5. No SAP system at hand: a local open-steamgate (OSD) ABAP server
+  vsp osd up && eval "$(vsp osd env)" && vsp search 'ZCL_*'
+
 Configuration files:
   .env          Default SAP connection (MCP server mode). SAP_URL, SAP_USER, etc.
   .vsp.json     Multi-system profiles for CLI mode (vsp -s dev, vsp -s prod).
