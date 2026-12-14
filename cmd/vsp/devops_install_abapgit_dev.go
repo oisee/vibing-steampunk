@@ -207,7 +207,8 @@ func removeInjector(ctx context.Context, client *adt.Client, inj *deps.Injector)
 
 // checkAbapGitDevPackages refuses a destination package of the import (the
 // target and the subpackages abapGit creates under it) or the injector
-// package when it is outside --allowed-packages.
+// package when it is outside --allowed-packages, and $TMP, where abapGit's
+// first-start migration creates its own objects.
 func checkAbapGitDevPackages(safety adt.SafetyConfig, destinations []string, injector string) error {
 	for _, p := range destinations {
 		if err := safety.CheckPackage(p); err != nil {
@@ -216,6 +217,11 @@ func checkAbapGitDevPackages(safety adt.SafetyConfig, destinations []string, inj
 	}
 	if err := safety.CheckPackage(injector); err != nil {
 		return fmt.Errorf("install abapgit --edition dev: injector package: %w", err)
+	}
+	// abapGit's first-start migration, which the injector runs before the
+	// import, creates its persistence table and ZIF_APACK_MANIFEST in $TMP.
+	if err := safety.CheckPackage("$TMP"); err != nil {
+		return fmt.Errorf("install abapgit --edition dev: abapGit's first-start objects go to $TMP: %w", err)
 	}
 	return nil
 }

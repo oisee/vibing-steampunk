@@ -60,6 +60,8 @@ func TestInstallAbapGitDevRefusesPackagesOutsideAllowlist(t *testing.T) {
 		// abapGit's PREFIX folder logic puts src/ui into $ZGIT_DEV_UI: allowing
 		// the target alone does not allow its subpackages.
 		{"subpackages outside", "$ZGIT_DEV,$TMP", nil, "target package"},
+		// abapGit's migration writes into $TMP whatever the injector package is.
+		{"$TMP outside", "$ZGIT_DEV*,$ZINJ", []string{"--injector-package", "$ZINJ"}, "first-start objects go to $TMP"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
