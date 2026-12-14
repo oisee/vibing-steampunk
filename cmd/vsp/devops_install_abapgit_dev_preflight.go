@@ -133,47 +133,6 @@ func packageParents(ctx context.Context, query sqlQuery, pkg string) ([]string, 
 	return parents, fmt.Errorf("more than %d levels of parent packages", parentLevels)
 }
 
-// packageParentMap reads DEVCLASS and PARENTCL for pkgs from TDEVC in one
-// query: the packages TDEVC has, each with its parent ("" for a root).
-func packageParentMap(ctx context.Context, query sqlQuery, pkgs []string) (map[string]string, error) {
-	parents := map[string]string{}
-	if len(pkgs) == 0 {
-		return parents, nil
-	}
-	quoted := make([]string, 0, len(pkgs))
-	for _, p := range pkgs {
-		quoted = append(quoted, "'"+sqlLiteral(p)+"'")
-	}
-	res, err := query(ctx, "SELECT devclass, parentcl FROM tdevc WHERE devclass IN ("+strings.Join(quoted, ", ")+")", len(pkgs))
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range res.Rows {
-		parents[strings.ToUpper(strings.TrimSpace(rowString(row, "DEVCLASS")))] =
-			strings.ToUpper(strings.TrimSpace(rowString(row, "PARENTCL")))
-	}
-	return parents, nil
-}
-
-// descendsFrom reports whether pkg exists and its superpackage chain, as far
-// as parents knows it, reaches target. A package outside the map ends the
-// walk: then abapGit's folder logic would not write into it under target.
-func descendsFrom(pkg, target string, parents map[string]string) bool {
-	seen := map[string]bool{}
-	cur := pkg
-	for {
-		parent, ok := parents[cur]
-		if !ok || parent == "" || seen[cur] {
-			return false
-		}
-		if parent == target {
-			return true
-		}
-		seen[cur] = true
-		cur = parent
-	}
-}
-
 // checkAbapGitRepos is the injector's repository check, done before any
 // write: an online repository on the target, a repository on an existing
 // subpackage the import writes into (abapGit skips one whose package is
@@ -190,11 +149,9 @@ func checkAbapGitRepos(repos []abapGitRepo, destinations, parents []string, exis
 			return fmt.Errorf("install abapgit --edition dev: %s has an online repository (%s); nothing done", target, r.describe())
 		}
 	}
-	for _, sub := range destinations[1:] {
-		for _, r := range repos {
-			if r.Package == sub && existingSubs[sub] {
-				return fmt.Errorf("install abapgit --edition dev: %s, a subpackage the import writes into, has a repository (%s); nothing done", sub, r.describe())
-			}
+	for _, r := range repos {
+		if r.Package != target && existingSubs[r.Package] {
+			return fmt.Errorf("install abapgit --edition dev: %s, a subpackage of %s, has a repository (%s); nothing done", r.Package, target, r.describe())
 		}
 	}
 	for _, parent := range parents {
@@ -218,30 +175,26 @@ func assessAbapGitRepos(ctx context.Context, query sqlQuery, repos []abapGitRepo
 	if err != nil {
 		gaps = append(gaps, fmt.Sprintf("parent packages of %s not read in full (%s)", destinations[0], oneLine(err)))
 	}
-	inDest := map[string]bool{}
-	for _, d := range destinations[1:] {
-		inDest[d] = true
-	}
-	var candidates []string
+	// abapGit refuses a repository on any package below the target, whether
+	// or not the zip names it. Walk each repository's package up: it is a
+	// descendant when the chain reaches the target. A package TDEVC lacks has
+	// an empty chain (abapGit skips such a repository).
+	target := destinations[0]
+	existing := map[string]bool{}
 	seen := map[string]bool{}
 	for _, r := range repos {
-		if inDest[r.Package] && !seen[r.Package] {
-			seen[r.Package] = true
-			candidates = append(candidates, r.Package)
+		if r.Package == target || seen[r.Package] {
+			continue
 		}
-	}
-	sort.Strings(candidates)
-	var existing map[string]bool
-	if len(candidates) > 0 {
-		// The whole destination tree, so a candidate's chain can be walked up
-		// to the target through the intermediate subpackages.
-		tree, err := packageParentMap(ctx, query, destinations[1:])
+		seen[r.Package] = true
+		chain, err := packageParents(ctx, query, r.Package)
 		if err != nil {
-			gaps = append(gaps, fmt.Sprintf("subpackages %s not read (%s)", strings.Join(candidates, ", "), oneLine(err)))
-		} else {
-			existing = map[string]bool{}
-			for _, c := range candidates {
-				existing[c] = descendsFrom(c, destinations[0], tree)
+			gaps = append(gaps, fmt.Sprintf("parents of %s not read in full (%s)", r.Package, oneLine(err)))
+		}
+		for _, p := range chain {
+			if p == target {
+				existing[r.Package] = true
+				break
 			}
 		}
 	}

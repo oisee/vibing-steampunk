@@ -189,6 +189,16 @@ func (f *fakeSAP) answer(sql string) ([]fakeCol, error) {
 		if p, ok := f.parents[lits[0]]; ok {
 			return []fakeCol{{"PARENTCL", []string{p}}}, nil
 		}
+		if f.exist[lits[0]] {
+			if f.existKO {
+				return nil, errors.New("TDEVC not readable")
+			}
+			parent, ok := f.existParent[lits[0]]
+			if !ok {
+				parent = "$ZDEMO"
+			}
+			return []fakeCol{{"PARENTCL", []string{parent}}}, nil
+		}
 		return []fakeCol{{"PARENTCL", nil}}, nil
 	case strings.Contains(low, "from tadir") && strings.Contains(low, "obj_name in"):
 		var objs, names, pkgs []string
@@ -222,8 +232,14 @@ func TestPreflightAbapGitRepos(t *testing.T) {
 		{"offline on the target is reused", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO", strp("X"))}}, ""},
 		{"online on the target", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO", strp(""))}}, "$ZDEMO has an online repository"},
 		{"online on the target, no OFFLINE", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO", nil)}}, "$ZDEMO has an online repository"},
-		{"offline on a subpackage", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", strp("X"))}, exist: map[string]bool{"$ZDEMO_UI": true, "$ZDEMO_UTIL": true}}, "$ZDEMO_UI, a subpackage the import writes into"},
+		{"offline on a subpackage", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", strp("X"))}, exist: map[string]bool{"$ZDEMO_UI": true, "$ZDEMO_UTIL": true}}, "$ZDEMO_UI, a subpackage of $ZDEMO"},
 		{"online on a subpackage", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UTIL", nil)}, exist: map[string]bool{"$ZDEMO_UI": true, "$ZDEMO_UTIL": true}}, "$ZDEMO_UTIL, a subpackage"},
+		// abapGit refuses a repository on any package below the target, also
+		// one the zip doesn't name.
+		{"repository on a child the zip lacks", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_CUSTOM", strp("X"))},
+			exist: map[string]bool{"$ZDEMO_CUSTOM": true}}, "$ZDEMO_CUSTOM, a subpackage of $ZDEMO"},
+		{"repository two levels down", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_A_B", strp("X"))},
+			parents: map[string]string{"$ZDEMO_A_B": "$ZDEMO_A", "$ZDEMO_A": "$ZDEMO"}}, "$ZDEMO_A_B, a subpackage of $ZDEMO"},
 		// abapGit only writes into an existing package under the target; one of
 		// the same name under another parent is not a conflict.
 		{"same-named package under another parent", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", strp("X"))},
@@ -305,7 +321,7 @@ func TestPreflightAbapGitReposWarnsOnPartialReads(t *testing.T) {
 	}{
 		{"full page of repositories", "not all read", &fakeSAP{reposOK: true, repos: many}},
 		{"parent walk cut off", "more than 10 levels", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZOTHER", nil)}, parents: chain}},
-		{"subpackages not readable", "subpackages $ZDEMO_UI not read", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", nil)}, existKO: true}},
+		{"subpackages not readable", "parents of $ZDEMO_UI not read", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", nil)}, exist: map[string]bool{"$ZDEMO_UI": true}, existKO: true}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
