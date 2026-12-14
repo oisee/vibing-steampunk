@@ -51,10 +51,10 @@ func getUnhandledErrorMessage(action, objectType, objectName string) string {
 
 	switch action {
 	case "read":
-		sb.WriteString("Supported read targets: CLAS, PROG, INTF, FUNC, FUGR, INCL, DDLS, BDEF, SRVD, TABL, TABL_CONTENTS, DEVC, MSAG, TRAN, TYPE_INFO, STRUCT, CDS_DEPS, IDOC\n")
+		sb.WriteString("Supported read targets: CLAS, PROG, INTF, FUNC, FUGR, INCL, DDLS, DDLX, BDEF, SRVD, TABL, TABL_CONTENTS, DEVC, MSAG, TRAN, TYPE_INFO, STRUCT, CDS_DEPS, IDOC\n")
 		sb.WriteString("Use SAP(action=\"help\", target=\"read\") for examples.")
 	case "edit":
-		sb.WriteString("Supported edit targets: CLAS, CLAS_INCLUDE, PROG, INTF, FUNC, DDLS, BDEF, SRVD, TABL, LOCK, UNLOCK, UPDATE_SOURCE, ACTIVATE, ACTIVATE_PACKAGE, EDITSOURCE, PUBLISH_SERVICE, UNPUBLISH_SERVICE\n")
+		sb.WriteString("Supported edit targets: CLAS, CLAS_INCLUDE, PROG, INTF, FUNC, DDLS, DDLX, BDEF, SRVD, TABL, LOCK, UNLOCK, UPDATE_SOURCE, ACTIVATE, ACTIVATE_PACKAGE, EDITSOURCE, PUBLISH_SERVICE, UNPUBLISH_SERVICE\n")
 		sb.WriteString("Use SAP(action=\"help\", target=\"edit\") for examples.")
 	case "create":
 		sb.WriteString("Supported create targets: OBJECT, DEVC, TABL, CLONE, PROGRAM, CLASS_WITH_TESTS, CLAS_TEST_INCLUDE\n")
@@ -81,7 +81,7 @@ func getUnhandledErrorMessage(action, objectType, objectName string) string {
 	case "analyze":
 		sb.WriteString("Common types (params.type): syntax_check, call_graph, callers, callees,\n")
 		sb.WriteString("object_structure, check_boundaries, impact, health, cds_impact, loads, effects, parse_abap,\n")
-		sb.WriteString("execute_abap, check_abap, list_dumps, list_traces, abap_help\n")
+		sb.WriteString("execute_abap, run_class, check_abap, list_dumps, list_traces, abap_help\n")
 		sb.WriteString("Use SAP(action=\"help\", target=\"analyze\") for examples.")
 	case "system":
 		sb.WriteString("Supported system targets: INFO, COMPONENTS, CONNECTION, FEATURES\n")

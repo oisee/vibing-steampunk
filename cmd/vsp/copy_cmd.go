@@ -41,6 +41,13 @@ var copyCmd = &cobra.Command{
 If ZADT_VSP WebSocket handler is available, uses it for full 158 object type support.
 Otherwise falls back to ADT native deployment (PROG, CLAS, INTF, DDLS, BDEF, SRVD).
 
+What ADT does not expand: the ADT path, and so --dry-run, creates only PROG,
+INTF, DDLS, BDEF, SRVD and classes without includes. TABL, SHLP, DEVC
+(subpackages) and every other type, and a class with test classes or local
+includes ([+...] in the plan), are listed as skipped (⊘) in the dry run and
+are not created by a real run. For those, import the zip with abapGit:
+vsp git import-zip.
+
 Examples:
   # Copy from ZIP file
   vsp -s a4h copy mypackage.zip --to $ZPACKAGE

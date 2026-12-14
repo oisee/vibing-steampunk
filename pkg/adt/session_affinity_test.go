@@ -234,6 +234,121 @@ func TestEditSource_NoStatelessRequestBetweenLockAndPut(t *testing.T) {
 	}
 }
 
+// A search that names no package sends getObjectPackage to the metadata
+// document. EditSource runs its gate above the LOCK, without a handle, so that
+// GET goes out before the LOCK and the write still succeeds.
+func TestEditSource_PackageFallbackBeforeLock(t *testing.T) {
+	const objectURL = "/sap/bc/adt/programs/programs/ZDEMO_EDIT"
+
+	rec := &adtRecorder{}
+	client := newStubbedClient(t, rec, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "informationsystem/search"):
+			_, _ = io.WriteString(w, searchXMLFor(
+				"/sap/bc/adt/programs/programs/zdemo_edit", "ZDEMO_EDIT", ""))
+		case r.Method == http.MethodGet && r.URL.Path == objectURL:
+			_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?>
+<program:abapProgram xmlns:program="http://www.sap.com/adt/programs/programs" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZDEMO_EDIT">`+
+				`<adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/%24tmp" adtcore:type="DEVC/K" adtcore:name="$TMP"/></program:abapProgram>`)
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/source/main"):
+			_, _ = io.WriteString(w, "REPORT zdemo_edit.\nWRITE 'old'.\n")
+		case strings.Contains(r.URL.Path, "/checkruns"):
+			w.Header().Set("Content-Type", "application/vnd.sap.adt.checkmessages+xml")
+			_, _ = io.WriteString(w, testEmptyCheckXML)
+		case r.Method == http.MethodPost && r.URL.Query().Get("_action") == "LOCK":
+			w.Header().Set("Content-Type", "application/vnd.sap.as+xml")
+			_, _ = io.WriteString(w, testLockXML)
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}, WithAllowedPackages("$TMP"))
+
+	result, err := client.EditSourceWithOptions(context.Background(), objectURL,
+		"WRITE 'old'.", "WRITE 'new'.", &EditSourceOptions{SyntaxCheck: false})
+	if err != nil {
+		t.Fatalf("EditSourceWithOptions: %v", err)
+	}
+	if !result.Success {
+		t.Fatalf("edit did not succeed: %s", result.Message)
+	}
+
+	calls := rec.snapshot()
+	metadataAt := indexOfCall(calls, func(c wireCall) bool {
+		return c.method == http.MethodGet && c.path == objectURL
+	})
+	if metadataAt < 0 {
+		t.Fatalf("expected a metadata GET on %s; trace:\n%v", objectURL, calls)
+	}
+	lockAt := indexOfCall(calls, isLock)
+	putAt := indexOfCall(calls, isSourcePut)
+	if lockAt < 0 || putAt < 0 || putAt < lockAt {
+		t.Fatalf("expected a LOCK followed by a source PUT; trace:\n%v", calls)
+	}
+	if metadataAt > lockAt {
+		t.Errorf("metadata GET at %d is not above the LOCK at %d", metadataAt, lockAt)
+		dumpCalls(t, calls)
+	}
+	assertWindowStateful(t, calls, lockAt, putAt)
+}
+
+// A caller-supplied lock handle makes the gate run after the LOCK. If the
+// search names no package, the metadata GET that follows has to stay in the
+// lock's stateful session, like the search itself.
+func TestUpdateSource_PackageFallbackInsideLockIsStateful(t *testing.T) {
+	const objectURL = "/sap/bc/adt/programs/programs/ZDEMO_LOCKED"
+
+	rec := &adtRecorder{}
+	client := newStubbedClient(t, rec, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "informationsystem/search"):
+			_, _ = io.WriteString(w, searchXMLFor(
+				"/sap/bc/adt/programs/programs/zdemo_locked", "ZDEMO_LOCKED", ""))
+		case r.Method == http.MethodGet && r.URL.Path == objectURL:
+			_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?>
+<program:abapProgram xmlns:program="http://www.sap.com/adt/programs/programs" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZDEMO_LOCKED">`+
+				`<adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/%24tmp" adtcore:type="DEVC/K" adtcore:name="$TMP"/></program:abapProgram>`)
+		case r.Method == http.MethodPost && r.URL.Query().Get("_action") == "LOCK":
+			w.Header().Set("Content-Type", "application/vnd.sap.as+xml")
+			_, _ = io.WriteString(w, testLockXML)
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}, WithAllowedPackages("$TMP"))
+	ctx := context.Background()
+
+	lock, err := client.LockObject(ctx, objectURL, "MODIFY")
+	if err != nil {
+		t.Fatalf("LockObject: %v", err)
+	}
+	if err := client.UpdateSource(ctx, objectURL+"/source/main",
+		"REPORT zdemo_locked.\n", lock.LockHandle, ""); err != nil {
+		t.Fatalf("UpdateSource: %v", err)
+	}
+
+	calls := rec.snapshot()
+	lockAt := indexOfCall(calls, isLock)
+	putAt := indexOfCall(calls, isSourcePut)
+	if lockAt < 0 || putAt < 0 || putAt < lockAt {
+		dumpCalls(t, calls)
+		t.Fatal("expected a LOCK followed by a source PUT")
+	}
+	metadataAt := -1
+	for i := lockAt + 1; i < putAt; i++ {
+		if calls[i].method == http.MethodGet && calls[i].path == objectURL {
+			metadataAt = i
+		}
+	}
+	if metadataAt < 0 {
+		dumpCalls(t, calls)
+		t.Fatal("no metadata GET between LOCK and PUT")
+	}
+	if calls[metadataAt].sessionType != "stateful" {
+		t.Errorf("metadata GET between LOCK and PUT is not stateful: %s", calls[metadataAt])
+		dumpCalls(t, calls)
+	}
+	assertWindowStateful(t, calls, lockAt, putAt)
+}
+
 // --- CreateTable: the mutation that was itself stateless ---
 
 func TestCreateTable_SourcePutStaysInTheLockSession(t *testing.T) {
@@ -309,6 +424,10 @@ func TestWriteMessageClassTexts_PutStaysInTheLockSession(t *testing.T) {
 			_, _ = io.WriteString(w, testLockXML)
 			return
 		}
+		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/messageclass/") {
+			_, _ = io.WriteString(w, `<mc:messageClass xmlns:mc="http://www.sap.com/adt/MessageClass" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZDEMO_MC" adtcore:description="demo"/>`)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -334,6 +453,10 @@ func TestWriteMessageClassTexts_PutStaysInTheLockSession(t *testing.T) {
 			"the lockHandle in its query came from a stateful LOCK (issue #91)", got)
 		dumpCalls(t, calls)
 	}
+	// The class is read before the PUT, for the short text and package the
+	// PUT would otherwise overwrite; that read sits inside the lock window.
+	lockAt := indexOfCall(calls, isLock)
+	assertWindowStateful(t, calls, lockAt, putAt)
 }
 
 // --- The one hop no config gates: the CSRF refetch mid-write ---
@@ -962,5 +1085,84 @@ func TestWriteSource_BDEF_ReleasesLockAfterFailedSourceWrite(t *testing.T) {
 		t.Error("the failed BDEF source write left the object locked: no UNLOCK reached the " +
 			"server after ctx was cancelled")
 		dumpCalls(t, calls)
+	}
+}
+
+// The package gate of a write that carries a lock handle runs after the LOCK.
+// When the search names no package, its metadata GET must go out stateful and
+// in the lock's own session (the session cookie the LOCK set), or a stateless
+// request inside the window retires the context the handle lives in (#91).
+// Without a handle the same GET stays stateless.
+func TestCheckMutation_MetadataFallbackJoinsTheLockSession(t *testing.T) {
+	const objectURL = "/sap/bc/adt/programs/programs/ZDEMO_GATE"
+
+	for _, tc := range []struct {
+		name        string
+		lockHandle  bool
+		wantSession string
+	}{
+		{"with lock handle", true, "stateful"},
+		{"without lock handle", false, "stateless"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var metadataCookie string
+			rec := &adtRecorder{}
+			client := newStubbedClient(t, rec, func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.Contains(r.URL.Path, "informationsystem/search"):
+					_, _ = io.WriteString(w, searchXMLFor(
+						"/sap/bc/adt/programs/programs/zdemo_gate", "ZDEMO_GATE", ""))
+				case r.Method == http.MethodGet && r.URL.Path == objectURL:
+					mu.Lock()
+					metadataCookie = r.Header.Get("Cookie")
+					mu.Unlock()
+					_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?>
+<program:abapProgram xmlns:program="http://www.sap.com/adt/programs/programs" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZDEMO_GATE">`+
+						`<adtcore:packageRef adtcore:uri="/sap/bc/adt/packages/%24tmp" adtcore:type="DEVC/K" adtcore:name="$TMP"/></program:abapProgram>`)
+				case r.Method == http.MethodPost && r.URL.Query().Get("_action") == "LOCK":
+					http.SetCookie(w, &http.Cookie{Name: "sap-contextid", Value: "LOCK-CONTEXT", Path: "/"})
+					w.Header().Set("Content-Type", "application/vnd.sap.as+xml")
+					_, _ = io.WriteString(w, testLockXML)
+				default:
+					w.WriteHeader(http.StatusOK)
+				}
+			}, WithAllowedPackages("$TMP"))
+			ctx := context.Background()
+
+			lock, err := client.LockObject(ctx, objectURL, "MODIFY")
+			if err != nil {
+				t.Fatalf("LockObject: %v", err)
+			}
+			m := MutationContext{Op: OpUpdate, OpName: "UpdateSource", ObjectURL: objectURL}
+			if tc.lockHandle {
+				m.LockHandle = lock.LockHandle
+			}
+			if err := client.checkMutation(ctx, m); err != nil {
+				t.Fatalf("checkMutation: %v", err)
+			}
+
+			calls := rec.snapshot()
+			lockAt := indexOfCall(calls, isLock)
+			metadataAt := -1
+			for i := lockAt + 1; lockAt >= 0 && i < len(calls); i++ {
+				if calls[i].method == http.MethodGet && calls[i].path == objectURL {
+					metadataAt = i
+				}
+			}
+			if metadataAt < 0 {
+				dumpCalls(t, calls)
+				t.Fatal("no metadata GET after the LOCK")
+			}
+			if got := calls[metadataAt].sessionType; got != tc.wantSession {
+				dumpCalls(t, calls)
+				t.Errorf("metadata GET session type = %q, want %q", got, tc.wantSession)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if tc.lockHandle && !strings.Contains(metadataCookie, "sap-contextid=LOCK-CONTEXT") {
+				t.Errorf("metadata GET does not carry the lock's session cookie: %q", metadataCookie)
+			}
+		})
 	}
 }

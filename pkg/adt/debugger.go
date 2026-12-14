@@ -267,7 +267,7 @@ func (c *Client) DeleteAllExternalBreakpoints(ctx context.Context, user string) 
 func (c *Client) ValidateBreakpointCondition(ctx context.Context, condition string) (bool, string, error) {
 	body := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <dbg:condition xmlns:dbg="http://www.sap.com/adt/debugger">%s</dbg:condition>`,
-		xmlEscape(condition))
+		escapeXML(condition))
 
 	resp, err := c.transport.Request(ctx, "/sap/bc/adt/debugger/breakpoints/conditions", &RequestOptions{
 		Method:      http.MethodPost,
@@ -327,23 +327,23 @@ func buildBreakpointRequestXML(req *BreakpointRequest) (string, error) {
 			if bp.Line > 0 {
 				uri = fmt.Sprintf("%s#start=%d", bp.URI, bp.Line)
 			}
-			attrs := fmt.Sprintf(`kind="line" %s adtcore:uri="%s"`, enabledAttr, xmlEscape(uri))
+			attrs := fmt.Sprintf(`kind="line" %s adtcore:uri="%s"`, enabledAttr, escapeXML(uri))
 			if bp.Condition != "" {
-				attrs += fmt.Sprintf(` condition="%s"`, xmlEscape(bp.Condition))
+				attrs += fmt.Sprintf(` condition="%s"`, escapeXML(bp.Condition))
 			}
 			bpElements = append(bpElements, fmt.Sprintf(`<breakpoint %s/>`, attrs))
 
 		case BreakpointKindException:
 			bpElements = append(bpElements, fmt.Sprintf(`<breakpoint kind="exception" %s exceptionClass="%s"/>`,
-				enabledAttr, xmlEscape(bp.Exception)))
+				enabledAttr, escapeXML(bp.Exception)))
 
 		case BreakpointKindStatement:
 			bpElements = append(bpElements, fmt.Sprintf(`<breakpoint kind="statement" %s statement="%s"/>`,
-				enabledAttr, xmlEscape(bp.Statement)))
+				enabledAttr, escapeXML(bp.Statement)))
 
 		case BreakpointKindMessage:
 			bpElements = append(bpElements, fmt.Sprintf(`<breakpoint kind="message" %s msgId="%s" msgNo="%s" msgTy="%s"/>`,
-				enabledAttr, xmlEscape(bp.MessageID), xmlEscape(bp.MessageNumber), xmlEscape(bp.MessageType)))
+				enabledAttr, escapeXML(bp.MessageID), escapeXML(bp.MessageNumber), escapeXML(bp.MessageType)))
 		}
 	}
 
@@ -366,8 +366,8 @@ func buildBreakpointRequestXML(req *BreakpointRequest) (string, error) {
 	// terminalId is always included - it identifies this vsp session to SAP
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <dbg:breakpoints xmlns:dbg="http://www.sap.com/adt/debugger" xmlns:adtcore="http://www.sap.com/adt/core" debuggingMode="%s" scope="%s" requestUser="%s" terminalId="%s" ideId="%s"%s>%s</dbg:breakpoints>`,
-		string(req.DebuggingMode), string(req.Scope), xmlEscape(req.User),
-		xmlEscape(termID), xmlEscape(ideID),
+		string(req.DebuggingMode), string(req.Scope), escapeXML(req.User),
+		escapeXML(termID), escapeXML(ideID),
 		optionalAttrs, bpContent), nil
 }
 
@@ -439,16 +439,6 @@ func parseBreakpointResponse(data []byte) (*BreakpointResponse, error) {
 	}
 
 	return result, nil
-}
-
-// xmlEscape escapes special XML characters
-func xmlEscape(s string) string {
-	s = strings.ReplaceAll(s, "&", "&amp;")
-	s = strings.ReplaceAll(s, "<", "&lt;")
-	s = strings.ReplaceAll(s, ">", "&gt;")
-	s = strings.ReplaceAll(s, "\"", "&quot;")
-	s = strings.ReplaceAll(s, "'", "&apos;")
-	return s
 }
 
 // --- Convenience functions for creating breakpoints ---
@@ -1067,7 +1057,7 @@ func (c *Client) DebuggerGetVariables(ctx context.Context, variableIDs []string)
 	// Build request body
 	var varElements []string
 	for _, id := range variableIDs {
-		varElements = append(varElements, fmt.Sprintf("<STPDA_ADT_VARIABLE><ID>%s</ID></STPDA_ADT_VARIABLE>", xmlEscape(id)))
+		varElements = append(varElements, fmt.Sprintf("<STPDA_ADT_VARIABLE><ID>%s</ID></STPDA_ADT_VARIABLE>", escapeXML(id)))
 	}
 
 	body := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?><asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0"><asx:values><DATA>%s</DATA></asx:values></asx:abap>`,
@@ -1097,7 +1087,7 @@ func (c *Client) DebuggerGetChildVariables(ctx context.Context, parentIDs []stri
 	// Build request body
 	var hierElements []string
 	for _, id := range parentIDs {
-		hierElements = append(hierElements, fmt.Sprintf("<STPDA_ADT_VARIABLE_HIERARCHY><PARENT_ID>%s</PARENT_ID></STPDA_ADT_VARIABLE_HIERARCHY>", xmlEscape(id)))
+		hierElements = append(hierElements, fmt.Sprintf("<STPDA_ADT_VARIABLE_HIERARCHY><PARENT_ID>%s</PARENT_ID></STPDA_ADT_VARIABLE_HIERARCHY>", escapeXML(id)))
 	}
 
 	body := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?><asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0"><asx:values><DATA><HIERARCHIES>%s</HIERARCHIES></DATA></asx:values></asx:abap>`,

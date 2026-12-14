@@ -440,7 +440,7 @@ func TestStartGitImportSendsTheZipInChunks(t *testing.T) {
 
 	ws := &fakeGitWS{}
 	cl := NewClient("http://sap.invalid", "TESTUSER", "pw", WithAllowedPackages("$ZDEMO"))
-	started, err := cl.StartGitImport(context.Background(), ws, data, GitImportOptions{Package: "$zdemo", Overwrite: true})
+	started, err := cl.StartGitImport(context.Background(), ws, data, GitImportOptions{Package: "$zdemo", Overwrite: true, AcceptDataLoss: []string{"tabl zdemo_table", "TABL ZDEMO_OTHER"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,8 +459,32 @@ func TestStartGitImportSendsTheZipInChunks(t *testing.T) {
 	if begin["package"] != "$ZDEMO" || begin["packages"] != "$ZDEMO" || begin["overwrite"] != "true" || begin["repo_name"] != "$ZDEMO" {
 		t.Errorf("begin params %v", begin)
 	}
+	if begin["accept_data_loss"] != "TABL ZDEMO_TABLE,TABL ZDEMO_OTHER" {
+		t.Errorf("accept_data_loss: %v", begin["accept_data_loss"])
+	}
 	if started.JobCount != "12345678" || started.Job != "ZVSP_GIT_IMPORT" {
 		t.Errorf("started %+v", started)
+	}
+}
+
+func TestGitAcceptDataLossValidation(t *testing.T) {
+	for _, entry := range []string{"*", "all", "TABL:*", "TABL ZDEMO_*", "PROG ZDEMO_REPORT", "TABL ZDEMO_TABLE;DELETE", "TABL ZDEMO_TABLE extra"} {
+		if _, err := NormalizeGitAcceptDataLoss([]string{entry}); err == nil {
+			t.Errorf("accepted %q", entry)
+		}
+	}
+	if _, err := NormalizeGitAcceptDataLoss([]string{"TABL ZDEMO_TABLE", "tabl zdemo_table"}); err == nil {
+		t.Error("accepted duplicate override")
+	}
+	for _, raw := range []any{"TABL ZDEMO_TABLE", []any{123}, []any{"TABL ZDEMO_TABLE", false}} {
+		if _, err := ParseGitAcceptDataLoss(raw); err == nil {
+			t.Errorf("accepted malformed MCP value %v", raw)
+		}
+	}
+	ws := &fakeGitWS{}
+	cl := NewClient("http://sap.invalid", "TESTUSER", "pw")
+	if _, err := cl.StartGitImport(context.Background(), ws, demoZip(t, "PREFIX"), GitImportOptions{Package: "$ZDEMO", AcceptDataLoss: []string{"TABL:*"}}); err == nil || len(ws.actions()) != 0 {
+		t.Errorf("bad override reached the service: %v, %v", err, ws.actions())
 	}
 }
 
@@ -537,6 +561,34 @@ func TestStartGitImportCommitWithoutAnswer(t *testing.T) {
 	}
 }
 
+// A refused import accepted nothing: what it would have accepted comes in a
+// field of its own, never as accepted.
+func TestGitImportStatusRefusedWouldAccept(t *testing.T) {
+	ws := &fakeGitWS{status: []map[string]any{
+		{"job": "ZVSP_GIT_IMPORT", "job_count": "12345678", "job_found": true, "job_status": "F", "outcome": "done",
+			"result": map[string]any{
+				"outcome": "refused", "code": "DATA_LOSS", "package": "$ZDEMO",
+				"accepted_data_loss":     []map[string]any{},
+				"would_accept_data_loss": []map[string]any{{"obj_type": "TABL", "obj_name": " ZDEMO_EMPTY ", "reason": "empty table, accepted by caller", "has_rows": false}},
+			}},
+	}}
+	cl := NewClient("http://sap.invalid", "TESTUSER", "pw")
+	st, err := cl.WaitGitImport(context.Background(), ws, "12345678")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := st.Result
+	if r == nil || r.Outcome != GitRefused || r.Code != "DATA_LOSS" {
+		t.Fatalf("result %+v", r)
+	}
+	if len(r.AcceptedDataLoss) != 0 {
+		t.Errorf("a refused import reports accepted data loss: %+v", r.AcceptedDataLoss)
+	}
+	if len(r.WouldAcceptDataLoss) != 1 || r.WouldAcceptDataLoss[0].ObjName != "ZDEMO_EMPTY" || r.WouldAcceptDataLoss[0].HasRows {
+		t.Errorf("would accept %+v", r.WouldAcceptDataLoss)
+	}
+}
+
 func TestGitImportStatusParsesTheResult(t *testing.T) {
 	ws := &fakeGitWS{status: []map[string]any{
 		{"job": "ZVSP_GIT_IMPORT", "job_count": "12345678", "job_found": true, "job_status": "R", "outcome": "pending"},
@@ -545,9 +597,11 @@ func TestGitImportStatusParsesTheResult(t *testing.T) {
 			"result": map[string]any{
 				"outcome": "imported_with_errors", "package": "$ZDEMO", "repo_key": "000000000007", "repo_name": "demo",
 				"repo_created": true, "package_created": true, "info_count": 3,
-				"log":       []map[string]any{{"type": "E", "text": "Syntax error", "obj_type": "PROG", "obj_name": "ZDEMO_REPORT"}},
-				"tadir":     []map[string]any{{"pgmid": "R3TR", "object": "PROG", "obj_name": "ZDEMO_REPORT", "devclass": "$ZDEMO", "created": true}},
-				"decisions": []map[string]any{{"obj_type": "PROG", "obj_name": "ZDEMO_REPORT", "action": "add", "decision": "Y"}},
+				"log":                []map[string]any{{"type": "E", "text": "Syntax error", "obj_type": "PROG", "obj_name": "ZDEMO_REPORT"}},
+				"tadir":              []map[string]any{{"pgmid": "R3TR", "object": "PROG", "obj_name": "ZDEMO_REPORT", "devclass": "$ZDEMO", "created": true}},
+				"decisions":          []map[string]any{{"obj_type": "PROG", "obj_name": "ZDEMO_REPORT", "action": "add", "decision": "Y"}},
+				"accepted_data_loss": []map[string]any{{"obj_type": "TABL", "obj_name": "ZDEMO_TABLE", "reason": "non-empty table, accepted by caller", "has_rows": true}},
+				"ignored_data_loss":  []string{"TABL ZDEMO_OTHER"},
 			}},
 	}}
 	old := gitPollInterval
@@ -567,6 +621,9 @@ func TestGitImportStatusParsesTheResult(t *testing.T) {
 	}
 	if len(r.Tadir) != 1 || !r.Tadir[0].Created || r.Tadir[0].DevClass != "$ZDEMO" {
 		t.Errorf("tadir %+v", r.Tadir)
+	}
+	if len(r.AcceptedDataLoss) != 1 || r.AcceptedDataLoss[0].Reason != "non-empty table, accepted by caller" || !r.AcceptedDataLoss[0].HasRows || len(r.IgnoredDataLoss) != 1 {
+		t.Errorf("data loss reports: %+v %+v", r.AcceptedDataLoss, r.IgnoredDataLoss)
 	}
 	if n := len(ws.actions()); n != 2 {
 		t.Errorf("%d status calls, want 2", n)
@@ -1389,5 +1446,56 @@ func TestGitDeleteURLTakesTheObjectNotItsPart(t *testing.T) {
 	}
 	if !gitHitIsObject("PROG", "PROG/I") || gitHitIsObject("FUGR", "FUGR/FF") || !gitHitIsObject("ZZZZ", "ZZZZ/XY") {
 		t.Error("gitHitIsObject")
+	}
+}
+
+// delete_repo with no objects: an already empty package and its offline
+// repository go, with every repository and package rule unchanged; without
+// delete_repo, no objects is refused before anything is read.
+func TestDeleteGitObjectsNoObjectsWithDeleteRepo(t *testing.T) {
+	uris := map[string]string{"$ZDEMO_TMP": "/sap/bc/adt/packages/%24ZDEMO_TMP"}
+	pkgOf := map[string]string{"$ZDEMO_TMP": "$ZDEMO_TMP"}
+	empty := func(repo bool) map[string]any { return pkgContents("$ZDEMO_TMP", nil, nil, repo) }
+	cases := []struct {
+		name        string
+		contents    []map[string]any
+		deleteRepo  bool
+		wantErr     string
+		wantActions string
+		wantDeletes int
+		repoDeleted bool
+		pkgDeleted  bool
+	}{
+		{"empty, offline repository: both go", []map[string]any{empty(true), empty(true), empty(false)}, true,
+			"", "package_objects,package_objects,delete_repo,package_objects", 1, true, true},
+		{"not empty: both stay", []map[string]any{pkgContents("$ZDEMO_TMP", [][2]string{{"PROG", "ZDEMO_KEEP"}}, nil, true)}, true,
+			"", "package_objects,package_objects", 0, false, false},
+		{"online repository: refused", []map[string]any{online(empty(true))}, true,
+			"never unregisters an online repository", "package_objects", 0, false, false},
+		{"no delete_repo: refused unread", []map[string]any{empty(true)}, false,
+			"no objects to delete", "", 0, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rec := &adtRecorder{}
+			cl := newStubbedClient(t, rec, gitDeleteRoute(pkgOf, uris, nil), WithAllowedPackages("$ZDEMO_TMP"))
+			ws := &fakeGitWS{contents: c.contents}
+			res, err := cl.DeleteGitObjectsWith(context.Background(), ws, "$ZDEMO_TMP", nil, GitDeleteOptions{DeleteRepo: c.deleteRepo})
+			switch {
+			case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
+				t.Fatalf("error %v, want %q", err, c.wantErr)
+			case c.wantErr == "" && err != nil:
+				t.Fatal(err)
+			}
+			if a := strings.Join(ws.actions(), ","); a != c.wantActions {
+				t.Errorf("git actions %q, want %q", a, c.wantActions)
+			}
+			if n := len(deletedPaths(rec.snapshot())); n != c.wantDeletes {
+				t.Errorf("%d DELETEs, want %d", n, c.wantDeletes)
+			}
+			if res != nil && (res.RepoDeleted != c.repoDeleted || res.PackageDeleted != c.pkgDeleted) {
+				t.Errorf("repo deleted %t (%s), package deleted %t (%s)", res.RepoDeleted, res.RepoNote, res.PackageDeleted, res.PackageNote)
+			}
+		})
 	}
 }

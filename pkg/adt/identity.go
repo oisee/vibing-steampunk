@@ -460,15 +460,13 @@ func (t *Transport) systemInformation(ctx context.Context) (*Identity, error) {
 	return id, nil
 }
 
-// logsysSIDRe reads the system ID out of a logical system name that follows
-// SAP's own convention, <SID>CLNT<client>. Anything else is not guessed at.
-var logsysSIDRe = regexp.MustCompile(`^([A-Z][A-Z0-9]{2})CLNT[0-9]{3}$`)
-
 // probeIdentity asks the system who and where this session is: the system
-// information resource when the release has it, otherwise what SAP(info) and
-// vsp info already use — T000 for the client and its logical system (whose
-// name carries the SID), the transport organizer for the user of a cookie
-// session, and the configured user for a password logon SAP accepted.
+// information resource when the release has it, otherwise T000 for the client
+// with sy-sysid for the SID, the transport organizer for the user of a cookie
+// session, and the configured user for a password logon SAP accepted. Where
+// neither answers with the SID it stays unknown, and a pin naming one is
+// refused: T000-LOGSYS is customizing that a copied system keeps (#382), so it
+// is never taken for the SID.
 func (c *Client) probeIdentity(ctx context.Context) (*Identity, error) {
 	id, err := c.transport.systemInformation(ctx)
 	if err != nil && !errors.Is(err, errNoSystemInformation) {
@@ -477,9 +475,20 @@ func (c *Client) probeIdentity(ctx context.Context) (*Identity, error) {
 	pin := c.transport.identity.pin
 	if id == nil {
 		id = &Identity{Source: "T000 and the transport organizer"}
-		// vsp's own fixed statement, not caller SQL: the free-SQL safety
+		// vsp's own fixed statements, not caller SQL: the free-SQL safety
 		// switch is about what an agent may run, so it is not consulted.
-		res, qerr := c.runQueryRaw(ctx, "SELECT MANDT, LOGSYS FROM T000 WHERE MANDT = '"+c.config.Client+"'", 1)
+		// sy-sysid is the running system's SID. The logical system name is
+		// customizing, and a copied system keeps the source's (#382).
+		where := " FROM T000 WHERE MANDT = '" + c.config.Client + "'"
+		res, qerr := c.runQueryRawOnce(ctx, "SELECT @sy-sysid AS SID, MANDT, LOGSYS"+where, 1, true)
+		var apiErr *APIError
+		if qerr != nil && !(errors.As(qerr, &apiErr) && (apiErr.StatusCode == http.StatusUnauthorized || apiErr.StatusCode == http.StatusForbidden)) {
+			// A data preview that takes no host expression: the plain read,
+			// for the client only (LOGSYS stays in the statement because
+			// pkg/sncrfc forwards exactly this text). A refused logon is not
+			// asked twice.
+			res, qerr = c.runQueryRawOnce(ctx, "SELECT MANDT, LOGSYS"+where, 1, true)
+		}
 		if qerr != nil {
 			return nil, fmt.Errorf("reading T000: %w", qerr)
 		}
@@ -488,10 +497,9 @@ func (c *Client) probeIdentity(ctx context.Context) (*Identity, error) {
 			if v, ok := row["MANDT"].(string); ok {
 				id.Client = strings.TrimSpace(v)
 			}
-			if v, ok := row["LOGSYS"].(string); ok {
-				if m := logsysSIDRe.FindStringSubmatch(strings.ToUpper(strings.TrimSpace(v))); m != nil {
-					id.SID = m[1]
-				}
+			if v, ok := row["SID"].(string); ok && strings.TrimSpace(v) != "" {
+				id.SID = strings.ToUpper(strings.TrimSpace(v))
+				id.Source = "T000 with sy-sysid, and the transport organizer"
 			}
 		}
 	}

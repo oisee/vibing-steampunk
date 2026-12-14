@@ -38,6 +38,9 @@ type Table struct {
 var DefaultTables = []Table{
 	{"TADIR", "OBJ_NAME"},
 	{"TRDIR", "NAME"},
+	// program titles; a behaviour definition's description is its BD
+	// include's title
+	{"TRDIRT", "NAME"},
 	{"TMDIR", "CLASSNAME"},
 	{"TFDIR", "FUNCNAME"},
 	{"SEOCLASS", "CLSNAME"},

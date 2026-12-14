@@ -152,6 +152,12 @@ func (c *Client) ExecuteABAP(ctx context.Context, code string, opts *ExecuteABAP
 	result := &ExecuteABAPResult{
 		Output: []string{},
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	programName, err := temporaryProgramName(opts.ProgramPrefix)
 	if err != nil {
@@ -221,7 +227,7 @@ func (c *Client) ExecuteABAP(ctx context.Context, code string, opts *ExecuteABAP
 	}
 
 	sourceURL := objectURL + "/source/main"
-	err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, "")
+	err = c.updateSourceAndRecord(ctx, sourceURL, source, lock.LockHandle, "", &recovered)
 	if err != nil {
 		result.Message = fmt.Sprintf("Failed to update source: %v", err)
 		if unlockErr := c.releaseLockAfterFailure(ctx, objectURL, lock.LockHandle); unlockErr != nil {

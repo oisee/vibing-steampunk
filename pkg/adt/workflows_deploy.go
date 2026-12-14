@@ -23,17 +23,51 @@ type DeployResult struct {
 	Success            bool     `json:"success"`
 	Created            bool     `json:"created"` // true if created, false if updated
 	SyntaxErrors       []string `json:"syntaxErrors,omitempty"`
+	SyntaxWarnings     []string `json:"syntaxWarnings,omitempty"`
 	Errors             []string `json:"errors,omitempty"`
 	ExpectedSourceHash string   `json:"expectedSourceHash,omitempty"`
 	TargetSourceHash   string   `json:"targetSourceHash,omitempty"`
 	VerifiedSourceHash string   `json:"verifiedSourceHash,omitempty"`
 	Message            string   `json:"message,omitempty"`
+	// ActivationFailed is set only when the source was written and activation
+	// alone failed. Callers that follow up on a written object (the
+	// description update) read this, not ObjectURL, which a refusal carries too.
+	ActivationFailed bool `json:"-"`
+}
+
+// blockingSyntaxErrors returns the check run messages that stop a write:
+// severity E, A or X. Warnings and infos do not, as in WriteSource.
+func blockingSyntaxErrors(results []SyntaxCheckResult) []SyntaxCheckResult {
+	var blocking []SyntaxCheckResult
+	for _, r := range results {
+		if isBlockingSeverity(r.Severity) {
+			blocking = append(blocking, r)
+		}
+	}
+	return blocking
+}
+
+func isBlockingSeverity(severity string) bool {
+	return severity == "E" || severity == "A" || severity == "X"
+}
+
+// syntaxMessageLines formats check run messages as "Line N: text". With
+// blocking set it keeps the messages that stop a write, otherwise the rest.
+func syntaxMessageLines(results []SyntaxCheckResult, blocking bool) []string {
+	var lines []string
+	for _, r := range results {
+		if isBlockingSeverity(r.Severity) == blocking {
+			lines = append(lines, fmt.Sprintf("Line %d: %s", r.Line, r.Text))
+		}
+	}
+	return lines
 }
 
 // DeployFromFileOptions configures an optional optimistic-concurrency guard
 // for an existing object deployment.
 type DeployFromFileOptions struct {
 	ExpectedSourceHash string
+	Description        string
 }
 
 // CreateFromFile creates a new ABAP object from a file and activates it.
@@ -47,6 +81,16 @@ type DeployFromFileOptions struct {
 //
 //	result, err := client.CreateFromFile(ctx, "/path/to/zcl_test.clas.abap", "$TMP", "")
 func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, transport string) (result *DeployResult, err error) {
+	return c.createFromFileWithOptions(ctx, filePath, packageName, transport, nil)
+}
+
+func (c *Client) createFromFileWithOptions(ctx context.Context, filePath, packageName, transport string, opts *DeployFromFileOptions) (result *DeployResult, err error) {
+	var recovered bool
+	defer func() {
+		if recovered && result != nil {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 	// Safety check
 	if err := c.checkSafety(OpCreate, "CreateFromFile"); err != nil {
 		return nil, err
@@ -64,6 +108,10 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 		return nil, fmt.Errorf("reading file: %w", err)
 	}
 	source := string(sourceBytes)
+	description := info.Description
+	if opts != nil && opts.Description != "" {
+		description = opts.Description
+	}
 
 	// 3. Create object
 	var chosen TransportChoice
@@ -71,7 +119,7 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 		ObjectType:  info.ObjectType,
 		Name:        info.ObjectName,
 		ParentName:  info.ParentName, // For function modules: function group name
-		Description: info.Description,
+		Description: description,
 		PackageName: packageName,
 		Transport:   transport,
 		Chosen:      &chosen,
@@ -109,7 +157,6 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 	// fails with 423 InvalidLockHandle. EditSource has always had this order;
 	// the deploy path did not, which is where the 423 reports came from.
 	syntaxErrors, err := c.SyntaxCheck(ctx, objectURL, source)
-	syntaxErrors = blockingSyntaxErrors(syntaxErrors)
 	if err != nil {
 		return &DeployResult{
 			FilePath:   filePath,
@@ -152,20 +199,19 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 		}
 	}()
 
-	if len(syntaxErrors) > 0 {
-		// Convert syntax errors to strings
-		errorMsgs := make([]string, len(syntaxErrors))
-		for i, e := range syntaxErrors {
-			errorMsgs[i] = fmt.Sprintf("Line %d: %s", e.Line, e.Text)
-		}
+	// Only errors stop the write; warnings are reported in the result.
+	blocking := blockingSyntaxErrors(syntaxErrors)
+	syntaxWarnings := syntaxMessageLines(syntaxErrors, false)
+	if len(blocking) > 0 {
 		return &DeployResult{
-			FilePath:     filePath,
-			ObjectURL:    objectURL,
-			ObjectName:   info.ObjectName,
-			ObjectType:   string(info.ObjectType),
-			Success:      false,
-			SyntaxErrors: errorMsgs,
-			Message:      fmt.Sprintf("Object created but has %d syntax errors", len(syntaxErrors)),
+			FilePath:       filePath,
+			ObjectURL:      objectURL,
+			ObjectName:     info.ObjectName,
+			ObjectType:     string(info.ObjectType),
+			Success:        false,
+			SyntaxErrors:   syntaxMessageLines(blocking, true),
+			SyntaxWarnings: syntaxWarnings,
+			Message:        fmt.Sprintf("Object created but has %d syntax errors", len(blocking)),
 		}, nil
 	}
 
@@ -174,7 +220,7 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 	if err != nil {
 		return nil, err
 	}
-	err = c.UpdateSource(ctx, sourceURL, source, lockResult.LockHandle, transport)
+	err = c.updateSourceAndRecord(ctx, sourceURL, source, lockResult.LockHandle, transport, &recovered)
 	if err != nil {
 		return &DeployResult{
 			FilePath:   filePath,
@@ -211,13 +257,14 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 	activation, err := c.Activate(ctx, objectURL, info.ObjectName)
 	if err != nil {
 		return &DeployResult{
-			FilePath:   filePath,
-			ObjectURL:  objectURL,
-			ObjectName: info.ObjectName,
-			ObjectType: string(info.ObjectType),
-			Success:    false,
-			Errors:     []string{fmt.Sprintf("activation failed: %v", err)},
-			Message:    fmt.Sprintf("Source written but activation failed: %v", err),
+			FilePath:         filePath,
+			ObjectURL:        objectURL,
+			ObjectName:       info.ObjectName,
+			ObjectType:       string(info.ObjectType),
+			Success:          false,
+			Errors:           []string{fmt.Sprintf("activation failed: %v", err)},
+			ActivationFailed: true,
+			Message:          fmt.Sprintf("Source written but activation failed: %v", err),
 		}, nil
 	}
 	// A refusal is not an err: SAP answers 200 and puts the reason in the
@@ -227,13 +274,14 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 	// has the last word.
 	if !activation.Success {
 		return &DeployResult{
-			FilePath:     filePath,
-			ObjectURL:    objectURL,
-			ObjectName:   info.ObjectName,
-			ObjectType:   string(info.ObjectType),
-			Success:      false,
-			SyntaxErrors: activation.ProblemLines(),
-			Message:      fmt.Sprintf("Source written but %s %s did not activate", info.ObjectType, info.ObjectName),
+			FilePath:         filePath,
+			ObjectURL:        objectURL,
+			ObjectName:       info.ObjectName,
+			ObjectType:       string(info.ObjectType),
+			Success:          false,
+			SyntaxErrors:     activation.ProblemLines(),
+			ActivationFailed: true,
+			Message:          fmt.Sprintf("Source written but %s %s did not activate", info.ObjectType, info.ObjectName),
 		}, nil
 	}
 
@@ -244,8 +292,9 @@ func (c *Client) CreateFromFile(ctx context.Context, filePath, packageName, tran
 		ObjectType: string(info.ObjectType),
 		Success:    true,
 		Transport:  transport, TransportNote: trNote,
-		Created: true,
-		Message: fmt.Sprintf("Successfully created and activated %s %s from %s", info.ObjectType, info.ObjectName, filePath),
+		Created:        true,
+		SyntaxWarnings: syntaxWarnings,
+		Message:        fmt.Sprintf("Successfully created and activated %s %s from %s", info.ObjectType, info.ObjectName, filePath),
 	}, nil
 }
 
@@ -263,6 +312,12 @@ func (c *Client) UpdateFromFile(ctx context.Context, filePath, transport string)
 // UpdateFromFileWithOptions is UpdateFromFile with an optional source version
 // precondition. Its check happens after the object lock is acquired.
 func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transport string, opts *DeployFromFileOptions) (result *DeployResult, err error) {
+	var recovered bool
+	defer func() {
+		if recovered && result != nil {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 	if opts != nil {
 		ctx = withExpectedSourceHash(ctx, opts.ExpectedSourceHash)
 	}
@@ -316,9 +371,9 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 
 	// 4. Syntax check first — see the note above: a stateless request sent while
 	// the object is locked ends the session the lock belongs to.
+	var syntaxWarnings []string
 	if !isClassInclude {
 		syntaxErrors, err := c.SyntaxCheck(ctx, objectURL, source)
-		syntaxErrors = blockingSyntaxErrors(syntaxErrors)
 		if err != nil {
 			return &DeployResult{
 				FilePath:   filePath,
@@ -330,19 +385,19 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 				Message:    fmt.Sprintf("Syntax check failed: %v", err),
 			}, nil
 		}
-		if len(syntaxErrors) > 0 {
-			errorMsgs := make([]string, len(syntaxErrors))
-			for i, e := range syntaxErrors {
-				errorMsgs[i] = fmt.Sprintf("Line %d: %s", e.Line, e.Text)
-			}
+		// Only errors stop the write; warnings are reported in the result.
+		blocking := blockingSyntaxErrors(syntaxErrors)
+		syntaxWarnings = syntaxMessageLines(syntaxErrors, false)
+		if len(blocking) > 0 {
 			return &DeployResult{
-				FilePath:     filePath,
-				ObjectURL:    objectURL,
-				ObjectName:   info.ObjectName,
-				ObjectType:   string(info.ObjectType),
-				Success:      false,
-				SyntaxErrors: errorMsgs,
-				Message:      fmt.Sprintf("Source has %d syntax errors", len(syntaxErrors)),
+				FilePath:       filePath,
+				ObjectURL:      objectURL,
+				ObjectName:     info.ObjectName,
+				ObjectType:     string(info.ObjectType),
+				Success:        false,
+				SyntaxErrors:   syntaxMessageLines(blocking, true),
+				SyntaxWarnings: syntaxWarnings,
+				Message:        fmt.Sprintf("Source has %d syntax errors", len(blocking)),
 			}, nil
 		}
 	}
@@ -427,7 +482,7 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 		if err != nil {
 			return nil, err
 		}
-		err = c.UpdateSource(ctx, sourceURL, source, lockResult.LockHandle, transport)
+		err = c.updateSourceAndRecord(ctx, sourceURL, source, lockResult.LockHandle, transport, &recovered)
 		if err != nil {
 			return &DeployResult{
 				FilePath:   filePath,
@@ -465,13 +520,14 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 	activation, err := c.Activate(ctx, objectURL, info.ObjectName)
 	if err != nil {
 		return &DeployResult{
-			FilePath:   filePath,
-			ObjectURL:  objectURL,
-			ObjectName: info.ObjectName,
-			ObjectType: string(info.ObjectType),
-			Success:    false,
-			Errors:     []string{fmt.Sprintf("activation failed: %v", err)},
-			Message:    fmt.Sprintf("Source written but activation failed: %v", err),
+			FilePath:         filePath,
+			ObjectURL:        objectURL,
+			ObjectName:       info.ObjectName,
+			ObjectType:       string(info.ObjectType),
+			Success:          false,
+			Errors:           []string{fmt.Sprintf("activation failed: %v", err)},
+			ActivationFailed: true,
+			Message:          fmt.Sprintf("Source written but activation failed: %v", err),
 		}, nil
 	}
 	// Same trap as in CreateFromFile: the refusal arrives inside a 200, and an
@@ -480,13 +536,14 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 	// reported as a success.
 	if !activation.Success {
 		return &DeployResult{
-			FilePath:     filePath,
-			ObjectURL:    objectURL,
-			ObjectName:   info.ObjectName,
-			ObjectType:   string(info.ObjectType),
-			Success:      false,
-			SyntaxErrors: activation.ProblemLines(),
-			Message:      fmt.Sprintf("Source written but %s %s did not activate", info.ObjectType, info.ObjectName),
+			FilePath:         filePath,
+			ObjectURL:        objectURL,
+			ObjectName:       info.ObjectName,
+			ObjectType:       string(info.ObjectType),
+			Success:          false,
+			SyntaxErrors:     activation.ProblemLines(),
+			ActivationFailed: true,
+			Message:          fmt.Sprintf("Source written but %s %s did not activate", info.ObjectType, info.ObjectName),
 		}, nil
 	}
 
@@ -497,15 +554,16 @@ func (c *Client) UpdateFromFileWithOptions(ctx context.Context, filePath, transp
 	}
 
 	result = &DeployResult{
-		FilePath:      filePath,
-		ObjectURL:     objectURL,
-		ObjectName:    info.ObjectName,
-		ObjectType:    objTypeStr,
-		Success:       true,
-		Transport:     transport,
-		TransportNote: trNote,
-		Created:       false,
-		Message:       fmt.Sprintf("Successfully updated and activated %s %s from %s", objTypeStr, info.ObjectName, filePath),
+		FilePath:       filePath,
+		ObjectURL:      objectURL,
+		ObjectName:     info.ObjectName,
+		ObjectType:     objTypeStr,
+		Success:        true,
+		Transport:      transport,
+		TransportNote:  trNote,
+		Created:        false,
+		SyntaxWarnings: syntaxWarnings,
+		Message:        fmt.Sprintf("Successfully updated and activated %s %s from %s", objTypeStr, info.ObjectName, filePath),
 	}
 	if opts == nil || opts.ExpectedSourceHash == "" {
 		return result, nil
@@ -608,7 +666,7 @@ func (c *Client) DeployFromFileWithOptions(ctx context.Context, filePath, packag
 			if opts != nil && opts.ExpectedSourceHash != "" {
 				return nil, fmt.Errorf("expected_source_hash is only valid when updating an existing object")
 			}
-			return c.CreateFromFile(ctx, filePath, packageName, transport)
+			return c.createFromFileWithOptions(ctx, filePath, packageName, transport, opts)
 		}
 		// Authentication, network and server failures are inconclusive. Do not
 		// turn them into an update attempt; fail closed before locking or writing.
@@ -684,19 +742,4 @@ func (c *Client) buildSourceURL(objType CreatableObjectType, name, parentName st
 		return "", err
 	}
 	return objectURL + "/source/main", nil
-}
-
-// blockingSyntaxErrors keeps the findings that stop activation (E, A, X).
-// The syntax check also returns warnings and infos -- abapGit's standalone
-// program, for one, carries "use USING CLIENT instead of CLIENT SPECIFIED"
-// warnings that SAP activates over -- and a deploy must not refuse on those.
-// WriteSource has always filtered the same way.
-func blockingSyntaxErrors(results []SyntaxCheckResult) []SyntaxCheckResult {
-	var blocking []SyntaxCheckResult
-	for _, r := range results {
-		if r.Severity == "E" || r.Severity == "A" || r.Severity == "X" {
-			blocking = append(blocking, r)
-		}
-	}
-	return blocking
 }
