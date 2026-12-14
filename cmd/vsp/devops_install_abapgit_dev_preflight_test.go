@@ -38,6 +38,23 @@ func repoXML(pkg string, offline *string) string {
 
 func strp(s string) *string { return &s }
 
+// ignoreSubLocalXML is the current abapGit layout: IGNORE_SUBPACKAGES under
+// LOCAL_SETTINGS.
+func ignoreSubLocalXML(pkg string) string {
+	return strings.Replace(repoXML(pkg, strp("X")), "</OFFLINE>", "</OFFLINE><LOCAL_SETTINGS><DISPLAY_NAME/><IGNORE_SUBPACKAGES>X</IGNORE_SUBPACKAGES></LOCAL_SETTINGS>", 1)
+}
+
+func TestParseAbapGitRepoIgnoreSubpackagesUnderLocalSettings(t *testing.T) {
+	r, err := parseAbapGitRepo("1", ignoreSubLocalXML("$ZDEMO"))
+	if err != nil || !r.IgnoreSub {
+		t.Fatalf("LOCAL_SETTINGS/IGNORE_SUBPACKAGES not read: %+v, %v", r, err)
+	}
+	r, err = parseAbapGitRepo("2", strings.Replace(repoXML("$ZDEMO", strp("X")), "</OFFLINE>", "</OFFLINE><LOCAL_SETTINGS><IGNORE_SUBPACKAGES/></LOCAL_SETTINGS>", 1))
+	if err != nil || r.IgnoreSub {
+		t.Fatalf("empty LOCAL_SETTINGS/IGNORE_SUBPACKAGES read as set: %+v, %v", r, err)
+	}
+}
+
 // ignoreSubXML is repoXML of an offline repository with IGNORE_SUBPACKAGES set.
 func ignoreSubXML(pkg string) string {
 	return strings.Replace(repoXML(pkg, strp("X")), "</OFFLINE>", "</OFFLINE><IGNORE_SUBPACKAGES>X</IGNORE_SUBPACKAGES>", 1)

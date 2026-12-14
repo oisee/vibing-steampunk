@@ -46,10 +46,15 @@ func parseAbapGitRepo(key, data string) (abapGitRepo, error) {
 	var doc struct {
 		Values struct {
 			Repo *struct {
-				URL       string `xml:"URL"`
-				Package   string `xml:"PACKAGE"`
-				Offline   string `xml:"OFFLINE"`
-				IgnoreSub string `xml:"IGNORE_SUBPACKAGES"`
+				URL     string `xml:"URL"`
+				Package string `xml:"PACKAGE"`
+				Offline string `xml:"OFFLINE"`
+				// Current abapGit keeps it under LOCAL_SETTINGS; older ones
+				// directly under REPO. Either marks the repository.
+				IgnoreSub     string `xml:"IGNORE_SUBPACKAGES"`
+				LocalSettings struct {
+					IgnoreSub string `xml:"IGNORE_SUBPACKAGES"`
+				} `xml:"LOCAL_SETTINGS"`
 			} `xml:"REPO"`
 		} `xml:"values"`
 	}
@@ -67,11 +72,12 @@ func parseAbapGitRepo(key, data string) (abapGitRepo, error) {
 		return abapGitRepo{}, fmt.Errorf("REPO without PACKAGE")
 	}
 	return abapGitRepo{
-		Key:       strings.TrimSpace(key),
-		URL:       strings.TrimSpace(repo.URL),
-		Package:   pkg,
-		Offline:   strings.EqualFold(strings.TrimSpace(repo.Offline), "X"),
-		IgnoreSub: strings.EqualFold(strings.TrimSpace(repo.IgnoreSub), "X"),
+		Key:     strings.TrimSpace(key),
+		URL:     strings.TrimSpace(repo.URL),
+		Package: pkg,
+		Offline: strings.EqualFold(strings.TrimSpace(repo.Offline), "X"),
+		IgnoreSub: strings.EqualFold(strings.TrimSpace(repo.IgnoreSub), "X") ||
+			strings.EqualFold(strings.TrimSpace(repo.LocalSettings.IgnoreSub), "X"),
 	}, nil
 }
 
