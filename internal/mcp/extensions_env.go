@@ -601,9 +601,9 @@ func (e serverEnv) Logf(format string, args ...any) {
 }
 
 // extensionTransportFM reports whether fm belongs to the transport system
-// (CTS, TMS, the TR_ and TRINT_ request API).
+// (CTS, TMS, the TR_ and TRINT_ request API, the BAPI_CTREQUEST_ BAPIs).
 func extensionTransportFM(fm string) bool {
-	for _, p := range []string{"TMS_", "CTS_", "TR_", "TRINT_", "SCTS_", "STMS_"} {
+	for _, p := range []string{"TMS_", "CTS_", "TR_", "TRINT_", "SCTS_", "STMS_", "BAPI_CTREQUEST_"} {
 		if strings.HasPrefix(fm, p) {
 			return true
 		}

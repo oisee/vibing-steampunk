@@ -691,7 +691,13 @@ func TestExtensionEscapedSlashCannotBendThePath(t *testing.T) {
 // as for the built-in transport tools: it needs --enable-transports, honours
 // --disallowed-ops X and fails closed under --allowed-transports.
 func TestExtensionRFCTransportFMsFollowTransportPolicy(t *testing.T) {
-	const fm = "TMS_UI_APPEND_TR_REQUEST"
+	for _, fm := range []string{"TMS_UI_APPEND_TR_REQUEST", "BAPI_CTREQUEST_RELEASE", "TR_RELEASE_REQUEST", "CTS_API_CREATE_CHANGE_REQUEST"} {
+		testTransportFMPolicy(t, fm)
+	}
+}
+
+func testTransportFMPolicy(t *testing.T, fm string) {
+	t.Helper()
 	for name, cfg := range map[string]struct {
 		cfg  Config
 		want string
@@ -702,15 +708,15 @@ func TestExtensionRFCTransportFMsFollowTransportPolicy(t *testing.T) {
 	} {
 		e, dials := rfcGate(t, cfg.cfg, mcpext.Mutate, adt.OpUpdate)
 		_, err := e.RFC(rfcCtx(t), fm, nil)
-		wantRefusal(t, name, err, cfg.want)
+		wantRefusal(t, fm+" "+name, err, cfg.want)
 		if n := dials(); n != 0 {
-			t.Errorf("%s: refused FM dialled %d time(s)", name, n)
+			t.Errorf("%s %s: refused FM dialled %d time(s)", fm, name, n)
 		}
 	}
 	e, dials := rfcGate(t, Config{EnableTransports: true}, mcpext.Mutate, adt.OpUpdate)
 	_, _ = e.RFC(rfcCtx(t), fm, nil)
 	if n := dials(); n == 0 {
-		t.Error("with --enable-transports the transport FM never reached the gateway")
+		t.Errorf("%s: with --enable-transports the transport FM never reached the gateway", fm)
 	}
 }
 
