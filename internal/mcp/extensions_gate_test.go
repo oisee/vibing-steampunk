@@ -686,3 +686,58 @@ func TestExtensionEscapedSlashCannotBendThePath(t *testing.T) {
 		t.Error("namespaced read never reached SAP")
 	}
 }
+
+// A transport-system FM from a Mutate or Execute action is a transport write,
+// as for the built-in transport tools: it needs --enable-transports, honours
+// --disallowed-ops X and fails closed under --allowed-transports.
+func TestExtensionRFCTransportFMsFollowTransportPolicy(t *testing.T) {
+	const fm = "TMS_UI_APPEND_TR_REQUEST"
+	for name, cfg := range map[string]struct {
+		cfg  Config
+		want string
+	}{
+		"transports off":     {Config{}, "(type X) is blocked"},
+		"op X disallowed":    {Config{EnableTransports: true, DisallowedOps: "X"}, "blocked by safety configuration"},
+		"allowed transports": {Config{EnableTransports: true, AllowedTransports: []string{"DEVK900001"}}, "--allowed-transports"},
+	} {
+		e, dials := rfcGate(t, cfg.cfg, mcpext.Mutate, adt.OpUpdate)
+		_, err := e.RFC(rfcCtx(t), fm, nil)
+		wantRefusal(t, name, err, cfg.want)
+		if n := dials(); n != 0 {
+			t.Errorf("%s: refused FM dialled %d time(s)", name, n)
+		}
+	}
+	e, dials := rfcGate(t, Config{EnableTransports: true}, mcpext.Mutate, adt.OpUpdate)
+	_, _ = e.RFC(rfcCtx(t), fm, nil)
+	if n := dials(); n == 0 {
+		t.Error("with --enable-transports the transport FM never reached the gateway")
+	}
+}
+
+// With --allowed-transports, a raw CTS read must name exactly one listed
+// request: a list would show unlisted ones.
+func TestExtensionCTSReadHonoursAllowedTransports(t *testing.T) {
+	cfg := Config{EnableTransports: true, AllowedTransports: []string{"DEVK900001"}}
+	for _, req := range []mcpext.Request{
+		{Path: "/sap/bc/adt/cts/transportrequests"},
+		{Path: "/sap/bc/adt/cts/transportrequests/DEVK900002"},
+		{Path: "/sap/bc/adt/cts/transportrequests/devk900002"},
+		{Path: "/sap/bc/adt/cts/transportrequests/DEVK900001", Query: map[string][]string{"other": {"DEVK900002"}}},
+	} {
+		e, sap := adtGate(t, cfg, mcpext.Read, adt.OpRead)
+		_, err := e.ADT(context.Background(), req)
+		if err == nil {
+			t.Errorf("%s %v: read outside --allowed-transports was not refused", req.Path, req.Query)
+		}
+		if got := sap.take(); len(got) != 0 {
+			t.Errorf("%s: refused read sent %v", req.Path, got)
+		}
+	}
+	e, sap := adtGate(t, cfg, mcpext.Read, adt.OpRead)
+	if _, err := e.ADT(context.Background(), mcpext.Request{Path: "/sap/bc/adt/cts/transportrequests/DEVK900001"}); err != nil {
+		t.Errorf("listed request refused: %v", err)
+	}
+	if len(sap.take()) == 0 {
+		t.Error("the listed request never reached SAP")
+	}
+}

@@ -274,6 +274,9 @@ func (e serverEnv) ADT(ctx context.Context, req mcpext.Request) (*mcpext.Respons
 		if err := e.safety().CheckTransport("", e.opName("ADT "+req.Path), false); err != nil {
 			return nil, err
 		}
+		if err := e.checkCTSWhitelist(req); err != nil {
+			return nil, err
+		}
 	}
 	var accept, contentType string
 	for k, v := range req.Headers {
@@ -437,6 +440,19 @@ func (e serverEnv) RFC(ctx context.Context, fm string, params map[string]any) (_
 		if err := e.safety().CheckOperation(adt.OpWorkflow, e.opName("RFC "+fm)); err != nil {
 			return nil, err
 		}
+		// A transport-system function module changes requests or the import
+		// queue: it is a transport write, as for the built-in transport tools.
+		if extensionTransportFM(fm) {
+			if err := e.safety().CheckOperation(adt.OpTransport, e.opName("RFC "+fm)); err != nil {
+				return nil, err
+			}
+			if err := e.safety().CheckTransport("", e.opName("RFC "+fm), true); err != nil {
+				return nil, err
+			}
+			if len(e.safety().AllowedTransports) > 0 {
+				return nil, fmt.Errorf("extension RFC %s is refused under --allowed-transports: a function module call cannot be checked against a request", fm)
+			}
+		}
 		// RFC cannot be package-gated: with --allowed-packages set, a
 		// non-read call fails closed.
 		if len(e.safety().AllowedPackages) > 0 {
@@ -582,4 +598,46 @@ func (e serverEnv) Logf(format string, args ...any) {
 	if e.s.config.Verbose {
 		fmt.Fprintf(os.Stderr, "[%s] %s\n", e.ext, fmt.Sprintf(format, args...))
 	}
+}
+
+// extensionTransportFM reports whether fm belongs to the transport system
+// (CTS, TMS, the TR_ and TRINT_ request API).
+func extensionTransportFM(fm string) bool {
+	for _, p := range []string{"TMS_", "CTS_", "TR_", "TRINT_", "SCTS_", "STMS_"} {
+		if strings.HasPrefix(fm, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// extensionRequestNumber matches a transport request number (alphanumeric
+// since S/4 Cloud: <SID>K<6>).
+var extensionRequestNumber = regexp.MustCompile(`^[A-Z0-9]{3}K[A-Z0-9]{6}$`)
+
+// checkCTSWhitelist applies --allowed-transports to a raw CTS read: with a
+// whitelist set, the path must name exactly one request, and that request
+// must be listed. A list or search over all requests would show the
+// unlisted ones, so it is refused.
+func (e serverEnv) checkCTSWhitelist(req mcpext.Request) error {
+	if len(e.safety().AllowedTransports) == 0 {
+		return nil
+	}
+	var named []string
+	for _, seg := range strings.Split(strings.ToUpper(req.Path), "/") {
+		if extensionRequestNumber.MatchString(seg) {
+			named = append(named, seg)
+		}
+	}
+	for _, vs := range req.Query {
+		for _, v := range vs {
+			if extensionRequestNumber.MatchString(strings.ToUpper(strings.TrimSpace(v))) {
+				named = append(named, strings.ToUpper(strings.TrimSpace(v)))
+			}
+		}
+	}
+	if len(named) != 1 {
+		return fmt.Errorf("extension ADT %s is refused under --allowed-transports: a CTS read must name exactly one listed request", req.Path)
+	}
+	return e.safety().CheckTransport(named[0], e.opName("ADT "+req.Path), false)
 }
