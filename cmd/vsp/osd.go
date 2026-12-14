@@ -2,7 +2,7 @@ package main
 
 // `vsp osd` runs open-steamgate (OSD) as a local sidecar: a pinned, verified
 // release binary on throwaway state, for trying vsp without a SAP system. It
-// is the Go port of .github/ci/osd-up.sh; the logic lives in pkg/osd.
+// ports .github/ci/osd-up.sh to Go; the logic lives in pkg/osd.
 
 import (
 	"context"
@@ -21,11 +21,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const osdExposureWarning = `WARNING: OSD has no logon check (any user, any password) and listens on ALL
-         network interfaces: the release has no bind-address setting, so it
-         cannot be limited to 127.0.0.1. Anyone who can reach port %d on this
-         machine can read and change its ABAP system. Use it on a trusted
-         network, or block the port in your firewall.
+const osdExposureWarning = `WARNING: --expose: OSD listens on ALL network interfaces (OSD_BIND=0.0.0.0)
+         and has no logon check (any user, any password). Anyone who can
+         reach port %d on this machine can read and change its ABAP system.
 `
 
 var osdCmd = &cobra.Command{
@@ -35,21 +33,21 @@ var osdCmd = &cobra.Command{
 
 OSD is a local ABAP application server that speaks ADT, shipped as a single
 binary. vsp downloads the release pinned in this build, verifies it against
-the committed sha256 and the release's own .sha256 before making it
-executable, and runs it on state of its own, so it never touches
+the sha256 committed in vsp and the release's own .sha256, and runs a fresh,
+re-hashed copy of it on state of its own, so it never touches
 ~/.local/share/open-steamgate. No SAP system is contacted.
 
   vsp osd up                    # download, verify, start, wait until ready
-  vsp osd up --layer ./mysrc    # with an abapGit-style folder layered on top
+  vsp osd up --layer ./mysrc    # with an abapGit folder or zip layered on top
   vsp osd status                # is it running and ready
   eval "$(vsp osd env)"         # point vsp at it
   vsp osd down                  # stop the process vsp started
 
-The system is SID OSD, client 001, user DEVELOPER. OSD has no logon check
-and listens on all interfaces; see 'vsp osd up --help'.
+The system is SID OSD, client 001, user DEVELOPER. OSD has no logon check;
+it listens on loopback (127.0.0.1, ::1) unless 'up --expose' is given.
 
-Binaries are cached in <user cache dir>/vsp/osd/<tag>/, instance state in
-<user cache dir>/vsp/osd/instances/<name>/ (override the root with
+Downloads are cached in <user cache dir>/vsp/osd/downloads/<tag>/, instance
+state in <user cache dir>/vsp/osd/instances/<name>/ (override the root with
 VSP_OSD_ROOT).`,
 }
 
@@ -60,16 +58,20 @@ var osdUpCmd = &cobra.Command{
 
 Without --binary, the release asset for this platform at the pinned tag is
 downloaded over HTTPS from GitHub and must match both its release .sha256 and
-the sha256 committed in vsp; anything else is deleted unexecuted.
+the sha256 committed in vsp; anything else is deleted. The cached download
+is never run: each up copies it into a new 0700 directory, hashing the copy
+against the pin, and runs that copy.
 
-Each instance (--name) has its own XDG_DATA_HOME, HOME and database under its
-state directory; --fresh wipes that directory first. GH_TOKEN, GITHUB_TOKEN,
-SAP_PASSWORD and VSP_*_PASSWORD are removed from the environment the binary
-gets, and STG_TLS=0 turns off its second (HTTPS) listener.
+Each instance (--name) has its own XDG_DATA_HOME, HOME, TMPDIR and database
+under its state directory; --fresh wipes that directory first. The binary
+gets only PATH, LANG, LC_*, TZ and what vsp sets; tokens, SAP_* and VSP_*
+settings and cloud credentials stay out. STG_TLS=0 turns off its second
+(HTTPS) listener.
 
-Security: OSD has no logon check, and the release binds its HTTP port on all
-network interfaces with no setting to restrict it to 127.0.0.1. Run it on a
-trusted network or behind a firewall.
+Network: OSD has no logon check. It binds to loopback by default, and vsp
+checks after start that nothing listens on the port on another address
+(Linux), stopping it otherwise. --expose sets OSD_BIND=0.0.0.0 and makes it
+reachable from the network: only on a network you trust.
 
 vsp never edits your .vsp.json; up prints the lines to add.`,
 	Args: cobra.NoArgs,
@@ -105,14 +107,15 @@ SAP_PASSWORD is a placeholder: OSD accepts any password, and vsp needs one.`,
 
 func init() {
 	for _, c := range []*cobra.Command{osdUpCmd, osdStatusCmd, osdDownCmd, osdEnvCmd} {
-		c.Flags().String("name", "default", "Instance name (its own state directory)")
+		c.Flags().String("name", "default", "Instance name: lower-case letters, digits and '-', at most 32")
 		c.SilenceUsage = true
 		osdCmd.AddCommand(c)
 	}
 	osdUpCmd.Flags().Int("port", osd.DefaultPort, "HTTP port (STG_PORT)")
-	osdUpCmd.Flags().StringArray("layer", nil, "Folder layered on top of the system (osd up --layer); repeatable")
-	osdUpCmd.Flags().String("binary", "", "Run this osd binary instead of downloading the pinned release")
+	osdUpCmd.Flags().StringArray("layer", nil, "Folder or zip layered on top of the system (osd up --layer); repeatable")
+	osdUpCmd.Flags().String("binary", "", "Run a copy of this osd binary instead of the pinned release")
 	osdUpCmd.Flags().Bool("fresh", false, "Wipe the instance's state directory first")
+	osdUpCmd.Flags().Bool("expose", false, "Listen on all interfaces (OSD_BIND=0.0.0.0); OSD has no logon check")
 	osdUpCmd.Flags().Duration("timeout", 300*time.Second, "How long to wait for /osd/ready")
 	rootCmd.AddCommand(osdCmd)
 }
@@ -148,6 +151,25 @@ func osdRunning(inst osd.Instance) (int, osd.State, error) {
 	return pid, st, nil
 }
 
+// checkOSDBind refuses an instance that listens beyond loopback without
+// --expose. listeners is osd.ExposedListeners outside tests.
+func checkOSDBind(port int, expose bool, listeners func(int) ([]string, error)) (string, error) {
+	addrs, err := listeners(port)
+	if errors.Is(err, osd.ErrListenUnknown) {
+		return "bind not checked on this platform", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("osd: check the bind of port %d: %w", port, err)
+	}
+	if len(addrs) > 0 && !expose {
+		return "", fmt.Errorf("osd: port %d listens on %s, beyond loopback, without --expose; stopped", port, strings.Join(addrs, ", "))
+	}
+	if len(addrs) > 0 {
+		return "listening on " + strings.Join(addrs, ", ") + " (--expose)", nil
+	}
+	return "listening on loopback only", nil
+}
+
 func runOSDUp(cmd *cobra.Command, _ []string) error {
 	inst, err := osdInstance(cmd)
 	if err != nil {
@@ -157,6 +179,7 @@ func runOSDUp(cmd *cobra.Command, _ []string) error {
 	layers, _ := cmd.Flags().GetStringArray("layer")
 	binFlag, _ := cmd.Flags().GetString("binary")
 	fresh, _ := cmd.Flags().GetBool("fresh")
+	expose, _ := cmd.Flags().GetBool("expose")
 	timeout, _ := cmd.Flags().GetDuration("timeout")
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("osd: bad --port %d", port)
@@ -194,13 +217,13 @@ func runOSDUp(cmd *cobra.Command, _ []string) error {
 	defer stop()
 
 	t0 := time.Now()
-	var binary, tag string
+	var source, want, tag string
 	if binFlag != "" {
-		binary, err = filepath.Abs(binFlag)
+		source, err = filepath.Abs(binFlag)
 		if err != nil {
 			return err
 		}
-		if fi, err := os.Stat(binary); err != nil || !fi.Mode().IsRegular() {
+		if fi, err := os.Stat(source); err != nil || !fi.Mode().IsRegular() {
 			return fmt.Errorf("osd: --binary %s is not a file", binFlag)
 		}
 		tag = "(--binary)"
@@ -211,24 +234,34 @@ func runOSDUp(cmd *cobra.Command, _ []string) error {
 			return err
 		}
 		fmt.Fprintf(stderr, "osd: fetching %s %s (verified against the pinned sha256)\n", tag, asset)
-		binary, err = osd.Downloader{}.Fetch(ctx, tag, asset, osd.BinaryDir(inst.Root, tag))
+		source, want, err = osd.Downloader{}.Fetch(ctx, tag, asset, osd.BinaryDir(inst.Root, tag))
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(stderr, "osd: binary %s ready after %s\n", binary, time.Since(t0).Round(100*time.Millisecond))
 	}
 
 	if err := inst.Prepare(); err != nil {
 		return err
 	}
-	fmt.Fprintf(stderr, osdExposureWarning, port)
-	proc, exited, err := osd.Start(binary, absLayers, inst, inst.Env(os.Environ(), port))
+	if err := inst.CleanRuns(); err != nil {
+		return err
+	}
+	binary, sum, err := osd.Stage(source, want, inst.RunsDir())
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stderr, "osd: %s sha256 %s staged after %s\n", binary, sum, time.Since(t0).Round(100*time.Millisecond))
+	if expose {
+		fmt.Fprintf(stderr, osdExposureWarning, port)
+	}
+	proc, exited, err := osd.Start(binary, absLayers, inst, inst.Env(os.Environ(), port, expose))
 	if err != nil {
 		return fmt.Errorf("osd: start %s: %w", binary, err)
 	}
 	st := osd.State{
 		Name: inst.Name, PID: proc.Pid, Port: port, URL: fmt.Sprintf("http://localhost:%d", port),
-		Tag: tag, Binary: binary, Layers: absLayers, Started: time.Now().UTC().Truncate(time.Second),
+		Tag: tag, Binary: binary, Source: source, SHA256: sum, Expose: expose,
+		Layers: absLayers, Started: time.Now().UTC().Truncate(time.Second),
 	}
 	if err := inst.WritePID(proc.Pid); err != nil {
 		return err
@@ -236,18 +269,31 @@ func runOSDUp(cmd *cobra.Command, _ []string) error {
 	if err := inst.SaveState(st); err != nil {
 		return err
 	}
-	fmt.Fprintf(stderr, "osd: started pid %d, waiting up to %s for %s/osd/ready (log: %s)\n", proc.Pid, timeout, st.URL, inst.LogPath())
+	fmt.Fprintf(stderr, "osd: started pid %d, waiting up to %s for %s%s (log: %s)\n", proc.Pid, timeout, st.URL, osd.ReadyPath, inst.LogPath())
 
-	t1 := time.Now()
-	if err := osd.WaitReady(ctx, st.URL, timeout, 2*time.Second, exited); err != nil {
-		if !errors.Is(err, osd.ErrExited) {
+	abort := func(err error) error {
+		if osd.Alive(proc.Pid) {
 			_ = osd.Stop(proc.Pid, binary, 10*time.Second)
 		}
 		_ = inst.RemovePID()
 		tailLog(stderr, inst.LogPath(), 40)
 		return err
 	}
-	fmt.Fprintf(stderr, "osd: ready after %s (start) / %s (total)\n", time.Since(t1).Round(100*time.Millisecond), time.Since(t0).Round(100*time.Millisecond))
+	t1 := time.Now()
+	if err := osd.WaitReady(ctx, st.URL, timeout, time.Second, exited); err != nil {
+		return abort(err)
+	}
+	ready := time.Since(t1)
+	bind, err := checkOSDBind(port, expose, osd.ExposedListeners)
+	if err != nil {
+		return abort(err)
+	}
+	sidCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := osd.CheckSID(sidCtx, nil, st.URL); err != nil {
+		return abort(err)
+	}
+	fmt.Fprintf(stderr, "osd: ready after %s (start) / %s (total); %s\n", ready.Round(100*time.Millisecond), time.Since(t0).Round(100*time.Millisecond), bind)
 	printOSDConnect(cmd.OutOrStdout(), st)
 	return nil
 }
@@ -322,18 +368,22 @@ func runOSDStatus(cmd *cobra.Command, _ []string) error {
 			verdict += " (" + rerr.Error() + ")"
 		}
 	}
+	bind, berr := checkOSDBind(st.Port, st.Expose, osd.ExposedListeners)
+	if berr != nil {
+		bind = berr.Error()
+	}
 	fmt.Fprintf(out, "osd %s: %s\n", inst.Name, verdict)
-	fmt.Fprintf(out, "  url      %s\n  pid      %d\n  tag      %s\n  binary   %s\n", st.URL, pid, st.Tag, st.Binary)
+	fmt.Fprintf(out, "  url      %s\n  pid      %d\n  tag      %s\n  binary   %s\n  sha256   %s\n", st.URL, pid, st.Tag, st.Binary, st.SHA256)
 	fmt.Fprintf(out, "  started  %s (%s ago)\n  state    %s\n  log      %s\n",
 		st.Started.Format(time.RFC3339), time.Since(st.Started).Round(time.Second), inst.Dir, inst.LogPath())
 	for _, l := range st.Layers {
 		fmt.Fprintf(out, "  layer    %s\n", l)
 	}
-	fmt.Fprintln(out, "  note     no logon check; listens on all interfaces")
+	fmt.Fprintf(out, "  bind     %s\n  note     no logon check\n", bind)
 	if !ready {
 		return fmt.Errorf("osd: instance %q is not ready", inst.Name)
 	}
-	return nil
+	return berr
 }
 
 func runOSDDown(cmd *cobra.Command, _ []string) error {

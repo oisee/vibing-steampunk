@@ -22,11 +22,39 @@ func TestOSDEnvLinesPinTheSystem(t *testing.T) {
 }
 
 func TestOSDUpHelpWarnsAboutExposure(t *testing.T) {
-	if !strings.Contains(osdUpCmd.Long, "no logon check") || !strings.Contains(osdUpCmd.Long, "all\nnetwork interfaces") {
-		t.Error("vsp osd up --help must say OSD has no logon check and listens on all interfaces")
+	if !strings.Contains(osdUpCmd.Long, "no logon check") || !strings.Contains(osdUpCmd.Long, "--expose sets OSD_BIND=0.0.0.0") {
+		t.Error("vsp osd up --help must say OSD has no logon check and what --expose does")
 	}
-	if !strings.Contains(osdExposureWarning, "cannot be limited to 127.0.0.1") {
-		t.Error("the up warning must not suggest a local-only bind")
+	if !strings.Contains(osdExposureWarning, "ALL network interfaces") || !strings.Contains(osdExposureWarning, "no logon check") {
+		t.Error("the --expose warning must name both risks")
+	}
+}
+
+// Without --expose, a listener beyond loopback is refused; with it, allowed.
+func TestOSDBindCheck(t *testing.T) {
+	exposed := func(int) ([]string, error) { return []string{"0.0.0.0"}, nil }
+	local := func(int) ([]string, error) { return nil, nil }
+	unknown := func(int) ([]string, error) { return nil, osd.ErrListenUnknown }
+	if _, err := checkOSDBind(3030, false, exposed); err == nil || !strings.Contains(err.Error(), "without --expose") {
+		t.Errorf("exposed without --expose: %v", err)
+	}
+	if _, err := checkOSDBind(3030, true, exposed); err != nil {
+		t.Errorf("exposed with --expose: %v", err)
+	}
+	if msg, err := checkOSDBind(3030, false, local); err != nil || !strings.Contains(msg, "loopback only") {
+		t.Errorf("loopback: %q %v", msg, err)
+	}
+	if msg, err := checkOSDBind(3030, false, unknown); err != nil || !strings.Contains(msg, "not checked") {
+		t.Errorf("unknown: %q %v", msg, err)
+	}
+}
+
+func TestOSDUpRefusesABadName(t *testing.T) {
+	t.Setenv(osd.RootEnv, t.TempDir())
+	_ = osdUpCmd.Flags().Set("name", "../evil")
+	t.Cleanup(func() { _ = osdUpCmd.Flags().Set("name", "default") })
+	if err := runOSDUp(osdUpCmd, nil); err == nil || !strings.Contains(err.Error(), "invalid instance name") {
+		t.Errorf("up with --name ../evil: %v", err)
 	}
 }
 

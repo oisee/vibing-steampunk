@@ -2,9 +2,9 @@
 // as a local sidecar: a single release binary that serves ADT on
 // http://localhost:<port> with SID OSD, client 001 and any user.
 //
-// It is the Go port of .github/ci/osd-up.sh: the same pinned release, the same
-// two-checksum verdict before a binary is made executable, and the same
-// isolation (own XDG_DATA_HOME, HOME and database per instance, tokens unset).
+// It ports .github/ci/osd-up.sh to Go: a pinned release, a two-checksum
+// verdict before anything runs, and isolation (own XDG_DATA_HOME, HOME and
+// database per instance, an allowlisted environment, loopback bind).
 package osd
 
 import (
@@ -13,9 +13,9 @@ import (
 	"strings"
 )
 
-// The pins are copies of .github/ci/osd.version and .github/ci/osd.sha256.
-// An embed directive cannot reach outside the package, so they are copied and
-// TestPinsMatchCI fails when the copies drift from the CI originals.
+// The sidecar's own pin, independent of CI's .github/ci/osd.* (CI may test an
+// older or newer release). TestEveryAssetIsPinned requires a line for every
+// platform asset of the pinned tag.
 var (
 	//go:embed pins/osd.version
 	pinnedVersion string

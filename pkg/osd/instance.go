@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -39,15 +40,15 @@ func Root() (string, error) {
 	return filepath.Join(c, "vsp", "osd"), nil
 }
 
-// BinaryDir is where the pinned release binary for tag is cached.
-func BinaryDir(root, tag string) string { return filepath.Join(root, tag) }
+// BinaryDir is where the downloads of tag are cached (sources, never run).
+func BinaryDir(root, tag string) string { return filepath.Join(root, "downloads", tag) }
 
-var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+var nameRe = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
 
 // ValidName reports whether name is a safe instance directory name.
 func ValidName(name string) error {
-	if !nameRe.MatchString(name) || strings.Contains(name, "..") {
-		return fmt.Errorf("osd: invalid instance name %q (letters, digits, '.', '_', '-'; at most 64)", name)
+	if !nameRe.MatchString(name) {
+		return fmt.Errorf("osd: invalid instance name %q (lower-case letters, digits and '-', 1 to 32)", name)
 	}
 	return nil
 }
@@ -75,13 +76,22 @@ func (i Instance) XDGDir() string    { return filepath.Join(i.Dir, "xdg") }
 func (i Instance) HomeDir() string   { return filepath.Join(i.Dir, "home") }
 func (i Instance) DBPath() string    { return filepath.Join(i.Dir, "db", "osd.sqlite") }
 func (i Instance) CwdDir() string    { return filepath.Join(i.Dir, "cwd") }
+func (i Instance) TmpDir() string    { return filepath.Join(i.Dir, "tmp") }
+func (i Instance) RunsDir() string   { return filepath.Join(i.Dir, "runs") }
 func (i Instance) LogPath() string   { return filepath.Join(i.Dir, "osd.log") }
 func (i Instance) PidPath() string   { return filepath.Join(i.Dir, "osd.pid") }
 func (i Instance) StatePath() string { return filepath.Join(i.Dir, "state.json") }
 
-// Prepare creates the instance's directories.
+// Prepare creates the instance's directories, after checking that no
+// component below the root is a symlink.
 func (i Instance) Prepare() error {
-	for _, d := range []string{i.XDGDir(), i.HomeDir(), filepath.Dir(i.DBPath()), i.CwdDir()} {
+	if err := os.MkdirAll(i.Root, 0o700); err != nil {
+		return err
+	}
+	if _, err := resolveBelowRoot(i.Root, i.Dir); err != nil {
+		return err
+	}
+	for _, d := range []string{i.XDGDir(), i.HomeDir(), filepath.Dir(i.DBPath()), i.CwdDir(), i.TmpDir(), i.RunsDir()} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return err
 		}
@@ -89,23 +99,19 @@ func (i Instance) Prepare() error {
 	return nil
 }
 
-// Wipe removes the instance directory (--fresh). It refuses any path that is
-// not exactly one level below Root/instances, and a symlink in its place.
+// Wipe removes the instance directory (--fresh). It refuses anything that is
+// not exactly Root/instances/<valid name>, any symlink on the path below the
+// root, and a resolved path that leaves the resolved root.
 func (i Instance) Wipe() error {
 	if err := guardWipe(i.Root, i.Dir); err != nil {
 		return err
 	}
-	fi, err := os.Lstat(i.Dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
-		return fmt.Errorf("osd: refusing to wipe %s: not a plain directory", i.Dir)
-	}
-	return os.RemoveAll(i.Dir)
+	return removeBelowRoot(i.Root, i.Dir)
+}
+
+// CleanRuns removes the per-run exec directories of earlier runs.
+func (i Instance) CleanRuns() error {
+	return removeBelowRoot(i.Root, i.RunsDir())
 }
 
 func guardWipe(root, dir string) error {
@@ -114,11 +120,65 @@ func guardWipe(root, dir string) error {
 	}
 	parent := filepath.Join(filepath.Clean(root), "instances")
 	rel, err := filepath.Rel(parent, filepath.Clean(dir))
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) ||
-		strings.ContainsRune(rel, filepath.Separator) || strings.ContainsRune(rel, '/') || ValidName(rel) != nil {
+	if err != nil || strings.ContainsAny(rel, `/\`) || ValidName(rel) != nil {
 		return fmt.Errorf("osd: refusing to wipe %s: not an instance directory under %s", dir, parent)
 	}
 	return nil
+}
+
+// resolveBelowRoot checks every existing component of target below root with
+// Lstat (a symlink anywhere is refused) and returns target resolved, which
+// must lie inside the resolved root. The root itself may be a symlink.
+func resolveBelowRoot(root, target string) (string, error) {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", fmt.Errorf("osd: resolve root %s: %w", root, err)
+	}
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(target))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("osd: refusing %s: not below %s", target, root)
+	}
+	cur := filepath.Clean(root)
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("osd: refusing %s: %s is a symlink", target, cur)
+		}
+	}
+	real := filepath.Join(realRoot, rel)
+	if r, err := filepath.EvalSymlinks(target); err == nil {
+		real = r
+	}
+	in, err := filepath.Rel(realRoot, real)
+	if err != nil || in == "." || in == ".." || strings.HasPrefix(in, ".."+string(filepath.Separator)) || filepath.IsAbs(in) {
+		return "", fmt.Errorf("osd: refusing %s: resolves to %s, outside %s", target, real, realRoot)
+	}
+	return real, nil
+}
+
+func removeBelowRoot(root, target string) error {
+	real, err := resolveBelowRoot(root, target)
+	if err != nil {
+		return err
+	}
+	fi, err := os.Lstat(real)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("osd: refusing to remove %s: not a directory", real)
+	}
+	return os.RemoveAll(real)
 }
 
 // State is what `vsp osd up` records for status, env and down.
@@ -128,7 +188,10 @@ type State struct {
 	Port    int       `json:"port"`
 	URL     string    `json:"url"`
 	Tag     string    `json:"tag"`
-	Binary  string    `json:"binary"`
+	Binary  string    `json:"binary"` // the exec path; down requires /proc/<pid>/exe to be it
+	Source  string    `json:"source"` // the cached download or --binary it was copied from
+	SHA256  string    `json:"sha256"`
+	Expose  bool      `json:"expose,omitempty"`
 	Layers  []string  `json:"layers,omitempty"`
 	Started time.Time `json:"started"`
 }
@@ -190,50 +253,64 @@ func writeAtomic(path string, b []byte) error {
 	return os.Rename(tmp, path)
 }
 
-// Env builds the environment the binary runs with: base without tokens and
-// SAP passwords, with HOME, XDG_DATA_HOME, the database and the port pointing
-// into the instance. Layers come only from --layer, so OSD_LAYERS is dropped.
-// STG_TLS=0 keeps OSD from opening its second, HTTPS listener, and
-// STG_ADT_SID=OSD makes the system report the SID that SAP_EXPECT pins.
-func (i Instance) Env(base []string, port int) []string {
+// passEnv is what the child inherits from vsp's environment; everything else
+// (tokens, SAP_* and VSP_* settings, cloud credentials, OSD_* and STG_*
+// overrides) is left out.
+func passEnv(k string) bool {
+	u := strings.ToUpper(k)
+	switch u {
+	case "PATH", "LANG", "TZ":
+		return true
+	}
+	if strings.HasPrefix(u, "LC_") {
+		return true
+	}
+	if runtime.GOOS == "windows" {
+		switch u {
+		case "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT":
+			return true
+		}
+	}
+	return false
+}
+
+// Env builds the child's environment from an allowlist: PATH, LANG, LC_*,
+// TZ (and on Windows the few variables a process needs to start), plus what
+// vsp sets: HOME, XDG_DATA_HOME, TMPDIR, the database, the port, STG_TLS=0
+// (no second, HTTPS listener) and, with expose only, OSD_BIND=0.0.0.0.
+// Without expose OSD binds to loopback, its default.
+func (i Instance) Env(base []string, port int, expose bool) []string {
 	set := map[string]string{
 		"XDG_DATA_HOME": i.XDGDir(),
 		"HOME":          i.HomeDir(),
+		"TMPDIR":        i.TmpDir(),
 		"STG_DB_PATH":   i.DBPath(),
 		"STG_PORT":      strconv.Itoa(port),
 		"STG_TLS":       "0",
-		// The ADT SID defaults to OS2 in the pinned release; vsp's printed
-		// SAP_EXPECT pins OSD, so say so.
-		"STG_ADT_SID": SID,
+	}
+	if expose {
+		set["OSD_BIND"] = "0.0.0.0"
 	}
 	if runtime.GOOS == "windows" {
 		set["USERPROFILE"] = i.HomeDir()
 		set["LOCALAPPDATA"] = i.XDGDir()
+		set["TEMP"] = i.TmpDir()
+		set["TMP"] = i.TmpDir()
 	}
 	var out []string
 	for _, kv := range base {
 		k, _, _ := strings.Cut(kv, "=")
-		if dropEnv(k) {
-			continue
+		if passEnv(k) {
+			out = append(out, kv)
 		}
-		if _, ours := set[strings.ToUpper(k)]; ours {
-			continue
-		}
-		out = append(out, kv)
 	}
-	for _, k := range []string{"XDG_DATA_HOME", "HOME", "STG_DB_PATH", "STG_PORT", "STG_TLS", "STG_ADT_SID", "USERPROFILE", "LOCALAPPDATA"} {
-		if v, ok := set[k]; ok {
-			out = append(out, k+"="+v)
-		}
+	keys := make([]string, 0, len(set))
+	for k := range set {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		out = append(out, k+"="+set[k])
 	}
 	return out
-}
-
-func dropEnv(k string) bool {
-	u := strings.ToUpper(k)
-	switch u {
-	case "GH_TOKEN", "GITHUB_TOKEN", "SAP_PASSWORD", "OSD_LAYERS":
-		return true
-	}
-	return strings.HasPrefix(u, "VSP_") && strings.HasSuffix(u, "_PASSWORD")
 }
