@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	embedded "github.com/oisee/vibing-steampunk/embedded/abap"
 	"github.com/oisee/vibing-steampunk/embedded/deps"
@@ -65,14 +66,21 @@ var installAbapGitCmd = &cobra.Command{
 	Long: `Install abapGit to a SAP system from the embedded ZIP archive.
 
 Editions:
-  standalone  Single program ZABAPGIT (default)
-  full        The developer edition. Not installable yet: this build carries
-              no developer-edition ZIP, so it is refused (see #277).
+  standalone  Single program ZABAPGIT_STANDALONE (default)
+  dev         The developer version: abapGit's global classes in $ZGIT_DEV,
+              which the git service of ZADT_VSP needs ("full" is an alias).
+              vsp writes the injector ZABAPGIT_INJECT -- the standalone
+              program plus the developer version's offline zip, base64 in
+              string literals of payload programs ZABAPGIT_INJECT_Pnn -- and
+              runs it as a background job: abapGit's own offline import
+              unpacks itself into $ZGIT_DEV. The zip's length and SHA-256 are
+              checked in the system first. Takes ~15 minutes.
 
 Examples:
   vsp -s a4h install abapgit
   vsp -s a4h install abapgit --package '$ZGIT_CUSTOM'
-  vsp -s a4h install abapgit --dry-run`,
+  vsp -s a4h install abapgit --edition dev
+  vsp -s a4h install abapgit --edition dev --dry-run`,
 	RunE: runInstallAbapGit,
 }
 
@@ -237,6 +245,19 @@ func runInstallZadtVsp(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	// The WebSocket endpoint itself: APC application ZADT_VSP. It used to be
+	// created by hand in transaction SAPC; without it no WebSocket feature works.
+	fmt.Fprintf(os.Stderr, "  APC %s (WebSocket %s) ... ", embedded.APCApplicationName, embedded.APCApplicationPath)
+	apcCtx, apcCancel := withWriteBudget(ctx, budget)
+	err = client.UpsertAPCApplication(apcCtx, embedded.APCApplicationName, embedded.APCApplicationDescription,
+		packageName, embedded.APCApplicationDefinition)
+	apcCancel()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "not set up (%v); create it in transaction SAPC (see embedded/abap/README.md)\n", err)
+	} else {
+		fmt.Fprintf(os.Stderr, "OK\n")
+	}
+
 	// The transport service's push channel. Without it uploads still work;
 	// their outcome is read with vsp transport status.
 	fmt.Fprintf(os.Stderr, "  AMC %s (transport push) ... ", embedded.AMCApplicationName)
@@ -300,15 +321,14 @@ func runInstallAbapGit(cmd *cobra.Command, args []string) error {
 	packageName, _ := cmd.Flags().GetString("package")
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
 
-	// Validate edition before touching the system. Only the standalone edition
-	// is installable: the developer-edition ZIP this build embeds is empty.
+	// Validate edition before touching the system. The developer edition is
+	// installed through the injector (devops_install_abapgit_dev.go).
 	switch edition {
 	case "standalone":
 	case "full", "dev":
-		return fmt.Errorf("the developer edition is not installable yet; see #277. " +
-			"Use --edition standalone, or install the developer version from https://github.com/abapGit/abapGit")
+		return runInstallAbapGitDev(cmd)
 	default:
-		return fmt.Errorf("invalid edition '%s'. Use 'standalone'", edition)
+		return fmt.Errorf("invalid edition '%s'. Use 'standalone' or 'dev'", edition)
 	}
 
 	params, err := resolveSystemParams(cmd)
@@ -515,8 +535,11 @@ func init() {
 	installZadtVspCmd.Flags().Bool("dry-run", false, "Show what would be deployed without deploying")
 	installZadtVspCmd.Flags().Bool("skip-git-service", false, "Skip ZCL_VSP_GIT_SERVICE even if abapGit is detected")
 
-	installAbapGitCmd.Flags().String("edition", "standalone", "abapGit edition: standalone (the developer edition is not installable yet, #277)")
-	installAbapGitCmd.Flags().String("package", "", "Target package (default: $ABAPGIT)")
+	installAbapGitCmd.Flags().String("edition", "standalone", "abapGit edition: standalone, or dev (the developer version, through the injector)")
+	installAbapGitCmd.Flags().String("package", "", "Target package (default: $ABAPGIT; with --edition dev $ZGIT_DEV)")
+	installAbapGitCmd.Flags().String("injector-package", "$TMP", "With --edition dev: package of the injector programs")
+	installAbapGitCmd.Flags().Duration("wait", 45*time.Minute, "With --edition dev: how long to wait for the injector job")
+	installAbapGitCmd.Flags().Bool("reinstall", false, "With --edition dev: import again although abapGit's global classes exist")
 	installAbapGitCmd.Flags().Bool("dry-run", false, "Show what would be deployed without deploying")
 	addCallTimeoutFlag(installZadtVspCmd, installAbapGitCmd)
 

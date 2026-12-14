@@ -99,6 +99,13 @@ func (c *Client) tadirPackage(ctx context.Context, objectType, name string) (str
 	return strings.TrimSpace(cell(res.Rows[0], "DEVCLASS")), nil
 }
 
+// TADIRPackage is the package TADIR records for R3TR objectType name, or ""
+// when there is no entry, read the way the package guard reads it (not
+// through the freestyle-SQL gate).
+func (c *Client) TADIRPackage(ctx context.Context, objectType, name string) (string, error) {
+	return c.tadirPackage(ctx, objectType, name)
+}
+
 // checkTransportableEdit checks if editing objects that require transports is allowed.
 func (c *Client) checkTransportableEdit(transport, opName string) error {
 	return c.config.Safety.CheckTransportableEdit(transport, opName)
