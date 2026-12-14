@@ -75,9 +75,14 @@ func runInstallAbapGitDev(cmd *cobra.Command) error {
 	ctx := context.Background()
 
 	// abapGit already there: the injector would only re-import it.
-	if res, qerr := client.RunQuery(ctx, "SELECT clsname FROM seoclass WHERE clsname = 'ZCL_ABAPGIT_REPO_SRV'", 1); qerr == nil && len(res.Rows) > 0 {
-		reinstall, _ := cmd.Flags().GetBool("reinstall")
-		if !reinstall {
+	// A failed check is not "absent": without --reinstall the install stops.
+	if reinstall, _ := cmd.Flags().GetBool("reinstall"); !reinstall {
+		res, qerr := client.RunQuery(ctx, "SELECT clsname FROM seoclass WHERE clsname = 'ZCL_ABAPGIT_REPO_SRV'", 1)
+		if qerr != nil {
+			return fmt.Errorf("checking whether abapGit is installed (ZCL_ABAPGIT_REPO_SRV): %w; "+
+				"--reinstall imports without this check", qerr)
+		}
+		if len(res.Rows) > 0 {
 			fmt.Fprintf(os.Stderr, "abapGit's global classes exist already (ZCL_ABAPGIT_REPO_SRV); nothing to do.\n"+
 				"--reinstall imports the embedded version again (objects the zip lacks are kept).\n")
 			return nil
@@ -144,9 +149,13 @@ func runInstallAbapGitDev(cmd *cobra.Command) error {
 		if outcome == "" {
 			outcome = "the job did not finish"
 		}
-		return fmt.Errorf("abapGit injection failed: %s (job %s/%s; its log: vsp jobs log %s %s)",
-			outcome, deps.InjectorName, jobCount, deps.InjectorName, jobCount)
+		return fmt.Errorf("abapGit injection failed: %s (job %s/%s; its log: vsp jobs log %s %s; "+
+			"the injector programs are kept in %s)",
+			outcome, deps.InjectorName, jobCount, deps.InjectorName, jobCount, injectorPackage)
 	}
+	// Installed: the injector has done its job, and abapGit's own ZABAPGIT
+	// replaces it. Removing it leaves no runnable import behind.
+	removeInjector(ctx, client, inj)
 	fmt.Fprintf(os.Stderr, "\nabapGit %s is installed in %s.\nNext: vsp install zadt-vsp (deploys the git service on it).\n",
 		inj.Version, inj.Package)
 	return nil
@@ -176,7 +185,22 @@ IF sy-subrc <> 0.
 ENDIF.
 lv_result = |JOBCOUNT={ lv_jobcount }|.`
 
-// waitForJob polls TBTCO until the job is finished or cancelled.
+// removeInjector deletes the injector's programs, the payload parts first.
+// A failure is reported, not returned: abapGit is installed either way.
+func removeInjector(ctx context.Context, client *adt.Client, inj *deps.Injector) {
+	fmt.Fprintf(os.Stderr, "\nRemoving the injector...\n")
+	for _, p := range inj.Programs {
+		url := adt.GetObjectURL(adt.ObjectTypeProgram, p.Name, "")
+		if note, err := client.DeleteObjectGated(ctx, url, ""); err != nil {
+			fmt.Fprintf(os.Stderr, "  %s: not removed: %v\n", p.Name, err)
+		} else if note != "" {
+			fmt.Fprintf(os.Stderr, "  %s removed (%s)\n", p.Name, note)
+		} else {
+			fmt.Fprintf(os.Stderr, "  %s removed\n", p.Name)
+		}
+	}
+}
+
 // checkAbapGitDevPackages refuses a target or injector package outside
 // --allowed-packages.
 func checkAbapGitDevPackages(safety adt.SafetyConfig, target, injector string) error {
@@ -188,6 +212,7 @@ func checkAbapGitDevPackages(safety adt.SafetyConfig, target, injector string) e
 	return nil
 }
 
+// waitForJob polls TBTCO until the job is finished or cancelled.
 func waitForJob(ctx context.Context, client *adt.Client, name, count string, wait time.Duration) (*adt.Job, error) {
 	deadline := time.Now().Add(wait)
 	failures := 0

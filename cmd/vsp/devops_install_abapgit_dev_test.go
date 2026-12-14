@@ -1,8 +1,18 @@
 package main
 
 import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/oisee/vibing-steampunk/embedded/deps"
+	"github.com/oisee/vibing-steampunk/pkg/adt"
 )
 
 func TestInjectorOutcome(t *testing.T) {
@@ -70,5 +80,88 @@ func TestInstallAbapGitDevAllowedPackagesReachSAP(t *testing.T) {
 	}
 	if requests == 0 {
 		t.Fatalf("no request reached SAP; err=%v", err)
+	}
+}
+
+// A failed "is abapGit installed?" query is not read as "absent": the install
+// stops there instead of writing the injector (the fake answers 503).
+func TestInstallAbapGitDevStopsWhenTheInstalledCheckFails(t *testing.T) {
+	for name, env := range map[string]map[string]string{
+		"query fails":  {},
+		"free SQL off": {"SAP_BLOCK_FREE_SQL": "true"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := runEnvOnlyCLI(t, env, "install", "abapgit", "--edition", "dev")
+			if err == nil || !strings.Contains(err.Error(), "checking whether abapGit is installed") {
+				t.Fatalf("want a stop at the installed check, got %v", err)
+			}
+		})
+	}
+}
+
+// The developer version's zip passed to copy as a file is refused like
+// `copy --embedded abapgit-full`, before anything reaches SAP.
+func TestCopyRefusesTheAbapGitDeveloperZipAsAFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "renamed.zip")
+	if err := os.WriteFile(file, deps.AbapGitFull, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	requests, err := runEnvOnlyCLI(t, nil, "copy", file, "--to", "$ZDEMO")
+	if err == nil || !strings.Contains(err.Error(), "install abapgit --edition dev") {
+		t.Fatalf("want a refusal pointing at the installer, got %v", err)
+	}
+	if requests != 0 {
+		t.Fatalf("%d requests reached SAP before the refusal", requests)
+	}
+}
+
+// After a successful install the injector's programs are deleted, the
+// payload parts first and the runnable injector last.
+func TestRemoveInjectorDeletesEveryProgram(t *testing.T) {
+	var mu sync.Mutex
+	var deleted []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-CSRF-Token", "TOKEN")
+		switch {
+		case r.URL.Query().Get("_action") == "LOCK":
+			w.Header().Set("Content-Type", "application/vnd.sap.as+xml")
+			_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><asx:abap xmlns:asx="http://www.sap.com/abapxml"><asx:values><DATA><LOCK_HANDLE>HANDLE-1</LOCK_HANDLE><IS_LOCAL>X</IS_LOCAL></DATA></asx:values></asx:abap>`)
+		case r.Method == http.MethodDelete:
+			mu.Lock()
+			deleted = append(deleted, strings.ToLower(r.URL.Path))
+			mu.Unlock()
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer srv.Close()
+
+	standalone, err := deps.StandaloneSource()
+	if err != nil {
+		t.Fatal(err)
+	}
+	devZip, err := deps.RequireDependencyZIP("abapgit-dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inj, err := deps.BuildInjector(standalone, devZip, "$ZGIT_DEV")
+	if err != nil {
+		t.Fatal(err)
+	}
+	removeInjector(context.Background(), adt.NewClient(srv.URL, "TESTUSER", "secret"), inj)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(deleted) != len(inj.Programs) {
+		t.Fatalf("deleted %v, want all %d injector programs", deleted, len(inj.Programs))
+	}
+	for i, p := range inj.Programs {
+		if !strings.HasSuffix(deleted[i], "/"+strings.ToLower(p.Name)) {
+			t.Errorf("delete %d is %s, want %s", i, deleted[i], p.Name)
+		}
+	}
+	if last := deleted[len(deleted)-1]; !strings.HasSuffix(last, "/"+strings.ToLower(deps.InjectorName)) {
+		t.Errorf("last delete is %s, want the injector %s", last, deps.InjectorName)
 	}
 }

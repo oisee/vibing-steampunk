@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -112,6 +113,12 @@ func runCopy(cmd *cobra.Command, args []string) error {
 		zipData, err = os.ReadFile(sourceFile)
 		if err != nil {
 			return fmt.Errorf("failed to read ZIP file: %w", err)
+		}
+		// The embedded developer version under a file name is still the
+		// developer version: it goes through the injector, not object by object.
+		if len(deps.AbapGitFull) > 0 && bytes.Equal(zipData, deps.AbapGitFull) {
+			return fmt.Errorf("%s is the abapGit developer version, which cannot be copied object by object; "+
+				"install it with `vsp install abapgit --edition dev`", sourceFile)
 		}
 		// the file's name, not its path: it becomes the package's description
 		sourceName = filepath.Base(sourceFile)

@@ -113,13 +113,19 @@ FORM inject.
           <ls_over>-decision = zif_abapgit_definitions=>c_yes.
         ENDIF.
       ENDLOOP.
-      LOOP AT ls_checks-warning_package ASSIGNING <ls_over>.
-        <ls_over>-decision = zif_abapgit_definitions=>c_yes.
-      ENDLOOP.
+      " An object of the zip that already lives in another package would be
+      " overwritten there, outside the package the caller checked. Refuse the
+      " whole import rather than write beyond it.
+      IF ls_checks-warning_package IS NOT INITIAL.
+        LOOP AT ls_checks-warning_package ASSIGNING <ls_over>.
+          lcl_inject_log=>log( |INJECT foreign { <ls_over>-obj_type } { <ls_over>-obj_name } in { <ls_over>-devclass }| ).
+        ENDLOOP.
+        lcl_inject_log=>log( |INJECT ERROR { lines( ls_checks-warning_package ) } objects of the zip exist in another package; nothing imported| ).
+        RETURN.
+      ENDIF.
       ls_checks-requirements-decision = zif_abapgit_definitions=>c_yes.
       ls_checks-dependencies-decision = zif_abapgit_definitions=>c_yes.
-      lcl_inject_log=>log( |INJECT checks: { lines( ls_checks-overwrite ) } objects, { lv_kept } deletions declined, | &&
-                           |{ lines( ls_checks-warning_package ) } package warnings| ).
+      lcl_inject_log=>log( |INJECT checks: { lines( ls_checks-overwrite ) } objects, { lv_kept } deletions declined| ).
 
       DATA(li_log) = li_repo->create_new_log( 'abapGit inject' ).
       li_repo->deserialize( is_checks = ls_checks ii_log = li_log ).

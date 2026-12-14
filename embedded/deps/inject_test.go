@@ -134,6 +134,26 @@ func TestBuildInjectorPayloadRoundTrips(t *testing.T) {
 			t.Errorf("injector contains %q", unwanted)
 		}
 	}
+	// An object of the zip that lives in another package is refused, never
+	// approved: approving it would overwrite it outside the checked package.
+	refusal := "IF ls_checks-warning_package IS NOT INITIAL."
+	at := strings.Index(main.Source, refusal)
+	if at < 0 {
+		t.Error("injector does not refuse objects that live in another package")
+	} else {
+		block := main.Source[at:]
+		block = block[:strings.Index(block, "ENDIF.")]
+		if !strings.Contains(block, "INJECT ERROR") || !strings.Contains(block, "RETURN.") {
+			t.Errorf("foreign-package refusal does not log an error and return:\n%s", block)
+		}
+		if strings.Index(main.Source, "li_repo->deserialize(") < at {
+			t.Error("deserialize runs before the foreign-package refusal")
+		}
+	}
+	// The three approvals: overwrite entries, requirements, dependencies.
+	if n := strings.Count(main.Source, "decision = zif_abapgit_definitions=>c_yes"); n != 3 {
+		t.Errorf("injector approves %d check groups, want 3 (a package warning approved?)", n)
+	}
 	if strings.Count(main.Source, "PERFORM payload_part USING") != 3 {
 		t.Errorf("injector calls %d payload programs", strings.Count(main.Source, "PERFORM payload_part USING"))
 	}
