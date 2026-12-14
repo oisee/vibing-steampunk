@@ -58,6 +58,12 @@ func runInstallAbapGitDev(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	// abapGit's import runs inside the job and writes into the target package
+	// on the SAP side, where the client's package guard never sees it. So both
+	// packages are checked here, before the first request.
+	if err := checkAbapGitDevPackages(cliSafety(params), inj.Package, injectorPackage); err != nil {
+		return err
+	}
 	client, err := getClient(params)
 	if err != nil {
 		return err
@@ -171,6 +177,17 @@ ENDIF.
 lv_result = |JOBCOUNT={ lv_jobcount }|.`
 
 // waitForJob polls TBTCO until the job is finished or cancelled.
+// checkAbapGitDevPackages refuses a target or injector package outside
+// --allowed-packages.
+func checkAbapGitDevPackages(safety adt.SafetyConfig, target, injector string) error {
+	for _, p := range []struct{ role, name string }{{"target", target}, {"injector", injector}} {
+		if err := safety.CheckPackage(p.name); err != nil {
+			return fmt.Errorf("install abapgit --edition dev: %s package: %w", p.role, err)
+		}
+	}
+	return nil
+}
+
 func waitForJob(ctx context.Context, client *adt.Client, name, count string, wait time.Duration) (*adt.Job, error) {
 	deadline := time.Now().Add(wait)
 	failures := 0
