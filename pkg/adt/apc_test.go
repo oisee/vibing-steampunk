@@ -129,4 +129,13 @@ func TestUpsertAPCApplicationRechecksThePackageUnderTheLock(t *testing.T) {
 	if puts != 0 {
 		t.Errorf("%d PUTs after the refusal", puts)
 	}
+	unlocked := false
+	for _, c := range rec.calls {
+		if c.method == http.MethodPost && c.query.Get("_action") == "UNLOCK" {
+			unlocked = true
+		}
+	}
+	if !unlocked {
+		t.Errorf("the lock was not released after the refusal; calls: %v", rec.calls)
+	}
 }

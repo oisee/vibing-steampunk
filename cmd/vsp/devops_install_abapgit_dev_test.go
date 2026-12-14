@@ -219,17 +219,11 @@ func TestRemoveInjectorDeletesEveryProgram(t *testing.T) {
 // without an allowlist nothing is sent.
 func TestCheckApackManifestPackage(t *testing.T) {
 	allow := adt.SafetyConfig{AllowedPackages: []string{"$ZGIT_DEV*", "$TMP"}}
-	answer := func(pkg string, err error) (func(context.Context, string, int) (*adt.TableContentsResult, error), *int) {
+	answer := func(pkg string, err error) (func(context.Context, string, string) (string, error), *int) {
 		calls := 0
-		return func(context.Context, string, int) (*adt.TableContentsResult, error) {
+		return func(context.Context, string, string) (string, error) {
 			calls++
-			if err != nil {
-				return nil, err
-			}
-			if pkg == "" {
-				return &adt.TableContentsResult{}, nil
-			}
-			return &adt.TableContentsResult{Rows: []map[string]interface{}{{"DEVCLASS": pkg}}}, nil
+			return pkg, err
 		}, &calls
 	}
 	cases := []struct {
