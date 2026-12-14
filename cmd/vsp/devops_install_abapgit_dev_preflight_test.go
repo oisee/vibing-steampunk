@@ -103,7 +103,10 @@ type fakeSAP struct {
 	tadir   map[string]string // "TYPE NAME" -> devclass
 	seo     bool              // ZCL_ABAPGIT_REPO_SRV exists
 	exist   map[string]bool   // packages TDEVC has, for the IN-list read
-	existKO bool              // the TDEVC IN-list read fails
+	// existParent is the PARENTCL the IN-list read returns for a package in
+	// exist; unset means the target, $ZDEMO.
+	existParent map[string]string
+	existKO     bool // the TDEVC IN-list read fails
 
 	mu      sync.Mutex
 	queries []string
@@ -170,13 +173,18 @@ func (f *fakeSAP) answer(sql string) ([]fakeCol, error) {
 		if f.existKO {
 			return nil, errors.New("TDEVC not readable")
 		}
-		var found []string
+		var found, parents []string
 		for _, l := range lits {
 			if f.exist[l] {
 				found = append(found, l)
+				parent, ok := f.existParent[l]
+				if !ok {
+					parent = "$ZDEMO"
+				}
+				parents = append(parents, parent)
 			}
 		}
-		return []fakeCol{{"DEVCLASS", found}}, nil
+		return []fakeCol{{"DEVCLASS", found}, {"PARENTCL", parents}}, nil
 	case strings.Contains(low, "from tdevc"):
 		if p, ok := f.parents[lits[0]]; ok {
 			return []fakeCol{{"PARENTCL", []string{p}}}, nil
@@ -216,6 +224,10 @@ func TestPreflightAbapGitRepos(t *testing.T) {
 		{"online on the target, no OFFLINE", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO", nil)}}, "$ZDEMO has an online repository"},
 		{"offline on a subpackage", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", strp("X"))}, exist: map[string]bool{"$ZDEMO_UI": true, "$ZDEMO_UTIL": true}}, "$ZDEMO_UI, a subpackage the import writes into"},
 		{"online on a subpackage", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UTIL", nil)}, exist: map[string]bool{"$ZDEMO_UI": true, "$ZDEMO_UTIL": true}}, "$ZDEMO_UTIL, a subpackage"},
+		// abapGit only writes into an existing package under the target; one of
+		// the same name under another parent is not a conflict.
+		{"same-named package under another parent", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", strp("X"))},
+			exist: map[string]bool{"$ZDEMO_UI": true}, existParent: map[string]string{"$ZDEMO_UI": "$ZOTHER"}}, ""},
 		// abapGit skips a repository whose package is gone.
 		{"on a subpackage that no longer exists", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", strp("X"))},
 			exist: map[string]bool{"$ZDEMO_UTIL": true}}, ""},

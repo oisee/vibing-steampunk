@@ -133,30 +133,51 @@ func packageParents(ctx context.Context, query sqlQuery, pkg string) ([]string, 
 	return parents, fmt.Errorf("more than %d levels of parent packages", parentLevels)
 }
 
-// existingPackages is the subset of pkgs TDEVC has, in one query.
-func existingPackages(ctx context.Context, query sqlQuery, pkgs []string) (map[string]bool, error) {
-	exist := map[string]bool{}
+// packageParentMap reads DEVCLASS and PARENTCL for pkgs from TDEVC in one
+// query: the packages TDEVC has, each with its parent ("" for a root).
+func packageParentMap(ctx context.Context, query sqlQuery, pkgs []string) (map[string]string, error) {
+	parents := map[string]string{}
 	if len(pkgs) == 0 {
-		return exist, nil
+		return parents, nil
 	}
 	quoted := make([]string, 0, len(pkgs))
 	for _, p := range pkgs {
 		quoted = append(quoted, "'"+sqlLiteral(p)+"'")
 	}
-	res, err := query(ctx, "SELECT devclass FROM tdevc WHERE devclass IN ("+strings.Join(quoted, ", ")+")", len(pkgs))
+	res, err := query(ctx, "SELECT devclass, parentcl FROM tdevc WHERE devclass IN ("+strings.Join(quoted, ", ")+")", len(pkgs))
 	if err != nil {
 		return nil, err
 	}
 	for _, row := range res.Rows {
-		exist[strings.ToUpper(strings.TrimSpace(rowString(row, "DEVCLASS")))] = true
+		parents[strings.ToUpper(strings.TrimSpace(rowString(row, "DEVCLASS")))] =
+			strings.ToUpper(strings.TrimSpace(rowString(row, "PARENTCL")))
 	}
-	return exist, nil
+	return parents, nil
+}
+
+// descendsFrom reports whether pkg exists and its superpackage chain, as far
+// as parents knows it, reaches target. A package outside the map ends the
+// walk: then abapGit's folder logic would not write into it under target.
+func descendsFrom(pkg, target string, parents map[string]string) bool {
+	seen := map[string]bool{}
+	cur := pkg
+	for {
+		parent, ok := parents[cur]
+		if !ok || parent == "" || seen[cur] {
+			return false
+		}
+		if parent == target {
+			return true
+		}
+		seen[cur] = true
+		cur = parent
+	}
 }
 
 // checkAbapGitRepos is the injector's repository check, done before any
 // write: an online repository on the target, a repository on an existing
 // subpackage the import writes into (abapGit skips one whose package is
-// gone), or one on a parent of the target that does not ignore its
+// gone or sits under another parent), or one on a parent of the target that does not ignore its
 // subpackages refuses. An offline repository on the target is reused.
 // existingSubs nil means unknown: no subpackage refusal.
 func checkAbapGitRepos(repos []abapGitRepo, destinations, parents []string, existingSubs map[string]bool) error {
@@ -210,10 +231,19 @@ func assessAbapGitRepos(ctx context.Context, query sqlQuery, repos []abapGitRepo
 		}
 	}
 	sort.Strings(candidates)
-	existing, err := existingPackages(ctx, query, candidates)
-	if err != nil {
-		gaps = append(gaps, fmt.Sprintf("subpackages %s not read (%s)", strings.Join(candidates, ", "), oneLine(err)))
-		existing = nil
+	var existing map[string]bool
+	if len(candidates) > 0 {
+		// The whole destination tree, so a candidate's chain can be walked up
+		// to the target through the intermediate subpackages.
+		tree, err := packageParentMap(ctx, query, destinations[1:])
+		if err != nil {
+			gaps = append(gaps, fmt.Sprintf("subpackages %s not read (%s)", strings.Join(candidates, ", "), oneLine(err)))
+		} else {
+			existing = map[string]bool{}
+			for _, c := range candidates {
+				existing[c] = descendsFrom(c, destinations[0], tree)
+			}
+		}
 	}
 	return checkAbapGitRepos(repos, destinations, parents, existing), gaps
 }
