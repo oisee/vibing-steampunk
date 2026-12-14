@@ -93,6 +93,11 @@ func runInstallAbapGitDev(cmd *cobra.Command) error {
 		}
 	}
 
+	// abapGit's migration rewrites an outdated ZIF_APACK_MANIFEST where it is.
+	if err := checkApackManifestPackage(ctx, cliSafety(params), client.RunQuery); err != nil {
+		return err
+	}
+
 	if injectorPackage != "$TMP" {
 		if _, err := installer.EnsurePackage(ctx, client, injectorPackage, "abapGit injector"); err != nil {
 			return fmt.Errorf("package %s: %w", injectorPackage, err)
@@ -296,4 +301,28 @@ func injectorOutcome(lines []string) string {
 		}
 	}
 	return "the injector wrote no result (no INJECT DONE in its spool)"
+}
+
+// checkApackManifestPackage refuses the install when, with --allowed-packages
+// set, an existing ZIF_APACK_MANIFEST sits in a package outside the list:
+// abapGit's first-start migration, which the injector runs, rewrites an
+// outdated one in place. A failed lookup refuses too. Without an allowlist it
+// sends nothing.
+func checkApackManifestPackage(ctx context.Context, safety adt.SafetyConfig,
+	query func(context.Context, string, int) (*adt.TableContentsResult, error)) error {
+	if len(safety.AllowedPackages) == 0 {
+		return nil
+	}
+	res, err := query(ctx, "SELECT devclass FROM tadir WHERE pgmid = 'R3TR' AND object = 'INTF' AND obj_name = 'ZIF_APACK_MANIFEST'", 1)
+	if err != nil {
+		return fmt.Errorf("install abapgit --edition dev: reading the package of ZIF_APACK_MANIFEST, which abapGit's migration may rewrite: %w", err)
+	}
+	if res == nil || len(res.Rows) == 0 {
+		return nil // created in $TMP, which checkAbapGitDevPackages requires
+	}
+	pkg, _ := res.Rows[0]["DEVCLASS"].(string)
+	if err := safety.CheckPackage(strings.TrimSpace(pkg)); err != nil {
+		return fmt.Errorf("install abapgit --edition dev: ZIF_APACK_MANIFEST, which abapGit's migration may rewrite: %w", err)
+	}
+	return nil
 }

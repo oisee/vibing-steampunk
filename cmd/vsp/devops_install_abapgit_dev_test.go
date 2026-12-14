@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -210,5 +211,51 @@ func TestRemoveInjectorDeletesEveryProgram(t *testing.T) {
 	}
 	if last := deleted[len(deleted)-1]; !strings.HasSuffix(last, "/"+strings.ToLower(deps.InjectorName)) {
 		t.Errorf("last delete is %s, want the injector %s", last, deps.InjectorName)
+	}
+}
+
+// abapGit's migration rewrites an outdated ZIF_APACK_MANIFEST where it is, so
+// with an allowlist its package is checked; a failed lookup refuses, and
+// without an allowlist nothing is sent.
+func TestCheckApackManifestPackage(t *testing.T) {
+	allow := adt.SafetyConfig{AllowedPackages: []string{"$ZGIT_DEV*", "$TMP"}}
+	answer := func(pkg string, err error) (func(context.Context, string, int) (*adt.TableContentsResult, error), *int) {
+		calls := 0
+		return func(context.Context, string, int) (*adt.TableContentsResult, error) {
+			calls++
+			if err != nil {
+				return nil, err
+			}
+			if pkg == "" {
+				return &adt.TableContentsResult{}, nil
+			}
+			return &adt.TableContentsResult{Rows: []map[string]interface{}{{"DEVCLASS": pkg}}}, nil
+		}, &calls
+	}
+	cases := []struct {
+		name    string
+		safety  adt.SafetyConfig
+		pkg     string
+		err     error
+		refused bool
+		calls   int
+	}{
+		{"absent", allow, "", nil, false, 1},
+		{"in $TMP", allow, "$TMP", nil, false, 1},
+		{"outside", allow, "ZFOREIGN", nil, true, 1},
+		{"lookup fails", allow, "", errors.New("503"), true, 1},
+		{"no allowlist", adt.SafetyConfig{}, "ZFOREIGN", nil, false, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			q, calls := answer(c.pkg, c.err)
+			err := checkApackManifestPackage(context.Background(), c.safety, q)
+			if (err != nil) != c.refused {
+				t.Fatalf("refused=%v, want %v (err %v)", err != nil, c.refused, err)
+			}
+			if *calls != c.calls {
+				t.Fatalf("%d lookups, want %d", *calls, c.calls)
+			}
+		})
 	}
 }
