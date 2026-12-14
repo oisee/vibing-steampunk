@@ -127,27 +127,14 @@ func (c *Client) writeClassIncludeUpdate(ctx context.Context, name string, inclu
 	}
 	result.Transport, result.TransportNote = transport, trNote
 
-	createdInclude := false
+	var createdInclude bool
 	created := func(message string) string {
 		if createdInclude {
 			return message + " (the testclasses include did not exist and was created)"
 		}
 		return message
 	}
-	err = c.UpdateClassInclude(ctx, name, include, source, lock.LockHandle, transport)
-	// Create the include only when the PUT itself said it is missing. A
-	// failure of the expected_source_hash precondition read is not a PUT
-	// failure: creating the include there would leave an empty one behind
-	// for a write that is then refused as drift.
-	var putErr *classIncludePutError
-	if err != nil && include == ClassIncludeTestClasses && errors.As(err, &putErr) && testIncludeMissing(putErr.err, name) {
-		if createErr := c.CreateTestInclude(ctx, name, lock.LockHandle, transport); createErr != nil {
-			err = fmt.Errorf("%w; creating the testclasses include also failed: %v", err, createErr)
-		} else {
-			createdInclude = true
-			err = c.UpdateClassInclude(ctx, name, include, source, lock.LockHandle, transport)
-		}
-	}
+	createdInclude, err = c.WriteClassIncludeLocked(ctx, name, include, source, lock.LockHandle, transport)
 	if err != nil {
 		return failUnderLock(created(fmt.Sprintf("Failed to update the %s include of %s: %v", include, name, err)))
 	}
@@ -179,6 +166,49 @@ func (c *Client) writeClassIncludeUpdate(ctx context.Context, name string, inclu
 	result.Success = true
 	result.Message = created(fmt.Sprintf("The %s include of %s was updated and activated", include, name))
 	return result, nil
+}
+
+// WriteClassIncludeLocked writes one include of a class whose lock the caller
+// already holds, through UpdateClassInclude and so through its gate. When the
+// include is testclasses and the PUT says the class has none yet, the include
+// is created with CreateTestInclude under the same lock and the write is
+// retried; createdTestInclude reports that.
+//
+// Every request it sends is stateful, in the lock's session. Call it with the
+// context gateAndMark / PrepareSourceUpdate returned for the class, so the
+// gate does not resolve the package again inside the lock window (#91).
+func (c *Client) WriteClassIncludeLocked(ctx context.Context, className string, include ClassIncludeType, source, lockHandle, transport string) (createdTestInclude bool, err error) {
+	name := strings.ToUpper(unescapeObjectName(className))
+	err = c.UpdateClassInclude(ctx, name, include, source, lockHandle, transport)
+	// Create the include only when the PUT itself said it is missing. A
+	// failure of the expected_source_hash precondition read is not a PUT
+	// failure: creating the include there would leave an empty one behind
+	// for a write that is then refused as drift.
+	var putErr *classIncludePutError
+	if err != nil && include == ClassIncludeTestClasses && errors.As(err, &putErr) && testIncludeMissing(putErr.err, name) {
+		if createErr := c.CreateTestInclude(ctx, name, lockHandle, transport); createErr != nil {
+			return false, fmt.Errorf("%w; creating the testclasses include also failed: %v", err, createErr)
+		}
+		createdTestInclude = true
+		err = c.UpdateClassInclude(ctx, name, include, source, lockHandle, transport)
+	}
+	return createdTestInclude, err
+}
+
+// ClassIncludeForAbapGitSuffix maps the include part of an abapGit class file
+// name (zcl_x.clas.<suffix>.abap) to the ADT include it is written to.
+func ClassIncludeForAbapGitSuffix(suffix string) (ClassIncludeType, bool) {
+	switch strings.ToLower(strings.TrimSpace(suffix)) {
+	case "locals_def":
+		return ClassIncludeDefinitions, true
+	case "locals_imp":
+		return ClassIncludeImplementations, true
+	case "macros":
+		return ClassIncludeMacros, true
+	case "testclasses":
+		return ClassIncludeTestClasses, true
+	}
+	return "", false
 }
 
 // classIncludePutError is a failure of the PUT that writes a class include,

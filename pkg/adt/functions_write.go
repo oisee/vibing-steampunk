@@ -121,6 +121,12 @@ func (c *Client) WriteFunctionModule(ctx context.Context, groupName, functionNam
 		FunctionName: functionName,
 		ObjectURL:    objectURL,
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	// Step 1: syntax check before anything is locked or written.
 	syntaxErrors, err := c.SyntaxCheck(ctx, objectURL, source)
@@ -140,7 +146,7 @@ func (c *Client) WriteFunctionModule(ctx context.Context, groupName, functionNam
 	// Step 2: lock, write, unlock. writeFunctionModule already owns that
 	// sequence — it is what the create flow uses — so this borrows it rather
 	// than keeping a second copy of the lock discipline in the package.
-	if err := c.writeFunctionModule(ctx, group, functionName, "", source, transport); err != nil {
+	if err := c.writeFunctionModule(ctx, group, functionName, "", source, transport, &recovered); err != nil {
 		result.Message = fmt.Sprintf("Failed to write source: %v", err)
 		return result, nil
 	}

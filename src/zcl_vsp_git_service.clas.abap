@@ -80,6 +80,7 @@ CLASS zcl_vsp_git_service DEFINITION
         overwrite TYPE abap_bool,
         transport TYPE trkorr,
         packages  TYPE string,
+        accept_data_loss TYPE string_table,
       END OF ty_import_params,
       BEGIN OF ty_upload,
         id     TYPE string,
@@ -110,6 +111,14 @@ CLASS zcl_vsp_git_service DEFINITION
         decision TYPE string,
       END OF ty_decision,
       tt_decision TYPE STANDARD TABLE OF ty_decision WITH DEFAULT KEY,
+      BEGIN OF ty_accepted_loss,
+        obj_type TYPE string,
+        obj_name TYPE string,
+        reason TYPE string,
+        "! The table held at least one row (an existence check, not a count).
+        has_rows TYPE abap_bool,
+      END OF ty_accepted_loss,
+      tt_accepted_loss TYPE STANDARD TABLE OF ty_accepted_loss WITH DEFAULT KEY,
       "! outcome: imported, imported_with_errors, refused or failed.
       BEGIN OF ty_result,
         outcome      TYPE string,
@@ -126,6 +135,10 @@ CLASS zcl_vsp_git_service DEFINITION
         info_count   TYPE i,
         tadir        TYPE tt_tadir_row,
         decisions    TYPE tt_decision,
+        accepted_data_loss TYPE tt_accepted_loss,
+        "! A refused import accepts nothing: what it would have accepted.
+        would_accept_data_loss TYPE tt_accepted_loss,
+        ignored_data_loss TYPE string_table,
       END OF ty_result,
       tt_devclass TYPE STANDARD TABLE OF devclass WITH DEFAULT KEY.
 
@@ -248,7 +261,17 @@ CLASS zcl_vsp_git_service DEFINITION
       EXPORTING ev_code      TYPE string
                 ev_message   TYPE string
                 et_decisions TYPE tt_decision
+                et_accepted  TYPE tt_accepted_loss
+                et_ignored   TYPE string_table
       CHANGING  cs_checks    TYPE zif_abapgit_definitions=>ty_deserialize_checks.
+
+    "! Whether a TABL holds any row: an existence check (UP TO 1 ROWS), not a
+    "! row count. 1 = at least one row, 0 = empty, -1 = the name was not a
+    "! current transparent TABL in TADIR/DD02L, or the read failed. Never
+    "! interpolate a name before those checks.
+    CLASS-METHODS data_loss_has_rows
+      IMPORTING iv_name TYPE string
+      RETURNING VALUE(rv_has_rows) TYPE i.
 
     "! Every file of the zip must map to a package the caller listed.
     CLASS-METHODS check_packages
@@ -618,6 +641,25 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
     DATA(lv_overwrite) = zcl_vsp_utils=>extract_param( iv_params = lv_params iv_name = 'overwrite' ).
     DATA(lv_transport) = to_upper( condense( zcl_vsp_utils=>extract_param( iv_params = lv_params iv_name = 'transport' ) ) ).
     DATA(lv_packages) = to_upper( zcl_vsp_utils=>extract_param( iv_params = lv_params iv_name = 'packages' ) ).
+    " accept_data_loss: comma-separated "TABL ZNAME" entries, each one named
+    " table; no wildcard, no "all". Anything else refuses the begin.
+    DATA lt_accept TYPE string_table.
+    DATA(lv_accept_raw) = to_upper( zcl_vsp_utils=>extract_param( iv_params = lv_params iv_name = 'accept_data_loss' ) ).
+    IF lv_accept_raw IS NOT INITIAL.
+      SPLIT lv_accept_raw AT ',' INTO TABLE lt_accept.
+    ENDIF.
+    LOOP AT lt_accept INTO DATA(lv_accept).
+      " ABAP runs PCRE in extended mode: a literal space in the pattern is
+      " ignored, so the separator is written as \x20.
+      FIND PCRE '^TABL\x20Z[A-Z0-9_]{1,29}\z' IN lv_accept.
+      IF sy-subrc <> 0.
+        rs_response = err( iv_id = is_message-id iv_code = 'INVALID_PARAM'
+                           iv_message = |accept_data_loss entry '{ lv_accept }' must be TABL ZNAME| ).
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+    SORT lt_accept.
+    DELETE ADJACENT DUPLICATES FROM lt_accept.
 
     IF valid_package( lv_package ) = abap_false.
       rs_response = err( iv_id = is_message-id iv_code = 'INVALID_PARAM'
@@ -693,7 +735,8 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
       repo_name = lv_repo_name
       overwrite = xsdbool( lv_overwrite = 'true' )
       transport = lv_transport
-      packages  = lv_packages ).
+      packages  = lv_packages
+      accept_data_loss = lt_accept ).
     ms_upload = VALUE #( id = lv_uuid size = lv_size sha = lv_sha params = ls_params ).
 
     rs_response = zcl_vsp_utils=>build_success( iv_id = is_message-id iv_data = zcl_vsp_utils=>json_obj( zcl_vsp_utils=>json_join( VALUE #(
@@ -1075,7 +1118,9 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
           lv_zip      TYPE xstring,
           ls_params   TYPE ty_import_params,
           ls_result   TYPE ty_result,
-          lv_key      TYPE indx-srtfd.
+          lv_key      TYPE indx-srtfd,
+          lv_found    TYPE abap_bool,
+          lv_old      TYPE abap_bool.
 
     CALL FUNCTION 'GET_JOB_RUNTIME_INFO'
       IMPORTING
@@ -1115,14 +1160,24 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
 
     " The zip and the parameters, taken once.
     lv_key = |VSPGITZ{ lv_jobcount }|.
-    IMPORT zip = lv_zip params = ls_params FROM DATABASE indx(zv) ID lv_key.
-    DATA(lv_found) = xsdbool( sy-subrc = 0 ).
+    " A ticket written by an older ZADT_VSP has another params layout.
+    TRY.
+        IMPORT zip = lv_zip params = ls_params FROM DATABASE indx(zv) ID lv_key.
+        lv_found = xsdbool( sy-subrc = 0 ).
+      CATCH cx_sy_import_mismatch_error.
+        lv_found = abap_true.
+        lv_old = abap_true.
+    ENDTRY.
     DELETE FROM DATABASE indx(zv) ID lv_key.
     COMMIT WORK.
     IF lv_found = abap_false.
       ls_result-outcome = `refused`.
       ls_result-code = `TICKET_MISSING`.
       ls_result-message = `The zip of this job is not in INDX(ZV); nothing was imported.`.
+    ELSEIF lv_old = abap_true.
+      ls_result-outcome = `refused`.
+      ls_result-code = `TICKET_MISMATCH`.
+      ls_result-message = `The ticket of this job does not fit this ZADT_VSP: it was written by an older ZADT_VSP. Re-run the import; nothing was imported.`.
     ELSEIF sha_b64( sha256( lv_zip ) ) <> condense( CONV string( iv_zip_sha ) )
         OR meta_sha( ls_params ) <> condense( CONV string( iv_meta_sha ) )
         OR ls_params-package <> ls_result-package.
@@ -1233,8 +1288,31 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
                            IMPORTING ev_code      = lv_code
                                      ev_message   = lv_message
                                      et_decisions = rs_result-decisions
+                                     et_accepted  = rs_result-accepted_data_loss
+                                     et_ignored   = rs_result-ignored_data_loss
                            CHANGING  cs_checks    = ls_checks ).
         ENDIF.
+        " A refusal imports nothing, so nothing was accepted.
+        IF lv_code IS NOT INITIAL.
+          rs_result-would_accept_data_loss = rs_result-accepted_data_loss.
+          CLEAR rs_result-accepted_data_loss.
+        ENDIF.
+        LOOP AT rs_result-accepted_data_loss INTO DATA(ls_accepted_log).
+          APPEND VALUE #( type = `W`
+                          text = |Accepted data loss: { ls_accepted_log-reason }|
+                          obj_type = ls_accepted_log-obj_type
+                          obj_name = ls_accepted_log-obj_name ) TO rs_result-log.
+        ENDLOOP.
+        LOOP AT rs_result-would_accept_data_loss INTO DATA(ls_would_log).
+          APPEND VALUE #( type = `I`
+                          text = |Would accept data loss (import refused): { ls_would_log-reason }|
+                          obj_type = ls_would_log-obj_type
+                          obj_name = ls_would_log-obj_name ) TO rs_result-log.
+        ENDLOOP.
+        LOOP AT rs_result-ignored_data_loss INTO DATA(lv_ignored_log).
+          APPEND VALUE #( type = `I` text = |Ignored accept_data_loss entry { lv_ignored_log }: no data-loss warning|
+                          obj_type = `TABL` obj_name = substring( val = lv_ignored_log off = 5 ) ) TO rs_result-log.
+        ENDLOOP.
         IF lv_code IS NOT INITIAL.
           rs_result-outcome = `refused`.
           rs_result-code = lv_code.
@@ -1328,7 +1406,16 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
     DATA: lt_refused TYPE string_table,
           lt_kept    TYPE string_table.
 
-    CLEAR: ev_code, ev_message, et_decisions.
+    CLEAR: ev_code, ev_message, et_decisions, et_accepted, et_ignored.
+
+    " Report listed objects that have no data-loss entry, even on refusal.
+    LOOP AT is_params-accept_data_loss INTO DATA(lv_listed_loss).
+      DATA(lv_listed_name) = substring( val = lv_listed_loss off = 5 ).
+      IF NOT line_exists( cs_checks-data_loss[ obj_type = 'TABL' obj_name = lv_listed_name ] )
+         AND NOT line_exists( cs_checks-overwrite[ obj_type = 'TABL' obj_name = lv_listed_name action = lc_data_loss ] ).
+        APPEND lv_listed_loss TO et_ignored.
+      ENDIF.
+    ENDLOOP.
 
     IF cs_checks-requirements-met = 'N'.
       ev_code = `REQUIREMENTS_NOT_MET`.
@@ -1350,11 +1437,31 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
     ENDIF.
     IF cs_checks-data_loss IS NOT INITIAL.
       LOOP AT cs_checks-data_loss INTO DATA(ls_loss).
-        APPEND |{ ls_loss-obj_type } { ls_loss-obj_name }| TO lt_refused.
+        DATA(lv_loss_ref) = |{ ls_loss-obj_type } { ls_loss-obj_name }|.
+        " Every table needs the caller's own TABL entry, empty or not: a
+        " table found empty here can gain rows before deserialization, and
+        " nothing holds them off in between.
+        IF ls_loss-obj_type = 'TABL'.
+          DATA(lv_loss_has_rows) = data_loss_has_rows( CONV #( ls_loss-obj_name ) ).
+          IF lv_loss_has_rows >= 0 AND line_exists( is_params-accept_data_loss[ table_line = lv_loss_ref ] ).
+            APPEND VALUE #( obj_type = `TABL` obj_name = ls_loss-obj_name has_rows = xsdbool( lv_loss_has_rows = 1 )
+                            reason = COND #( WHEN lv_loss_has_rows = 0 THEN `empty table, accepted by caller` ELSE `non-empty table, accepted by caller` ) ) TO et_accepted.
+            CONTINUE.
+          ENDIF.
+        ENDIF.
+        APPEND lv_loss_ref TO lt_refused.
       ENDLOOP.
-      ev_code = `DATA_LOSS`.
-      ev_message = |The import would lose table data: { concat_lines_of( table = lt_refused sep = `, ` ) }.|.
-      RETURN.
+      IF lt_refused IS NOT INITIAL.
+        ev_code = `DATA_LOSS`.
+        ev_message = |The import would lose table data: { concat_lines_of( table = lt_refused sep = `, ` ) }.|.
+        RETURN.
+      ENDIF.
+      " Every entry was accepted above. abapGit recomputes the data-loss set
+      " at deserialize and raises on an entry that has no decision, so a
+      " table that gains a warning after this point stops the import.
+      LOOP AT cs_checks-data_loss ASSIGNING FIELD-SYMBOL(<ls_loss_ok>).
+        <ls_loss_ok>-decision = 'Y'.
+      ENDLOOP.
     ENDIF.
     IF cs_checks-customizing-required = abap_true.
       ev_code = `CUSTOMIZING_NOT_SUPPORTED`.
@@ -1405,8 +1512,28 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
           ev_message = |{ <ls_over>-obj_type } { <ls_over>-obj_name } would be moved to another package; that is never done here.|.
           RETURN.
         WHEN lc_data_loss.
+          DATA(lv_over_ref) = |{ <ls_over>-obj_type } { <ls_over>-obj_name }|.
+          IF <ls_over>-obj_type = 'TABL'.
+            DATA(lv_over_has_rows) = data_loss_has_rows( CONV #( <ls_over>-obj_name ) ).
+            IF lv_over_has_rows >= 0 AND line_exists( is_params-accept_data_loss[ table_line = lv_over_ref ] ).
+              IF is_params-overwrite = abap_false.
+                ev_code = `OVERWRITE_REFUSED`.
+                ev_message = |{ lv_over_ref } exists and needs overwrite = true before its data-loss warning can be accepted.|.
+                RETURN.
+              ENDIF.
+              <ls_over>-decision = 'Y'.
+              ls_decision-action = `data_loss`.
+              IF NOT line_exists( et_accepted[ obj_type = `TABL` obj_name = <ls_over>-obj_name ] ).
+                APPEND VALUE #( obj_type = `TABL` obj_name = <ls_over>-obj_name has_rows = xsdbool( lv_over_has_rows = 1 )
+                                reason = COND #( WHEN lv_over_has_rows = 0 THEN `empty table, accepted by caller` ELSE `non-empty table, accepted by caller` ) ) TO et_accepted.
+              ENDIF.
+              ls_decision-decision = <ls_over>-decision.
+              APPEND ls_decision TO et_decisions.
+              CONTINUE.
+            ENDIF.
+          ENDIF.
           ev_code = `DATA_LOSS`.
-          ev_message = |{ <ls_over>-obj_type } { <ls_over>-obj_name }: the import would lose table data.|.
+          ev_message = |{ lv_over_ref }: the import would lose table data.|.
           RETURN.
         WHEN OTHERS.
           ev_code = `UNKNOWN_ACTION`.
@@ -1432,6 +1559,44 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
     ELSE.
       CLEAR cs_checks-transport-transport.
     ENDIF.
+  ENDMETHOD.
+
+
+  METHOD data_loss_has_rows.
+    DATA lr_row TYPE REF TO data.
+    FIELD-SYMBOLS <ls_row> TYPE any.
+    rv_has_rows = -1.
+    " A dynamic FROM name is never taken straight from abapGit or the caller.
+    FIND PCRE '^[A-Z][A-Z0-9_]{0,29}\z' IN iv_name.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    SELECT SINGLE obj_name FROM tadir INTO @DATA(lv_tadir_name)
+      WHERE pgmid = 'R3TR' AND object = 'TABL' AND obj_name = @iv_name AND delflag = @space.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    SELECT SINGLE tabname, clidep FROM dd02l INTO ( @DATA(lv_ddic_name), @DATA(lv_clidep) )
+      WHERE tabname = @iv_name AND as4local = 'A' AND tabclass = 'TRANSP'.
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    " The FROM name is DD02L's own, never iv_name. A row of any client
+    " counts. SELECT SINGLE reads at most one row: COUNT(*) with UP TO
+    " would still count the whole table.
+    DATA(lv_table) = CONV dd02l-tabname( lv_ddic_name ).
+    TRY.
+        CREATE DATA lr_row TYPE (lv_table).
+        ASSIGN lr_row->* TO <ls_row>.
+        IF lv_clidep = abap_true.
+          SELECT SINGLE * FROM (lv_table) CLIENT SPECIFIED INTO @<ls_row>.
+        ELSE.
+          SELECT SINGLE * FROM (lv_table) INTO @<ls_row>.
+        ENDIF.
+        rv_has_rows = COND #( WHEN sy-subrc = 0 THEN 1 ELSE 0 ).
+      CATCH cx_root.
+        rv_has_rows = -1.
+    ENDTRY.
   ENDMETHOD.
 
 
@@ -1517,7 +1682,10 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
   METHOD result_json.
     DATA: lt_log   TYPE string_table,
           lt_tadir TYPE string_table,
-          lt_dec   TYPE string_table.
+          lt_dec   TYPE string_table,
+          lt_accepted TYPE string_table,
+          lt_would TYPE string_table,
+          lt_ignored TYPE string_table.
 
     LOOP AT is_result-log INTO DATA(ls_log).
       APPEND zcl_vsp_utils=>json_obj( zcl_vsp_utils=>json_join( VALUE #(
@@ -1545,6 +1713,25 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
         ( zcl_vsp_utils=>json_str( iv_key = 'decision' iv_value = ls_dec-decision ) )
       ) ) ) TO lt_dec.
     ENDLOOP.
+    LOOP AT is_result-accepted_data_loss INTO DATA(ls_accepted).
+      APPEND zcl_vsp_utils=>json_obj( zcl_vsp_utils=>json_join( VALUE #(
+        ( zcl_vsp_utils=>json_str( iv_key = 'obj_type' iv_value = ls_accepted-obj_type ) )
+        ( zcl_vsp_utils=>json_str( iv_key = 'obj_name' iv_value = ls_accepted-obj_name ) )
+        ( zcl_vsp_utils=>json_str( iv_key = 'reason' iv_value = ls_accepted-reason ) )
+        ( zcl_vsp_utils=>json_bool( iv_key = 'has_rows' iv_value = ls_accepted-has_rows ) )
+      ) ) ) TO lt_accepted.
+    ENDLOOP.
+    LOOP AT is_result-would_accept_data_loss INTO DATA(ls_would).
+      APPEND zcl_vsp_utils=>json_obj( zcl_vsp_utils=>json_join( VALUE #(
+        ( zcl_vsp_utils=>json_str( iv_key = 'obj_type' iv_value = ls_would-obj_type ) )
+        ( zcl_vsp_utils=>json_str( iv_key = 'obj_name' iv_value = ls_would-obj_name ) )
+        ( zcl_vsp_utils=>json_str( iv_key = 'reason' iv_value = ls_would-reason ) )
+        ( zcl_vsp_utils=>json_bool( iv_key = 'has_rows' iv_value = ls_would-has_rows ) )
+      ) ) ) TO lt_would.
+    ENDLOOP.
+    LOOP AT is_result-ignored_data_loss INTO DATA(lv_ignored).
+      APPEND |"{ zcl_vsp_utils=>escape_json( lv_ignored ) }"| TO lt_ignored.
+    ENDLOOP.
     rv_json = zcl_vsp_utils=>json_obj( zcl_vsp_utils=>json_join( VALUE #(
       ( zcl_vsp_utils=>json_str( iv_key = 'outcome' iv_value = is_result-outcome ) )
       ( zcl_vsp_utils=>json_str( iv_key = 'code' iv_value = is_result-code ) )
@@ -1561,6 +1748,9 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
       ( |"log":{ zcl_vsp_utils=>json_arr( zcl_vsp_utils=>json_join( lt_log ) ) }| )
       ( |"tadir":{ zcl_vsp_utils=>json_arr( zcl_vsp_utils=>json_join( lt_tadir ) ) }| )
       ( |"decisions":{ zcl_vsp_utils=>json_arr( zcl_vsp_utils=>json_join( lt_dec ) ) }| )
+      ( |"accepted_data_loss":{ zcl_vsp_utils=>json_arr( zcl_vsp_utils=>json_join( lt_accepted ) ) }| )
+      ( |"would_accept_data_loss":{ zcl_vsp_utils=>json_arr( zcl_vsp_utils=>json_join( lt_would ) ) }| )
+      ( |"ignored_data_loss":{ zcl_vsp_utils=>json_arr( zcl_vsp_utils=>json_join( lt_ignored ) ) }| )
     ) ) ).
   ENDMETHOD.
 
@@ -1587,6 +1777,18 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
       lv_line = |VSP message { is_result-message }|.
       MESSAGE lv_line TYPE 'S'.
     ENDIF.
+    LOOP AT is_result-accepted_data_loss INTO DATA(ls_accepted).
+      lv_line = |VSP accepted data loss { ls_accepted-obj_type } { ls_accepted-obj_name }: { ls_accepted-reason }|.
+      MESSAGE lv_line TYPE 'S'.
+    ENDLOOP.
+    LOOP AT is_result-would_accept_data_loss INTO DATA(ls_would).
+      lv_line = |VSP would accept data loss { ls_would-obj_type } { ls_would-obj_name } (import refused): { ls_would-reason }|.
+      MESSAGE lv_line TYPE 'S'.
+    ENDLOOP.
+    LOOP AT is_result-ignored_data_loss INTO DATA(lv_ignored).
+      lv_line = |VSP ignored data loss override { lv_ignored }: no warning|.
+      MESSAGE lv_line TYPE 'S'.
+    ENDLOOP.
   ENDMETHOD.
 
 
@@ -2160,7 +2362,8 @@ CLASS zcl_vsp_git_service IMPLEMENTATION.
 
 
   METHOD meta_sha.
-    DATA(lv_text) = |{ is_params-package }\|{ is_params-repo_name }\|{ is_params-overwrite }\|{ is_params-transport }\|{ is_params-packages }|.
+    DATA(lv_accept) = concat_lines_of( table = is_params-accept_data_loss sep = `,` ).
+    DATA(lv_text) = |{ is_params-package }\|{ is_params-repo_name }\|{ is_params-overwrite }\|{ is_params-transport }\|{ is_params-packages }\|{ lv_accept }|.
     rv_b64 = sha_b64( sha256( cl_abap_codepage=>convert_to( lv_text ) ) ).
   ENDMETHOD.
 

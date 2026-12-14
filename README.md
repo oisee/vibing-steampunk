@@ -1,8 +1,18 @@
 # Vibing Steampunk (vsp)
 
+<p align="center">
+  <img src="media/vibing-steampunk.png" alt="Vibing ABAP Developer: a developer in a steampunk airship cabin, code drifting over the clouds" width="100%">
+</p>
+
 **AI-Agentic Development Unlocked for ABAP** — any system with ADT enabled, 7.50 upwards.
 The available surface varies by release, and `vsp compat` reports it per system: RAP needs
 S/4, AMDP needs HANA, and some ADT resources present on S/4 are absent on ERP.
+
+Part of the steampunk family:
+[open-steamgate](https://github.com/oisee/open-steamgate) (an ABAP application server you can clone),
+[abapiti](https://github.com/oisee/abapiti) (TypeScript and WASM to ABAP),
+[open-rfc-go](https://github.com/oisee/open-rfc-go) (RFC) and
+[open-diag-go](https://github.com/oisee/open-diag-go) (SAP GUI DIAG).
 
 > **ADT ↔ MCP Bridge**: Gives Claude (and other AI assistants) full access to SAP ADT APIs.
 > Read code, write code, debug, deploy, run tests — all through natural language (or DSL for automation).
@@ -46,8 +56,6 @@ S/4, AMDP needs HANA, and some ADT resources present on S/4 are absent on ERP.
 > See also: [OData ↔ MCP Bridge](https://github.com/oisee/odata_mcp_go) for SAP data access.
 >
 > **Want to review or test?** Start here: **[Reviewer Guide](docs/reviewer-guide.md)** — 11 hands-on tasks, 6 of them fully offline.
-
-![Vibing ABAP Developer](./media/vibing-steampunk.png)
 
 ## Hot Right Now
 
@@ -171,6 +179,83 @@ succeeded, and the first stack read returned 404 — and since catching a debugg
 ends with a stack read, every catch was thrown away. It serves the same document
 from the dispatcher instead. The shape is discovered once per session and
 remembered.
+
+#### Debugging a report without SAP GUI
+
+ADT breakpoints do not fire in stand-alone SAP GUI sessions (SAP Help,
+"Breakpoints Characteristics"; see #2). They do fire for ADT requests and for
+RFC sessions. So a report can be debugged without any GUI, and without a
+transaction code, by starting it in an RFC session a few seconds after an
+ADT request:
+
+1. `SetBreakpoint` on the report line.
+2. `RunClass` on a trigger class (below). It starts an asynchronous RFC and
+   returns at once.
+3. `DebuggerListen`. The RFC session runs the report and stops on the line.
+
+The report runs in an RFC session that was started by a request without SAP
+GUI, so it cannot show screens: no selection screen, no dialog box, no ALV
+grid. Dialog interactions over RFC need a caller with a SAP GUI window (ABAP
+Keyword Documentation, "RFC Dialog Interactions"). `SUBMIT ... AND RETURN`
+without `VIA SELECTION-SCREEN` skips the selection screen. When you are done,
+`DebuggerDetach` releases the stopped session.
+
+A remote-enabled function module (set *Remote-Enabled Module* in its
+attributes) that runs the report after a delay:
+
+```abap
+FUNCTION z_debug_submit_report
+  IMPORTING
+    VALUE(iv_report)  TYPE progname
+    VALUE(iv_variant) TYPE raldb_vari
+    VALUE(iv_delay)   TYPE i DEFAULT 8.
+
+  WAIT UP TO iv_delay SECONDS.
+  IF iv_variant IS INITIAL.
+    SUBMIT (iv_report) EXPORTING LIST TO MEMORY AND RETURN.
+  ELSE.
+    SUBMIT (iv_report) USING SELECTION-SET iv_variant
+           EXPORTING LIST TO MEMORY AND RETURN.
+  ENDIF.
+  CALL FUNCTION 'LIST_FREE_MEMORY'.
+ENDFUNCTION.
+```
+
+The trigger class:
+
+```abap
+CLASS zcl_debug_trigger DEFINITION PUBLIC FINAL CREATE PUBLIC.
+  PUBLIC SECTION.
+    INTERFACES if_oo_adt_classrun.
+ENDCLASS.
+
+CLASS zcl_debug_trigger IMPLEMENTATION.
+  METHOD if_oo_adt_classrun~main.
+    CALL FUNCTION 'Z_DEBUG_SUBMIT_REPORT' STARTING NEW TASK 'ZDEBUG'
+      EXPORTING  iv_report = 'ZDEMO_REPORT' iv_variant = 'DEMO' iv_delay = 8
+      EXCEPTIONS communication_failure = 1
+                 system_failure        = 2.
+    out->write( |started ZDEMO_REPORT in an RFC session, sy-subrc = { sy-subrc }| ).
+  ENDMETHOD.
+ENDCLASS.
+```
+
+You do not declare `out`: it comes from the interface,
+`if_oo_adt_classrun_out` on newer releases and `if_oo_adt_intrnl_classrun` on
+older ones.
+
+Keep the delay longer than RunClass takes to return plus the start of
+DebuggerListen, and shorter than the listen timeout. Do not put a breakpoint
+in the trigger class: it would stop the classrun request itself and RunClass
+would wait until its timeout. Background jobs are not a substitute: ADT
+breakpoints do not stop them.
+
+If you want to debug a dialog in SAP GUI instead: entering
+`/n*SADT_START_TCODE D_AIE_TCODE=<tcode>;D_IDE_USER=<your user>` in the
+command field opens the transaction in a session that ADT breakpoints apply
+to (see #2). For a report without a transaction code, use `SA38` as the
+transaction and start the report from there. Only ADT breakpoints are
+loaded this way, a breakpoint set in SE38 is a separate mechanism.
 
 ### Debug from your editor (DAP)
 
@@ -611,7 +696,7 @@ vsp -s devsys git delete-objects --package '$ZDEMO' "PROG ZDEMO_REPORT" "CLAS ZC
 vsp -s devsys git delete-objects --package '$ZDEMO' --delete-repo "PROG ZDEMO_REPORT"   # and unregister its offline repository
 vsp -s devsys git object-versions --package '$ZDEMO' "CLAS ZCL_DEMO" --sha256          # read-only: the versions to expect
 vsp -s devsys git delete-objects --package '$ZDEMO' "CLAS ZCL_DEMO" \
-    --expect "CLAS ZCL_DEMO sha256=<from object-versions --sha256>"                     # only while it is still that version
+    --expect-version "CLAS ZCL_DEMO sha256=<from object-versions --sha256>"                   # only while it is still that version
 ```
 
 MCP: `system` with `git_import_zip` (`file_path` or `zip_base64`, `package`,
@@ -627,7 +712,8 @@ entry is left as it is. `overwrite` also needs deletes allowed
 (`--disallowed-ops` without `D`), since abapGit deletes and recreates an
 object whose type changed. Unmet requirements or APACK
 dependencies, an object of another package, a package move, potential data
-loss, an unsupported object type and table content refuse the import; a
+loss (unless each table is named with `--accept-data-loss TABL:ZNAME`, empty
+or not), an unsupported object type and table content refuse the import; a
 local object the zip does not have is never deleted. Before a byte is sent,
 vsp reads the zip's `.abapgit.xml` and folders and checks the target package
 and every package the zip maps to against `--allowed-packages`; ZADT_VSP
@@ -1104,7 +1190,39 @@ Earlier: **[Still Only 5%](articles/2026-08-25-still-five-percent.md)** · **[VS
 
 ## What's New
 
-The headline changes are in the **"New in the last three releases"** callout at the top of this README; the full version history is in [CHANGELOG.md](CHANGELOG.md). Latest release: **[v2.61.0 — snc and traces](https://github.com/oisee/vibing-steampunk/releases/tag/v2.61.0)**.
+The headline changes are in the **"New in the last three releases"** callout at the top of this README; the full version history is in [CHANGELOG.md](CHANGELOG.md). Latest release: **[v2.62.1 — straight from HANA, exactly](https://github.com/oisee/vibing-steampunk/releases/tag/v2.62.1)**.
+
+### v2.62.1 — new since v2.62.0
+
+`osd-hana-dump` takes exactly the objects it is asked for, over TLS if you want, and holds up on a whole system's customer code.
+
+- **Exact objects:** `requested: {"TYPE": ["NAME", ...]}` selects those (type, name) pairs and nothing else: the sidecar expands each into its sources (class and interface pools, a function group's main program and its own includes), and only the dictionary closure adds rows, listed in the manifest's `closure.resolved`. A function group no longer takes the includes of groups whose names start with its own.
+- **Large requests:** no statement carries more than 500 parameters. Tens of thousands of objects work: the whole customer code of one system (11 820 objects, 204 400 programs) dumps in about 90 seconds.
+- **TLS:** `--encrypt`, `--trust-server-certificate`, `--ca-file`.
+- **More row kinds:** message classes (T100A/T100T/T100) and function-group texts (TLIBT); CDS metadata extensions, service definitions and access controls are reported as rows.
+- **Honest report:** `rows` only when the object's rows are in the dump.
+
+### v2.62.0 — new since v2.61.0
+
+Read an ABAP system's code out of its HANA database when the ABAP server is gone, and never write a byte to it.
+
+**New:** `vsp hana dump` reads ABAP sources and repository rows straight from the HANA database behind an AS ABAP, over its SQL port, with no logon to ABAP. It is for a system that will not start any more (an expired trial, a restored backup) and for migration tooling that needs the sources and the dictionary offline. What to dump is yours to say: `--name` and `--package` take SQL LIKE patterns.
+- Sources: REPOSRC decoded to `src/*.abap`, listed with SHA-256 in `reposrc.jsonl`. A row that cannot be decoded is kept raw under `undecoded/`.
+- Repository rows as JSONL: TADIR, TRDIR, TMDIR, TFDIR, SEOCLASS, TLIBG, text pools, and the where-used index.
+- `--ddic` adds dictionary rows (tables, data elements, domains, table types, search helps, views) and the sources kept outside REPOSRC (CDS, metadata extensions, service definitions, access controls).
+- `--ddic-closure request.json` closes a dependency request over the dictionary on the server.
+- `--catalog` adds AMDP procedures and what they read.
+- The output directory must be new or empty and outside any git working tree. Files are private (0600).
+
+**New:** `osd-hana-dump`, the same dumper as a separate binary for the OSD extension (`cmd/osd-hana-dump/README.md`). It takes a JSON request and prints one JSON line, with exit codes 0-5. The release ships it for Linux and macOS (amd64, arm64) and Windows (amd64), with its own `osd-hana-dump-checksums.txt`.
+- `probe` says what a login may do, without naming any object.
+- `list` gives the objects in scope and their size before anything is read, split into customer and SAP.
+- `dump` writes `objects.jsonl`: every object in scope is reported as written or as row data, or skipped with a reason.
+- `--catalog` (AMDP sources) needs the read-only `CATALOG READ` privilege, or schema ownership: HANA hides definitions from a plain SELECT reader. A hidden definition is reported as an error, never written as an empty file.
+
+**Read-only by construction**, in both commands. Each session is switched to `SET TRANSACTION READ ONLY`, so HANA itself refuses any write. On top of that, only a single `SELECT` or `WITH ... SELECT` reaches the driver: prepared statements cannot execute, and only read-only transactions can begin.
+
+**Behaviour change:** `vsp hana dump` takes its password from `VSP_HANA_PASSWORD` or `--password-stdin`, never from the command line.
 
 ### v2.61.0 — new since v2.60.0
 
@@ -1374,7 +1492,7 @@ must rewrite `Host` to reach vsp over HTTP.
 
 ### Hyperfocused Mode — 1 Tool to Rule Them All (Recommended)
 
-**Recommended for most setups.** Single `SAP(action, target, params)` tool covers most of what the 148 individual tools do — gCTS, revision history and i18n still need `--mode expert`. The same tool is now registered in focused and expert too, so an agent in either can reach the `analyze` surface. Minimal token overhead, maximum capability.
+**Recommended for most setups.** Single `SAP(action, target, params)` tool covers most of what the 149 individual tools do — gCTS, revision history and i18n still need `--mode expert`. The same tool is now registered in focused and expert too, so an agent in either can reach the `analyze` surface. Minimal token overhead, maximum capability.
 
 ```
 SAP(action="read",   target="CLAS ZCL_TRAVEL")
@@ -1383,7 +1501,7 @@ SAP(action="create", target="DEVC", params={"name": "$ZOZIK", "description": "Ne
 SAP(action="help",   target="debug")
 ```
 
-| Metric | Focused (98 tools) | Expert (148 tools) | Hyperfocused (1 tool) |
+| Metric | Focused (98 tools) | Expert (149 tools) | Hyperfocused (1 tool) |
 |--------|-------------------:|-------------------:|----------------------:|
 | MCP schema tokens | ~14,000 | ~40,000 | **~200** |
 | Reduction | — | — | **99.5%** |
@@ -1616,7 +1734,7 @@ See **[CLI Guide](docs/cli-guide.md)** for the complete reference with feature r
 | **API Surface** | `vsp api-surface` — Clean Core inventory: which standard APIs does your code use? |
 | **Graph Export** | 7 formats: mermaid, HTML, DOT (Graphviz), PlantUML, GraphML (Gephi), JSON, MD |
 | **Static Analysis** | `vsp analyze` — 13 lint rules in pure Go, no external dependencies |
-| **Hyperfocused Mode** | 1 universal SAP tool, **~200 tokens** vs ~40K for 148 tools |
+| **Hyperfocused Mode** | 1 universal SAP tool, **~200 tokens** vs ~40K for 149 tools |
 | **Context Compression** | Auto-compressed dependency contracts — 7–30x compression, built-in ABAP parser |
 | **Method-Level Surgery** | Read/edit individual methods — 95% token reduction vs full-class round-trips |
 | **ABAP LSP** | Built-in Language Server — real-time diagnostics, go-to-definition, context push |
@@ -2139,7 +2257,7 @@ network as Windows does. In `~/.vsp.json` on the Linux side:
 vsp --url https://host:44300 --user admin --password secret
 vsp --url https://host:44300 --cookie-file cookies.txt
 vsp --url https://host:44300 --sso --sso-system dev   # browser SSO, self-refreshing
-vsp --mode expert          # Enable all 148 tools
+vsp --mode expert          # Enable all 149 tools
 vsp --mode hyperfocused    # Single SAP tool (~200 tokens instead of ~40K)
 ```
 
@@ -2385,7 +2503,7 @@ One axis, three values — `--mode` or `SAP_MODE`:
 
 ```mermaid
 graph LR
-    F["focused<br/>98 tools<br/>~14K tokens"] --> E["expert<br/>148 tools<br/>~40K tokens"]
+    F["focused<br/>98 tools<br/>~14K tokens"] --> E["expert<br/>149 tools<br/>~40K tokens"]
     E --> H["hyperfocused<br/>1 tool<br/>~200 tokens<br/><i>recommended</i>"]
     style H fill:#2d6a4f,color:#fff,stroke:#4ade80,stroke-width:2px
     style F fill:#264653,color:#fff
@@ -2394,7 +2512,7 @@ graph LR
 
 | Aspect | Focused | Expert | Hyperfocused (recommended) |
 |--------|:-:|:-:|:-:|
-| **Tools** | 98 essential | 148 complete | 1 universal `SAP()` |
+| **Tools** | 98 essential | 149 complete | 1 universal `SAP()` |
 | **Schema tokens** | ~14K | ~40K | **~200** |
 | **How AI calls it** | `GetSource(type, name)` | Same, + granular tools | `SAP(action, target, params)` |
 | **Documentation** | In tool schemas | In tool schemas | `SAP(action="help")` |
@@ -2404,7 +2522,7 @@ graph LR
 ```bash
 vsp --mode hyperfocused  # recommended — single SAP(action, target, params) tool
 vsp --mode focused       # 98 curated tools (individual tool names)
-vsp --mode expert        # all 148 tools individually
+vsp --mode expert        # all 149 tools individually
 ```
 
 ## DSL & Automation
@@ -2619,6 +2737,23 @@ prints the same object as the MCP tool.
 
 See [ExecuteABAP Report](reports/2025-12-05-004-execute-abap-implementation.md) for details.
 
+## RunClass
+
+Run the `main` method of a class that implements `IF_OO_ADT_CLASSRUN`, the
+way F9 (Run as ABAP Application) does in Eclipse ADT. The answer is what the
+class wrote to the console.
+
+```
+RunClass:
+  class_name: ZCL_DEBUG_TRIGGER
+```
+
+RunClass executes code. `--read-only` and `--disallowed-ops W` refuse it, and
+with `--allowed-packages` the class has to be in an allowed package. Unlike
+ExecuteABAP it creates no temporary program and does not depend on ABAP Unit
+risk levels. In hyperfocused mode: `SAP(action="analyze", params={"type":
+"run_class", "class_name": "ZCL_DEBUG_TRIGGER"})`.
+
 ## ABAP Unit results
 
 `RunUnitTests` / `SAP(action="test")` answers JSON:
@@ -2735,7 +2870,7 @@ See [README_TOOLS.md](README_TOOLS.md) for complete tool documentation.
 
 **vsp** is a Go rewrite with:
 - Single binary, zero dependencies
-- 148 tools (vs 13 original)
+- 149 tools (vs 13 original)
 - ~50x faster startup
 
 ## Optional: WebSocket Handler (ZADT_VSP)
@@ -2775,7 +2910,7 @@ See [WebSocket Handler Report](reports/2025-12-18-002-websocket-rfc-handler.md) 
 | Document | Description |
 |----------|-------------|
 | [docs/architecture.md](docs/architecture.md) | Architecture diagrams (Mermaid) |
-| [README_TOOLS.md](README_TOOLS.md) | Complete tool reference (148 tools) |
+| [README_TOOLS.md](README_TOOLS.md) | Complete tool reference (149 tools) |
 | [MCP_USAGE.md](MCP_USAGE.md) | AI agent usage guide |
 | [docs/DSL.md](docs/DSL.md) | DSL & workflow documentation |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Technical architecture (detailed) |
@@ -2906,7 +3041,7 @@ vibing-steampunk/
 
 | Metric | Value |
 |--------|-------|
-| **Tools** | 148 expert, 98 focused, 1 universal |
+| **Tools** | 149 expert, 98 focused, 1 universal |
 | **Unit Tests** | 1354 (`go test ./... -list '.*'`; integration tests excluded by build tag) |
 | **Platforms** | 6 (Linux, macOS, Windows × amd64/arm64) |
 

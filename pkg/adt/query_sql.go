@@ -439,6 +439,13 @@ func (c *Client) RunQuery(ctx context.Context, sqlQuery string, maxRows int) (*T
 
 // runQueryRaw sends a statement to the data preview as it is.
 func (c *Client) runQueryRaw(ctx context.Context, sqlQuery string, maxRows int) (*TableContentsResult, error) {
+	return c.runQueryRawOnce(ctx, sqlQuery, maxRows, false)
+}
+
+// runQueryRawOnce is runQueryRaw for the identity probe when noRetry is set:
+// a 401, or a 403 that is not a CSRF failure, comes straight back instead of
+// being refreshed and sent again, so one refused logon stays one.
+func (c *Client) runQueryRawOnce(ctx context.Context, sqlQuery string, maxRows int, noRetry bool) (*TableContentsResult, error) {
 	if sqlQuery == "" {
 		return nil, fmt.Errorf("SQL query is required")
 	}
@@ -455,6 +462,8 @@ func (c *Client) runQueryRaw(ctx context.Context, sqlQuery string, maxRows int) 
 		Accept:      "application/*",
 		Body:        []byte(wrapSQL(sqlQuery)),
 		ContentType: "text/plain",
+
+		noBasicAuthRetry: noRetry,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("running query: %w", err)

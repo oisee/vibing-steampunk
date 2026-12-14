@@ -67,7 +67,7 @@ func (c *Client) GetCodeCoverage(ctx context.Context, objectURL string, flags *U
 </aunit:runConfiguration>`,
 		flags.Harmless, flags.Dangerous, flags.Critical,
 		flags.Short, flags.Medium, flags.Long,
-		objectURL)
+		escapeXML(objectURL))
 
 	resp, err := c.transport.Request(ctx, "/sap/bc/adt/abapunit/testruns", &RequestOptions{
 		Method:      http.MethodPost,
