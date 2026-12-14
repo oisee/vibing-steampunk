@@ -95,6 +95,12 @@ FORM inject.
           iv_name    = 'abapGit'
           iv_package = lc_package ).
         lcl_inject_log=>log( |INJECT offline repository { li_repo->get_key( ) } created for { lc_package }| ).
+      ELSEIF li_repo->get_package( ) <> lc_package.
+        " get_repo_from_package also returns a repository on a super- or
+        " subpackage of the target. Importing through it would write into
+        " packages the caller never checked.
+        lcl_inject_log=>log( |INJECT ERROR { lc_package } belongs to the repository on { li_repo->get_package( ) }; nothing done| ).
+        RETURN.
       ELSEIF li_repo->is_offline( ) = abap_false.
         lcl_inject_log=>log( |INJECT ERROR { lc_package } has an online repository; nothing done| ).
         RETURN.

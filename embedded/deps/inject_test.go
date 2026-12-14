@@ -150,6 +150,21 @@ func TestBuildInjectorPayloadRoundTrips(t *testing.T) {
 			t.Error("deserialize runs before the foreign-package refusal")
 		}
 	}
+	// get_repo_from_package also returns a repository on a super- or
+	// subpackage; reusing it would import outside the checked package.
+	pkgCheck := "ELSEIF li_repo->get_package( ) <> lc_package."
+	if at := strings.Index(main.Source, pkgCheck); at < 0 {
+		t.Error("injector reuses a repository without checking that it sits on the target package")
+	} else {
+		block := main.Source[at:]
+		block = block[:strings.Index(block, "ELSEIF li_repo->is_offline")]
+		if !strings.Contains(block, "INJECT ERROR") || !strings.Contains(block, "RETURN.") {
+			t.Errorf("foreign-repository refusal does not log an error and return:\n%s", block)
+		}
+		if at > strings.Index(main.Source, "li_repo->set_files_remote(") {
+			t.Error("files are handed to the repository before its package is checked")
+		}
+	}
 	// The three approvals: overwrite entries, requirements, dependencies.
 	if n := strings.Count(main.Source, "decision = zif_abapgit_definitions=>c_yes"); n != 3 {
 		t.Errorf("injector approves %d check groups, want 3 (a package warning approved?)", n)
