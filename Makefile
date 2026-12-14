@@ -184,13 +184,7 @@ check-deps: ## Report what the embedded archive holds, and refuse an empty one
 
 refresh-deps: ## Refresh embedded ZIPs from SAP — prefer fetch-deps, which is reproducible
 	@echo "Refreshing embedded dependencies from SAP system '$(SAP_SYSTEM)'..."
-	@if ./build/vsp -s $(SAP_SYSTEM) export '$$ZGIT' -o embedded/deps/abapgit-full.zip.tmp 2>/dev/null; then \
-		mv embedded/deps/abapgit-full.zip.tmp embedded/deps/abapgit-full.zip; \
-		echo "  abapgit-full.zip: updated"; \
-	else \
-		rm -f embedded/deps/abapgit-full.zip.tmp; \
-		echo "  abapgit-full.zip: kept existing (SAP export failed)"; \
-	fi
+	@echo "  abapgit-full.zip: not refreshed from SAP; it is the upstream developer version (make fetch-deps)"
 	@if ./build/vsp -s $(SAP_SYSTEM) export 'ZABAPGIT' -o embedded/deps/abapgit-standalone.zip.tmp 2>/dev/null; then \
 		mv embedded/deps/abapgit-standalone.zip.tmp embedded/deps/abapgit-standalone.zip; \
 		echo "  abapgit-standalone.zip: updated"; \

@@ -46,7 +46,8 @@ The WebSocket handler enables **stateful operations** not available through stan
 | `zcl_vsp_debug_service.clas.abap` | Class | Debug domain - TPDAPI integration |
 | `zcl_vsp_amdp_service.clas.abap` | Class | AMDP domain - HANA/SQLScript debugging |
 | `zcl_vsp_git_service.clas.abap` | Class | Git domain - abapGit integration (158 object types) |
-| `zcl_vsp_report_service.clas.abap` | Class | Report domain - runs a report synchronously (SUBMIT ... AND RETURN), optionally capturing its ALV output |
+| `zvsp_report_runner.prog.abap` | Program | Background job step: SUBMITs the requested report with ALV capture and hands the rows back through INDX |
+| `zcl_vsp_report_service.clas.abap` | Class | Report domain - schedules the report as an XBP background job (SUBMIT is forbidden in APC), then returns job status, spool and captured ALV |
 | `zcl_vsp_utils.clas.abap` | Class | Shared JSON and parameter helpers |
 | `zcl_vsp_tadir_move.clas.abap` | Class | TADIR package reassignment helper |
 
@@ -106,9 +107,12 @@ vsp InstallZADTVSP --package '$ZADT_VSP'
 
 This tool reads embedded sources and deploys all objects automatically.
 
-### Post-Deployment: Create APC Application
+### Post-Deployment: APC Application
 
-After deploying the ABAP objects, create the APC application manually:
+`vsp install zadt-vsp` creates and activates APC application `ZADT_VSP` itself
+(definition in `apc.go`: handler `ZCL_VSP_APC_HANDLER`, stateful); activating
+it creates the ICF node `/sap/bc/apc/sap/zadt_vsp`. Deploying `src/` some
+other way (abapGit) still needs it made by hand:
 
 1. **Transaction SAPC** - Create APC Application:
    - Application ID: `ZADT_VSP`
@@ -116,9 +120,8 @@ After deploying the ABAP objects, create the APC application manually:
    - Handler Class: `ZCL_VSP_APC_HANDLER`
    - State: Stateful
 
-2. **Transaction SICF** - Activate ICF Service:
-   - Path: `/sap/bc/apc/sap/zadt_vsp`
-   - Activate the node
+2. **Transaction SICF** - only if the endpoint answers 403: activate
+   `/sap/bc/apc/sap/zadt_vsp`.
 
 ### Testing
 

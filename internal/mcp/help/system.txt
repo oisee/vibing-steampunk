@@ -47,7 +47,13 @@ Git/abapGit:
       --allowed-packages; a transportable package needs --allow-transportable-edits and a transport.
       overwrite also needs deletes allowed. An existing package without a repository needs no overwrite
       for its own package entry (left as it is). After a failed import or one with errors (abapGit stops at the
-      first DDIC error), each zip object (at most 200) is read back: "notCreated" lists the ones that never arrived
+      first DDIC error), each zip object (at most 200) is read back: "notCreated" lists the ones that never arrived.
+      A TABL data-loss warning is accepted only for a table named in accept_data_loss
+      (["TABL ZDEMO_TABLE"]), empty or not: a table found empty can gain rows before abapGit writes, so
+      emptiness is never taken as consent. acceptedDataLoss reports each object, reason and hasRows
+      (from an existence check, not a row count), and ignoredDataLoss lists entries with no warning. A
+      refused import accepts nothing: acceptedDataLoss is empty and wouldAcceptDataLoss lists what would
+      have been accepted.
   SAP(action="system", params={"type": "git_import_status", "job": "12345678"})  - the import job's state and result, read-only
   SAP(action="system", params={"type": "git_delete_objects", "package": "$ZDEMO", "objects": ["PROG ZDEMO_REPORT"], "delete_repo": false})
     - deletes exactly those TADIR items of the package (each through DeleteObject's gate), then the package if
@@ -80,8 +86,10 @@ Install tools:
   SAP(action="system", params={"type": "deploy_zip", "source": "abapgit-standalone", "package": "$ZGIT"})
       deploy_zip and deploy_from_file take "timeout" (seconds) for the whole call.
       deploy_zip (and its dry_run plan) goes through ADT, which expands only PROG, CLAS, INTF, DDLS, BDEF, SRVD:
-      TABL, SHLP, DEVC (subpackages) and every other type are skipped; for a class only the main source is
-      written, not its test classes or local includes ([+...] in the plan). For those, use git_import_zip.
+      TABL, SHLP, DEVC (subpackages) and every other type are skipped; for those, use git_import_zip.
+      A class's includes ([+...] in the plan: locals_def, locals_imp, macros, testclasses) are written
+      under the class's lock with its main source; the result lists the includes written per class
+      and reports any include that could not be written.
   abapGit install is CLI-only for now (vsp install abapgit --edition standalone);
   the MCP install tool is being rebuilt (#277).
 

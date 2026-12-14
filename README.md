@@ -712,7 +712,8 @@ entry is left as it is. `overwrite` also needs deletes allowed
 (`--disallowed-ops` without `D`), since abapGit deletes and recreates an
 object whose type changed. Unmet requirements or APACK
 dependencies, an object of another package, a package move, potential data
-loss, an unsupported object type and table content refuse the import; a
+loss (unless each table is named with `--accept-data-loss TABL:ZNAME`, empty
+or not), an unsupported object type and table content refuse the import; a
 local object the zip does not have is never deleted. Before a byte is sent,
 vsp reads the zip's `.abapgit.xml` and folders and checks the target package
 and every package the zip maps to against `--allowed-packages`; ZADT_VSP
