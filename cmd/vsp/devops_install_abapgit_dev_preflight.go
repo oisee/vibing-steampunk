@@ -144,9 +144,14 @@ func checkAbapGitRepos(repos []abapGitRepo, destinations, parents []string, exis
 		return nil
 	}
 	target := destinations[0]
+	// As abapGit's get_repo_from_package: a repository exactly on the target
+	// decides alone, and the sub- and superpackage checks run only without one.
 	for _, r := range repos {
-		if r.Package == target && !r.Offline {
-			return fmt.Errorf("install abapgit --edition dev: %s has an online repository (%s); nothing done", target, r.describe())
+		if r.Package == target {
+			if !r.Offline {
+				return fmt.Errorf("install abapgit --edition dev: %s has an online repository (%s); nothing done", target, r.describe())
+			}
+			return nil
 		}
 	}
 	for _, r := range repos {

@@ -234,6 +234,11 @@ func TestPreflightAbapGitRepos(t *testing.T) {
 		{"online on the target, no OFFLINE", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO", nil)}}, "$ZDEMO has an online repository"},
 		{"offline on a subpackage", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", strp("X"))}, exist: map[string]bool{"$ZDEMO_UI": true, "$ZDEMO_UTIL": true}}, "$ZDEMO_UI, a subpackage of $ZDEMO"},
 		{"online on a subpackage", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UTIL", nil)}, exist: map[string]bool{"$ZDEMO_UI": true, "$ZDEMO_UTIL": true}}, "$ZDEMO_UTIL, a subpackage"},
+		// An offline repository on the target decides alone, as in abapGit:
+		// a child repository next to it is no refusal.
+		{"offline target repository next to a child repository", &fakeSAP{reposOK: true,
+			repos: []string{ignoreSubXML("$ZDEMO"), repoXML("$ZDEMO_CUSTOM", strp("X"))},
+			exist: map[string]bool{"$ZDEMO_CUSTOM": true}}, ""},
 		// abapGit refuses a repository on any package below the target, also
 		// one the zip doesn't name.
 		{"repository on a child the zip lacks", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_CUSTOM", strp("X"))},
