@@ -616,28 +616,23 @@ func extensionTransportFM(fm string) bool {
 var extensionRequestNumber = regexp.MustCompile(`^[A-Z0-9]{3}K[A-Z0-9]{6}$`)
 
 // checkCTSWhitelist applies --allowed-transports to a raw CTS read: with a
-// whitelist set, the path must name exactly one request, and that request
-// must be listed. A list or search over all requests would show the
-// unlisted ones, so it is refused.
+// whitelist set, the path must be one request's resource,
+// /sap/bc/adt/cts/transportrequests/<request>[/...], and that request must be
+// listed. A collection read or search would show unlisted requests whatever
+// its query says, so anything else is refused.
 func (e serverEnv) checkCTSWhitelist(req mcpext.Request) error {
 	if len(e.safety().AllowedTransports) == 0 {
 		return nil
 	}
-	var named []string
-	for _, seg := range strings.Split(strings.ToUpper(req.Path), "/") {
-		if extensionRequestNumber.MatchString(seg) {
-			named = append(named, seg)
-		}
+	refuse := fmt.Errorf("extension ADT %s is refused under --allowed-transports: a CTS read must be one listed request's /sap/bc/adt/cts/transportrequests/<request>", req.Path)
+	rest, ok := strings.CutPrefix(strings.ToLower(req.Path), "/sap/bc/adt/cts/transportrequests/")
+	if !ok {
+		return refuse
 	}
-	for _, vs := range req.Query {
-		for _, v := range vs {
-			if extensionRequestNumber.MatchString(strings.ToUpper(strings.TrimSpace(v))) {
-				named = append(named, strings.ToUpper(strings.TrimSpace(v)))
-			}
-		}
+	number, _, _ := strings.Cut(rest, "/")
+	number = strings.ToUpper(number)
+	if !extensionRequestNumber.MatchString(number) {
+		return refuse
 	}
-	if len(named) != 1 {
-		return fmt.Errorf("extension ADT %s is refused under --allowed-transports: a CTS read must name exactly one listed request", req.Path)
-	}
-	return e.safety().CheckTransport(named[0], e.opName("ADT "+req.Path), false)
+	return e.safety().CheckTransport(number, e.opName("ADT "+req.Path), false)
 }

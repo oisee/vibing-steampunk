@@ -722,7 +722,9 @@ func TestExtensionCTSReadHonoursAllowedTransports(t *testing.T) {
 		{Path: "/sap/bc/adt/cts/transportrequests"},
 		{Path: "/sap/bc/adt/cts/transportrequests/DEVK900002"},
 		{Path: "/sap/bc/adt/cts/transportrequests/devk900002"},
-		{Path: "/sap/bc/adt/cts/transportrequests/DEVK900001", Query: map[string][]string{"other": {"DEVK900002"}}},
+		{Path: "/sap/bc/adt/cts/transportrequests", Query: map[string][]string{"requestStatus": {"DR"}, "probe": {"DEVK900001"}}},
+		{Path: "/sap/bc/adt/cts/transportrequests/searchconfiguration/DEVK900001"},
+		{Path: "/sap/bc/adt/cts/transports/DEVK900001"},
 	} {
 		e, sap := adtGate(t, cfg, mcpext.Read, adt.OpRead)
 		_, err := e.ADT(context.Background(), req)
@@ -734,7 +736,7 @@ func TestExtensionCTSReadHonoursAllowedTransports(t *testing.T) {
 		}
 	}
 	e, sap := adtGate(t, cfg, mcpext.Read, adt.OpRead)
-	if _, err := e.ADT(context.Background(), mcpext.Request{Path: "/sap/bc/adt/cts/transportrequests/DEVK900001"}); err != nil {
+	if _, err := e.ADT(context.Background(), mcpext.Request{Path: "/sap/bc/adt/cts/transportrequests/devk900001"}); err != nil {
 		t.Errorf("listed request refused: %v", err)
 	}
 	if len(sap.take()) == 0 {
