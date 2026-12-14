@@ -86,3 +86,47 @@ func TestUpsertAPCApplicationChecksTheExistingObjectsPackage(t *testing.T) {
 		})
 	}
 }
+
+// The package is read again under the lock: an object that moved out of the
+// allowlist between the first check and the LOCK is not written.
+func TestUpsertAPCApplicationRechecksThePackageUnderTheLock(t *testing.T) {
+	meta := func(pkg string) string {
+		return `<blue:blueSource xmlns:blue="http://www.sap.com/wbobj/blue" xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZDEMO_APC"><adtcore:packageRef adtcore:name="` + pkg + `"/></blue:blueSource>`
+	}
+	var mu sync.Mutex
+	gets, puts := 0, 0
+	route := func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/sap/bc/adt/uc_object_type_group/sapc/zdemo_apc":
+			gets++
+			if gets == 1 {
+				_, _ = io.WriteString(w, meta("$TMP"))
+			} else {
+				_, _ = io.WriteString(w, meta("ZFOREIGN"))
+			}
+		case r.Method == http.MethodPost && r.URL.Query().Get("_action") == "LOCK":
+			w.Header().Set("Content-Type", "application/vnd.sap.as+xml")
+			_, _ = io.WriteString(w, testLockXML)
+		case r.Method == http.MethodPut:
+			puts++
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}
+	rec := &adtRecorder{}
+	client := newStubbedClient(t, rec, route)
+	client.config.Safety.AllowedPackages = []string{"$TMP"}
+	if err := client.UpsertAPCApplication(context.Background(), "zdemo_apc", "Demo", "$TMP", "<asx:abap>DEF</asx:abap>"); err == nil {
+		t.Fatal("a write after the object moved out of the allowlist was not refused")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if gets < 2 {
+		t.Errorf("package read %d times, want a second read under the lock", gets)
+	}
+	if puts != 0 {
+		t.Errorf("%d PUTs after the refusal", puts)
+	}
+}

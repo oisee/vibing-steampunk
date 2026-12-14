@@ -172,6 +172,21 @@ func TestBuildInjectorPayloadRoundTrips(t *testing.T) {
 			t.Errorf("injector does not refuse the %s action", action)
 		}
 	}
+	for _, table := range []string{"ls_checks-data_loss", "ls_checks-delete_tabl_with_data"} {
+		at := strings.Index(main.Source, "LOOP AT "+table+" ASSIGNING")
+		if at < 0 {
+			t.Errorf("injector ignores abapGit's %s check table", table)
+			continue
+		}
+		body := main.Source[at:]
+		body = body[:strings.Index(body, "ENDLOOP.")]
+		if !strings.Contains(body, "lv_risky = lv_risky + 1.") {
+			t.Errorf("%s entries do not count as refusals:\n%s", table, body)
+		}
+		if at > strings.Index(main.Source, "IF lv_risky > 0.") {
+			t.Errorf("%s is counted after the refusal decision", table)
+		}
+	}
 	if at := strings.Index(main.Source, "IF lv_risky > 0."); at < 0 {
 		t.Error("injector does not stop on a package move or data loss")
 	} else {

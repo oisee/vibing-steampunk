@@ -93,6 +93,16 @@ func (c *Client) upsertBlueObject(ctx context.Context, bo blueObject, name, desc
 	if err != nil {
 		return fmt.Errorf("locking %s %s: %w", bo.label, name, err)
 	}
+	// Read the package again under the lock: the object could have moved
+	// between the first check and the LOCK. Nothing is written on a refusal.
+	if len(c.config.Safety.AllowedPackages) > 0 {
+		if gerr := c.blueObjectPackageUnderLock(ctx, bo, name, objectURL); gerr != nil {
+			if advice := c.holdLock(objectURL, lock.LockHandle).release(ctx); advice != "" {
+				return fmt.Errorf("%w — %s", gerr, advice)
+			}
+			return gerr
+		}
+	}
 	_, werr := c.transport.Request(ctx, objectURL+"/source/main", &RequestOptions{
 		Method:      http.MethodPut,
 		Query:       map[string][]string{"lockHandle": {lock.LockHandle}},
@@ -123,4 +133,23 @@ func (c *Client) upsertBlueObject(ctx context.Context, bo blueObject, name, desc
 		return fmt.Errorf("activating %s %s: %w", bo.label, name, aerr)
 	}
 	return nil
+}
+
+// blueObjectPackageUnderLock reads the object's package in the session of the
+// lock just taken and checks it against the allowlist; an unreadable package
+// refuses.
+func (c *Client) blueObjectPackageUnderLock(ctx context.Context, bo blueObject, name, objectURL string) error {
+	resp, err := c.transport.Request(ctx, objectURL, &RequestOptions{
+		Method:   http.MethodGet,
+		Accept:   "application/vnd.sap.adt.blues.v1+xml",
+		Stateful: true,
+	})
+	if err != nil {
+		return fmt.Errorf("reading the package of %s %s under the lock: %w", bo.label, name, err)
+	}
+	current := packageRefOf(resp.Body)
+	if current == "" {
+		return fmt.Errorf("%s %s: its package could not be read under the lock; refusing the write", bo.label, name)
+	}
+	return c.checkPackageSafety(current)
 }

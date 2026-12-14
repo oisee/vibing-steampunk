@@ -127,6 +127,15 @@ FORM inject.
           <ls_over>-decision = zif_abapgit_definitions=>c_yes.
         ENDIF.
       ENDLOOP.
+      " abapGit lists table changes that lose data in tables of their own.
+      LOOP AT ls_checks-data_loss ASSIGNING <ls_over>.
+        lcl_inject_log=>log( |INJECT refused { <ls_over>-obj_type } { <ls_over>-obj_name }: data loss| ).
+        lv_risky = lv_risky + 1.
+      ENDLOOP.
+      LOOP AT ls_checks-delete_tabl_with_data ASSIGNING <ls_over>.
+        lcl_inject_log=>log( |INJECT refused { <ls_over>-obj_type } { <ls_over>-obj_name }: table with data| ).
+        lv_risky = lv_risky + 1.
+      ENDLOOP.
       IF lv_risky > 0.
         lcl_inject_log=>log( |INJECT ERROR { lv_risky } objects would move package or lose table data; nothing imported| ).
         RETURN.
