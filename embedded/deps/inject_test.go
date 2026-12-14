@@ -203,3 +203,44 @@ func TestEmbeddedAbapGitBuildsAnInjector(t *testing.T) {
 		t.Fatalf("%d programs", len(inj.Programs))
 	}
 }
+
+// The embedded developer version writes into its target and, by PREFIX
+// folder logic, one subpackage per folder: src/ui/pages -> <target>_UI_PAGES.
+func TestDestinationPackagesOfTheEmbeddedZip(t *testing.T) {
+	pkgs, err := DestinationPackages(AbapGitFull, "$zgit_dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkgs[0] != "$ZGIT_DEV" {
+		t.Fatalf("first package is %s, want the target", pkgs[0])
+	}
+	has := map[string]bool{}
+	for _, p := range pkgs {
+		has[p] = true
+		if len(p) > 30 {
+			t.Errorf("%s exceeds 30 characters", p)
+		}
+	}
+	for _, want := range []string{"$ZGIT_DEV_UI", "$ZGIT_DEV_UI_PAGES", "$ZGIT_DEV_GIT_ZLIB", "$ZGIT_DEV_REPO_STAGE"} {
+		if !has[want] {
+			t.Errorf("missing %s in %v", want, pkgs)
+		}
+	}
+	if len(pkgs) < 40 {
+		t.Errorf("only %d packages; the zip has about 50 folders", len(pkgs))
+	}
+}
+
+func TestDestinationPackagesRefusesOtherFolderLogic(t *testing.T) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, _ := zw.Create(".abapgit.xml")
+	_, _ = w.Write([]byte("<STARTING_FOLDER>/src/</STARTING_FOLDER><FOLDER_LOGIC>FULL</FOLDER_LOGIC>"))
+	_ = zw.Close()
+	if _, err := DestinationPackages(buf.Bytes(), "$ZGIT_DEV"); err == nil || !strings.Contains(err.Error(), "only PREFIX") {
+		t.Fatalf("want a refusal of FULL folder logic, got %v", err)
+	}
+	if _, err := DestinationPackages([]byte("not a zip"), "$ZGIT_DEV"); err == nil {
+		t.Fatal("a broken zip was accepted")
+	}
+}

@@ -61,7 +61,11 @@ func runInstallAbapGitDev(cmd *cobra.Command) error {
 	// abapGit's import runs inside the job and writes into the target package
 	// on the SAP side, where the client's package guard never sees it. So both
 	// packages are checked here, before the first request.
-	if err := checkAbapGitDevPackages(cliSafety(params), inj.Package, injectorPackage); err != nil {
+	destinations, err := deps.DestinationPackages(devZip, inj.Package)
+	if err != nil {
+		return err
+	}
+	if err := checkAbapGitDevPackages(cliSafety(params), destinations, injectorPackage); err != nil {
 		return err
 	}
 	client, err := getClient(params)
@@ -201,13 +205,17 @@ func removeInjector(ctx context.Context, client *adt.Client, inj *deps.Injector)
 	}
 }
 
-// checkAbapGitDevPackages refuses a target or injector package outside
-// --allowed-packages.
-func checkAbapGitDevPackages(safety adt.SafetyConfig, target, injector string) error {
-	for _, p := range []struct{ role, name string }{{"target", target}, {"injector", injector}} {
-		if err := safety.CheckPackage(p.name); err != nil {
-			return fmt.Errorf("install abapgit --edition dev: %s package: %w", p.role, err)
+// checkAbapGitDevPackages refuses a destination package of the import (the
+// target and the subpackages abapGit creates under it) or the injector
+// package when it is outside --allowed-packages.
+func checkAbapGitDevPackages(safety adt.SafetyConfig, destinations []string, injector string) error {
+	for _, p := range destinations {
+		if err := safety.CheckPackage(p); err != nil {
+			return fmt.Errorf("install abapgit --edition dev: target package: %w", err)
 		}
+	}
+	if err := safety.CheckPackage(injector); err != nil {
+		return fmt.Errorf("install abapgit --edition dev: injector package: %w", err)
 	}
 	return nil
 }

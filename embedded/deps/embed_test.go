@@ -72,3 +72,21 @@ func TestRequireDependencyZIPRejectsAnUnknownName(t *testing.T) {
 		t.Fatal("an unknown dependency must be refused")
 	}
 }
+
+func TestIsAbapGitDeveloperVersion(t *testing.T) {
+	for name, c := range map[string]struct {
+		zip  []byte
+		want bool
+	}{
+		"developer version": {AbapGitFull, true},
+		"standalone":        {AbapGitStandalone, false},
+	} {
+		files, err := UnzipInMemory(c.zip)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := IsAbapGitDeveloperVersion(files); got != c.want {
+			t.Errorf("%s: IsAbapGitDeveloperVersion = %v, want %v", name, got, c.want)
+		}
+	}
+}

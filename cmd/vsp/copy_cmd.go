@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -114,12 +113,6 @@ func runCopy(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fmt.Errorf("failed to read ZIP file: %w", err)
 		}
-		// The embedded developer version under a file name is still the
-		// developer version: it goes through the injector, not object by object.
-		if len(deps.AbapGitFull) > 0 && bytes.Equal(zipData, deps.AbapGitFull) {
-			return fmt.Errorf("%s is the abapGit developer version, which cannot be copied object by object; "+
-				"install it with `vsp install abapgit --edition dev`", sourceFile)
-		}
 		// the file's name, not its path: it becomes the package's description
 		sourceName = filepath.Base(sourceFile)
 	}
@@ -132,6 +125,13 @@ func runCopy(cmd *cobra.Command, args []string) error {
 	files, err := deps.UnzipInMemory(zipData)
 	if err != nil {
 		return fmt.Errorf("failed to parse ZIP: %w", err)
+	}
+	// abapGit's developer version, embedded or from abapGit's repository and
+	// however it was packed, goes through the injector, not object by object:
+	// a copy would deploy part of it and skip the rest.
+	if deps.IsAbapGitDeveloperVersion(files) {
+		return fmt.Errorf("%s is the abapGit developer version, which cannot be copied object by object; "+
+			"install it with `vsp install abapgit --edition dev`", sourceName)
 	}
 
 	// Create deployment plan

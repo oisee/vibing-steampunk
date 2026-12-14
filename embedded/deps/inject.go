@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -237,4 +238,72 @@ func StandaloneSource() (string, error) {
 		}
 	}
 	return "", fmt.Errorf("embedded abapgit-standalone.zip has no program source")
+}
+
+var (
+	dotAbapGitStartRe = regexp.MustCompile(`<STARTING_FOLDER>([^<]*)</STARTING_FOLDER>`)
+	dotAbapGitLogicRe = regexp.MustCompile(`<FOLDER_LOGIC>([^<]*)</FOLDER_LOGIC>`)
+)
+
+// DestinationPackages lists every package abapGit's import of devZip writes
+// into, the target package first. abapGit maps each folder under the
+// starting folder to a package of its own; under PREFIX folder logic, src/ui/pages
+// becomes <target>_UI_PAGES (zcl_abapgit_folder_logic->path_to_package). Any
+// other folder logic is refused rather than guessed.
+func DestinationPackages(devZip []byte, targetPackage string) ([]string, error) {
+	targetPackage = strings.ToUpper(strings.TrimSpace(targetPackage))
+	r, err := zip.NewReader(bytes.NewReader(devZip), int64(len(devZip)))
+	if err != nil {
+		return nil, fmt.Errorf("developer-version zip: %w", err)
+	}
+	var dot string
+	for _, f := range r.File {
+		if f.Name == ".abapgit.xml" {
+			rc, err := f.Open()
+			if err != nil {
+				return nil, fmt.Errorf("developer-version zip: .abapgit.xml: %w", err)
+			}
+			b, err := io.ReadAll(rc)
+			_ = rc.Close()
+			if err != nil {
+				return nil, fmt.Errorf("developer-version zip: .abapgit.xml: %w", err)
+			}
+			dot = string(b)
+		}
+	}
+	start, logic := dotAbapGitStartRe.FindStringSubmatch(dot), dotAbapGitLogicRe.FindStringSubmatch(dot)
+	if start == nil || logic == nil {
+		return nil, fmt.Errorf("developer-version zip: .abapgit.xml with STARTING_FOLDER and FOLDER_LOGIC not found")
+	}
+	if strings.ToUpper(strings.TrimSpace(logic[1])) != "PREFIX" {
+		return nil, fmt.Errorf("developer-version zip: folder logic %q; only PREFIX is supported", logic[1])
+	}
+	root := strings.Trim(strings.TrimSpace(start[1]), "/") + "/"
+
+	seen := map[string]bool{targetPackage: true}
+	pkgs := []string{targetPackage}
+	for _, f := range r.File {
+		if !strings.HasPrefix(f.Name, root) {
+			continue
+		}
+		dir := strings.TrimPrefix(f.Name, root)
+		if i := strings.LastIndex(dir, "/"); i >= 0 {
+			dir = dir[:i]
+		} else {
+			continue // a file in the starting folder: the target package
+		}
+		pkg := targetPackage
+		for _, seg := range strings.Split(dir, "/") {
+			if seg == "" {
+				continue
+			}
+			pkg += "_" + strings.ToUpper(seg)
+			if !seen[pkg] {
+				seen[pkg] = true
+				pkgs = append(pkgs, pkg)
+			}
+		}
+	}
+	sort.Strings(pkgs[1:])
+	return pkgs, nil
 }

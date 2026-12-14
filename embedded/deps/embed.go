@@ -436,3 +436,15 @@ func CreateDeploymentPlan(depName, packageName string, files []ABAPFile) *Deploy
 
 	return plan
 }
+
+// IsAbapGitDeveloperVersion reports whether files are abapGit's developer
+// version: they carry its repository service class, which the standalone
+// program has only as a local class.
+func IsAbapGitDeveloperVersion(files []ABAPFile) bool {
+	for _, f := range files {
+		if strings.EqualFold(f.ObjectName, "ZCL_ABAPGIT_REPO_SRV") {
+			return true
+		}
+	}
+	return false
+}

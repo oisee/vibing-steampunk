@@ -1,6 +1,8 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -53,8 +55,11 @@ func TestInstallAbapGitDevRefusesPackagesOutsideAllowlist(t *testing.T) {
 		refusedRole   string
 	}{
 		{"target outside", "Z*,$TMP", nil, "target package"},
-		{"injector outside", "$ZGIT_DEV", nil, "injector package"},
-		{"explicit target outside", "$ZGIT_DEV,$TMP", []string{"--package", "$ZOTHER"}, "target package"},
+		{"injector outside", "$ZGIT_DEV*", nil, "injector package"},
+		{"explicit target outside", "$ZGIT_DEV*,$TMP", []string{"--package", "$ZOTHER"}, "target package"},
+		// abapGit's PREFIX folder logic puts src/ui into $ZGIT_DEV_UI: allowing
+		// the target alone does not allow its subpackages.
+		{"subpackages outside", "$ZGIT_DEV,$TMP", nil, "target package"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -73,7 +78,7 @@ func TestInstallAbapGitDevRefusesPackagesOutsideAllowlist(t *testing.T) {
 // Control for the test above: with both packages allowed, the install gets
 // past the check and talks to SAP (the fake refuses, so it still fails).
 func TestInstallAbapGitDevAllowedPackagesReachSAP(t *testing.T) {
-	requests, err := runEnvOnlyCLI(t, map[string]string{"SAP_ALLOWED_PACKAGES": "$ZGIT_DEV,$TMP"},
+	requests, err := runEnvOnlyCLI(t, map[string]string{"SAP_ALLOWED_PACKAGES": "$ZGIT_DEV*,$TMP"},
 		"install", "abapgit", "--edition", "dev")
 	if err != nil && strings.Contains(err.Error(), "blocked by safety configuration") {
 		t.Fatalf("allowed packages refused: %v", err)
@@ -100,19 +105,59 @@ func TestInstallAbapGitDevStopsWhenTheInstalledCheckFails(t *testing.T) {
 }
 
 // The developer version's zip passed to copy as a file is refused like
-// `copy --embedded abapgit-full`, before anything reaches SAP.
+// `copy --embedded abapgit-full`, before anything reaches SAP: the embedded
+// bytes, and the same files packed again (as abapGit's own download is).
 func TestCopyRefusesTheAbapGitDeveloperZipAsAFile(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "renamed.zip")
-	if err := os.WriteFile(file, deps.AbapGitFull, 0o600); err != nil {
+	for name, data := range map[string][]byte{
+		"embedded bytes": deps.AbapGitFull,
+		"repacked":       repackZip(t, deps.AbapGitFull),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if name == "repacked" && bytes.Equal(data, deps.AbapGitFull) {
+				t.Fatal("repacking did not change the bytes")
+			}
+			file := filepath.Join(t.TempDir(), "renamed.zip")
+			if err := os.WriteFile(file, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			requests, err := runEnvOnlyCLI(t, nil, "copy", file, "--to", "$ZDEMO")
+			if err == nil || !strings.Contains(err.Error(), "install abapgit --edition dev") {
+				t.Fatalf("want a refusal pointing at the installer, got %v", err)
+			}
+			if requests != 0 {
+				t.Fatalf("%d requests reached SAP before the refusal", requests)
+			}
+		})
+	}
+}
+
+// repackZip writes the files of data into a new zip, stored uncompressed.
+func repackZip(t *testing.T, data []byte) []byte {
+	t.Helper()
+	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
 		t.Fatal(err)
 	}
-	requests, err := runEnvOnlyCLI(t, nil, "copy", file, "--to", "$ZDEMO")
-	if err == nil || !strings.Contains(err.Error(), "install abapgit --edition dev") {
-		t.Fatalf("want a refusal pointing at the installer, got %v", err)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, f := range r.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: f.Name, Method: zip.Store})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.Copy(w, rc); err != nil {
+			t.Fatal(err)
+		}
+		_ = rc.Close()
 	}
-	if requests != 0 {
-		t.Fatalf("%d requests reached SAP before the refusal", requests)
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
 	}
+	return buf.Bytes()
 }
 
 // After a successful install the injector's programs are deleted, the
