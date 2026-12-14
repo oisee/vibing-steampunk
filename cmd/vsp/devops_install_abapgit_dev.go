@@ -49,13 +49,14 @@ func runInstallAbapGitDev(cmd *cobra.Command) error {
 		fmt.Fprintf(os.Stderr, "  %-22s %8d characters\n", p.Name, len(p.Source))
 	}
 	fmt.Fprintf(os.Stderr, "Then: background job %s runs abapGit's offline import into %s.\n\n", deps.InjectorName, inj.Package)
-	if dryRun {
-		fmt.Fprintf(os.Stderr, "Dry run - no changes made.\n")
-		return nil
-	}
 
 	params, err := resolveSystemParams(cmd)
 	if err != nil {
+		if dryRun {
+			// The plan above needs no system; the reads below do.
+			fmt.Fprintf(os.Stderr, "No SAP system (%v): the checks on SAP are skipped.\nDry run - no changes made.\n", err)
+			return nil
+		}
 		return err
 	}
 	// abapGit's import runs inside the job and writes into the target package
@@ -78,6 +79,12 @@ func runInstallAbapGitDev(cmd *cobra.Command) error {
 	}
 	ctx := context.Background()
 
+	if dryRun {
+		dryRunAbapGitDev(ctx, client, devZip, destinations, injectorPackage)
+		fmt.Fprintf(os.Stderr, "\nDry run - no changes made.\n")
+		return nil
+	}
+
 	// abapGit already there: the injector would only re-import it.
 	// A failed check is not "absent": without --reinstall the install stops.
 	if reinstall, _ := cmd.Flags().GetBool("reinstall"); !reinstall {
@@ -91,6 +98,13 @@ func runInstallAbapGitDev(cmd *cobra.Command) error {
 				"--reinstall imports the embedded version again (objects the zip lacks are kept).\n")
 			return nil
 		}
+	}
+
+	// The injector refuses an online repository on the target, or one on a
+	// super- or subpackage, but only after its programs are written and its
+	// job has started. Read the repositories first and refuse here.
+	if err := preflightAbapGitRepos(ctx, client.RunQuery, destinations); err != nil {
+		return err
 	}
 
 	// abapGit's migration rewrites an outdated ZIF_APACK_MANIFEST where it is.

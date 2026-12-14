@@ -540,7 +540,7 @@ func init() {
 	installAbapGitCmd.Flags().String("injector-package", "$TMP", "With --edition dev: package of the injector programs")
 	installAbapGitCmd.Flags().Duration("wait", 45*time.Minute, "With --edition dev: how long to wait for the injector job")
 	installAbapGitCmd.Flags().Bool("reinstall", false, "With --edition dev: import again although abapGit's global classes exist")
-	installAbapGitCmd.Flags().Bool("dry-run", false, "Show what would be deployed without deploying")
+	installAbapGitCmd.Flags().Bool("dry-run", false, "Show what would be deployed without deploying (with --edition dev: also what SAP has already, read only)")
 	addCallTimeoutFlag(installZadtVspCmd, installAbapGitCmd)
 
 	// Install subcommands

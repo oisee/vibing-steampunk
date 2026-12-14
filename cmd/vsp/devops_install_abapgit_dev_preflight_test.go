@@ -1,0 +1,373 @@
+package main
+
+import (
+	"context"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/oisee/vibing-steampunk/embedded/deps"
+	"github.com/oisee/vibing-steampunk/pkg/adt"
+)
+
+func mustDevZip(t *testing.T) []byte {
+	t.Helper()
+	z, err := deps.RequireDependencyZIP("abapgit-dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return z
+}
+
+// repoXML is ZABAPGIT-DATA_STR as abapGit writes it: a utf-16 declaration
+// over UTF-8 text. offline nil leaves the OFFLINE element out.
+func repoXML(pkg string, offline *string) string {
+	off := ""
+	if offline != nil {
+		off = "<OFFLINE>" + *offline + "</OFFLINE>"
+	}
+	return `<?xml version="1.0" encoding="utf-16"?><asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0"><asx:values><REPO>` +
+		`<URL>https://git.example.local/demo.git</URL><BRANCH_NAME>refs/heads/main</BRANCH_NAME><PACKAGE>` + pkg + `</PACKAGE>` +
+		off + `<DOT_ABAPGIT><MASTER_LANGUAGE>E</MASTER_LANGUAGE></DOT_ABAPGIT></REPO></asx:values></asx:abap>`
+}
+
+func strp(s string) *string { return &s }
+
+func TestParseAbapGitRepo(t *testing.T) {
+	cases := []struct {
+		name, data string
+		pkg        string
+		offline    bool
+		bad        bool
+	}{
+		{"offline X", repoXML("$ZDEMO", strp("X")), "$ZDEMO", true, false},
+		{"BOM", "\uFEFF" + repoXML("$ZDEMO", strp("X")), "$ZDEMO", true, false},
+		{"online, empty OFFLINE", repoXML("$ZDEMO", strp("")), "$ZDEMO", false, false},
+		{"online, no OFFLINE", repoXML("$ZDEMO", nil), "$ZDEMO", false, false},
+		{"lower-case package", repoXML("$zdemo_sub", strp("X")), "$ZDEMO_SUB", true, false},
+		{"garbage", "<asx:abap><asx:values><REPO>", "", false, true},
+		{"not XML", "PACKAGE=$ZDEMO", "", false, true},
+		{"no REPO", `<?xml version="1.0" encoding="utf-16"?><asx:abap xmlns:asx="http://www.sap.com/abapxml"><asx:values/></asx:abap>`, "", false, true},
+		{"no PACKAGE", strings.Replace(repoXML("", strp("X")), "<PACKAGE></PACKAGE>", "", 1), "", false, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r, err := parseAbapGitRepo(" K1 ", c.data)
+			if (err != nil) != c.bad {
+				t.Fatalf("err = %v, want bad=%v", err, c.bad)
+			}
+			if c.bad {
+				return
+			}
+			if r.Package != c.pkg || r.Offline != c.offline || r.Key != "K1" || r.URL != "https://git.example.local/demo.git" {
+				t.Fatalf("got %+v", r)
+			}
+		})
+	}
+}
+
+// fakeSAP answers the reads of the preflight and the dry run by the table a
+// statement reads. A nil answer is an error, as from a missing table.
+type fakeSAP struct {
+	repos   []string          // DATA_STR of the REPO rows
+	reposOK bool              // false: the ZABAPGIT read fails
+	parents map[string]string // TDEVC devclass -> parentcl
+	tadir   map[string]string // "TYPE NAME" -> devclass
+	seo     bool              // ZCL_ABAPGIT_REPO_SRV exists
+
+	mu      sync.Mutex
+	queries []string
+}
+
+func (f *fakeSAP) query(_ context.Context, sql string, _ int) (*adt.TableContentsResult, error) {
+	f.mu.Lock()
+	f.queries = append(f.queries, sql)
+	f.mu.Unlock()
+	cols, err := f.answer(sql)
+	if err != nil {
+		return nil, err
+	}
+	res := &adt.TableContentsResult{}
+	n := 0
+	for _, c := range cols {
+		n = max(n, len(c.data))
+	}
+	for i := 0; i < n; i++ {
+		row := map[string]interface{}{}
+		for _, c := range cols {
+			row[c.name] = c.data[i]
+		}
+		res.Rows = append(res.Rows, row)
+	}
+	return res, nil
+}
+
+type fakeCol struct {
+	name string
+	data []string
+}
+
+var quotedRe = func(sql string) []string {
+	var out []string
+	for i, p := range strings.Split(sql, "'") {
+		if i%2 == 1 {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (f *fakeSAP) answer(sql string) ([]fakeCol, error) {
+	low := strings.ToLower(strings.Join(strings.Fields(sql), " "))
+	lits := quotedRe(sql)
+	switch {
+	case strings.Contains(low, "from zabapgit"):
+		if !f.reposOK {
+			return nil, errors.New(`table "ZABAPGIT" is unknown`)
+		}
+		var types, keys []string
+		for i := range f.repos {
+			types = append(types, "REPO")
+			keys = append(keys, fmt.Sprintf("00000000000%d", i+1))
+		}
+		return []fakeCol{{"TYPE", types}, {"VALUE", keys}, {"DATA_STR", f.repos}}, nil
+	case strings.Contains(low, "from seoclass"):
+		if f.seo {
+			return []fakeCol{{"CLSNAME", []string{"ZCL_ABAPGIT_REPO_SRV"}}}, nil
+		}
+		return []fakeCol{{"CLSNAME", nil}}, nil
+	case strings.Contains(low, "from tdevc"):
+		if p, ok := f.parents[lits[0]]; ok {
+			return []fakeCol{{"PARENTCL", []string{p}}}, nil
+		}
+		return []fakeCol{{"PARENTCL", nil}}, nil
+	case strings.Contains(low, "from tadir") && strings.Contains(low, "obj_name in"):
+		var objs, names, pkgs []string
+		for _, n := range lits[1:] {
+			for k, pkg := range f.tadir {
+				if typ, name, _ := strings.Cut(k, " "); name == n {
+					objs, names, pkgs = append(objs, typ), append(names, name), append(pkgs, pkg)
+				}
+			}
+		}
+		return []fakeCol{{"OBJECT", objs}, {"OBJ_NAME", names}, {"DEVCLASS", pkgs}}, nil
+	case strings.Contains(low, "from tadir"):
+		if pkg, ok := f.tadir[lits[1]+" "+lits[2]]; ok {
+			return []fakeCol{{"DEVCLASS", []string{pkg}}}, nil
+		}
+		return []fakeCol{{"DEVCLASS", nil}}, nil
+	}
+	return nil, fmt.Errorf("fake SAP: unexpected statement %s", sql)
+}
+
+var demoDestinations = []string{"$ZDEMO", "$ZDEMO_UI", "$ZDEMO_UTIL"}
+
+func TestPreflightAbapGitRepos(t *testing.T) {
+	cases := []struct {
+		name    string
+		fake    *fakeSAP
+		refusal string // "" when the install goes on
+	}{
+		{"no repositories", &fakeSAP{reposOK: true}, ""},
+		{"ZABAPGIT missing", &fakeSAP{reposOK: false}, ""},
+		{"offline on the target is reused", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO", strp("X"))}}, ""},
+		{"online on the target", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO", strp(""))}}, "$ZDEMO has an online repository"},
+		{"online on the target, no OFFLINE", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO", nil)}}, "$ZDEMO has an online repository"},
+		{"offline on a subpackage", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UI", strp("X"))}}, "$ZDEMO_UI, a subpackage the import writes into"},
+		{"online on a subpackage", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZDEMO_UTIL", nil)}}, "$ZDEMO_UTIL, a subpackage"},
+		{"on the parent", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZTOP", strp("X"))},
+			parents: map[string]string{"$ZDEMO": "$ZMID", "$ZMID": "$ZTOP", "$ZTOP": ""}}, "$ZDEMO belongs to the repository on $ZTOP"},
+		{"unrelated package", &fakeSAP{reposOK: true, repos: []string{repoXML("$ZOTHER", nil)},
+			parents: map[string]string{"$ZDEMO": "$ZMID"}}, ""},
+		{"garbage row skipped", &fakeSAP{reposOK: true, repos: []string{"<REPO>", repoXML("$ZDEMO", nil)}}, "$ZDEMO has an online repository"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := preflightAbapGitRepos(context.Background(), c.fake.query, demoDestinations)
+			if c.refusal == "" {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.refusal) {
+				t.Fatalf("want a refusal %q, got %v", c.refusal, err)
+			}
+		})
+	}
+}
+
+// The parent walk stops after 10 levels, at a cycle and where the target does
+// not exist yet.
+func TestPackageParents(t *testing.T) {
+	chain := map[string]string{}
+	prev := "$ZDEMO"
+	for i := 0; i < 15; i++ {
+		next := fmt.Sprintf("$ZP%02d", i)
+		chain[prev], prev = next, next
+	}
+	f := &fakeSAP{parents: chain}
+	parents, err := packageParents(context.Background(), f.query, "$ZDEMO")
+	if err != nil || len(parents) != 10 || len(f.queries) != 10 {
+		t.Fatalf("parents %v, %d queries, err %v; want 10 and 10", parents, len(f.queries), err)
+	}
+	f = &fakeSAP{parents: map[string]string{"$ZDEMO": "$ZA", "$ZA": "$ZDEMO"}}
+	if parents, _ := packageParents(context.Background(), f.query, "$ZDEMO"); len(parents) != 1 {
+		t.Fatalf("cycle: %v", parents)
+	}
+	f = &fakeSAP{}
+	if parents, _ := packageParents(context.Background(), f.query, "$ZDEMO"); len(parents) != 0 || len(f.queries) != 1 {
+		t.Fatalf("missing target: %v after %d queries", parents, len(f.queries))
+	}
+}
+
+// fakeADT is the HTTP side of fakeSAP: data preview statements are answered,
+// everything else is refused and recorded as a write.
+func fakeADT(f *fakeSAP, writes *[]string, mu *sync.Mutex) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-CSRF-Token", "TOKEN")
+		if r.Method == http.MethodPost && r.URL.Path == "/sap/bc/adt/datapreview/freestyle" {
+			body, _ := io.ReadAll(r.Body)
+			cols, err := f.answer(string(body))
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			_, _ = io.WriteString(w, previewXML(cols))
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			mu.Lock()
+			*writes = append(*writes, r.Method+" "+r.URL.Path)
+			mu.Unlock()
+		}
+		http.Error(w, "fake ADT rejects this", http.StatusServiceUnavailable)
+	}
+}
+
+func previewXML(cols []fakeCol) string {
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="utf-8"?><dataPreview:tableData xmlns:dataPreview="http://www.sap.com/adt/dataPreview">`)
+	for _, c := range cols {
+		b.WriteString(`<dataPreview:columns><dataPreview:metadata dataPreview:name="` + c.name + `" dataPreview:type="C" dataPreview:length="30"/><dataPreview:dataSet>`)
+		for _, d := range c.data {
+			b.WriteString(`<dataPreview:data>`)
+			_ = xml.EscapeText(&b, []byte(d))
+			b.WriteString(`</dataPreview:data>`)
+		}
+		b.WriteString(`</dataPreview:dataSet></dataPreview:columns>`)
+	}
+	b.WriteString(`</dataPreview:tableData>`)
+	return b.String()
+}
+
+// An online repository on the target is refused before the injector is
+// written: nothing but reads reaches SAP.
+func TestInstallAbapGitDevRefusesAnOnlineRepositoryBeforeWriting(t *testing.T) {
+	for name, repo := range map[string]string{
+		"online on the target":    repoXML("$ZDEMO", nil),
+		"offline on a subpackage": repoXML("$ZDEMO_UI", strp("X")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var mu sync.Mutex
+			var writes []string
+			f := &fakeSAP{reposOK: true, repos: []string{repo}}
+			_, err := runEnvOnlyCLIWith(t, fakeADT(f, &writes, &mu), nil,
+				"install", "abapgit", "--edition", "dev", "--package", "$ZDEMO")
+			if err == nil || !strings.Contains(err.Error(), "nothing done") {
+				t.Fatalf("want a repository refusal, got %v", err)
+			}
+			if len(writes) != 0 {
+				t.Fatalf("writes reached SAP before the refusal: %v", writes)
+			}
+		})
+	}
+}
+
+// A ZABAPGIT that cannot be read is only a warning: the install goes on to
+// write the injector (which the fake then refuses).
+func TestInstallAbapGitDevGoesOnWhenRepositoriesAreUnreadable(t *testing.T) {
+	var mu sync.Mutex
+	var writes []string
+	f := &fakeSAP{reposOK: false}
+	var err error
+	out := captureStderr(t, func() {
+		_, err = runEnvOnlyCLIWith(t, fakeADT(f, &writes, &mu), nil,
+			"install", "abapgit", "--edition", "dev", "--package", "$ZDEMO")
+	})
+	// The writer's first step reads the program, which the fake refuses.
+	if err == nil || !strings.Contains(err.Error(), "writing ZABAPGIT_INJECT") {
+		t.Fatalf("want the install to go on to writing the injector, got %v", err)
+	}
+	if !strings.Contains(out, "Warning: abapGit repositories not read") {
+		t.Fatalf("no warning in:\n%s", out)
+	}
+}
+
+// The dry run reads what SAP has and writes nothing.
+func TestInstallAbapGitDevDryRunOnlyReads(t *testing.T) {
+	var mu sync.Mutex
+	var writes []string
+	f := &fakeSAP{
+		reposOK: true,
+		repos:   []string{repoXML("$ZDEMO", nil)},
+		tadir: map[string]string{
+			"TABL ZABAPGIT":           "$TMP",
+			"INTF ZIF_APACK_MANIFEST": "$ZDEMO_OLD",
+			"CLAS ZCL_ABAPGIT_REPO":   "$ZDEMO_OLD",
+			"INTF ZIF_ABAPGIT_REPO":   "$ZDEMO_CORE",
+			"PROG ZCL_ABAPGIT_REPO":   "$ZDEMO_OLD", // same name, other type: not counted
+		},
+	}
+	var err error
+	out := captureStderr(t, func() {
+		_, err = runEnvOnlyCLIWith(t, fakeADT(f, &writes, &mu), nil,
+			"install", "abapgit", "--edition", "dev", "--package", "$ZDEMO", "--dry-run")
+	})
+	if err != nil {
+		t.Fatalf("dry run failed: %v\n%s", err, out)
+	}
+	if len(writes) != 0 {
+		t.Fatalf("the dry run sent writes: %v", writes)
+	}
+	for _, want := range []string{
+		"target package:   $ZDEMO",
+		"abapGit installed: no",
+		"repository on the target: online repository",
+		"REFUSED: $ZDEMO has an online repository",
+		"ZABAPGIT:          exists in $TMP",
+		"ZIF_APACK_MANIFEST: exists in $ZDEMO_OLD",
+		"in 2 packages ($ZDEMO_CORE, $ZDEMO_OLD)",
+		"Dry run - no changes made.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if !strings.Contains(out, "zip objects in TADIR: 2 of ") {
+		t.Errorf("want 2 zip objects counted in:\n%s", out)
+	}
+}
+
+func TestZipObjects(t *testing.T) {
+	data := repackZip(t, mustDevZip(t))
+	objs, err := zipObjects(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[zipObject]bool{}
+	for _, o := range objs {
+		if o.Type == "DEVC" || seen[o] {
+			t.Fatalf("unexpected %v", o)
+		}
+		seen[o] = true
+	}
+	if !seen[zipObject{"CLAS", "ZCL_ABAPGIT_REPO"}] || len(objs) < 500 {
+		t.Fatalf("%d objects, ZCL_ABAPGIT_REPO missing or too few", len(objs))
+	}
+}
