@@ -59,6 +59,7 @@ FORM inject.
   DATA lv_sha TYPE string.
   DATA lv_errors TYPE i.
   DATA lv_kept TYPE i.
+  DATA lv_risky TYPE i.
   DATA li_repo TYPE REF TO zif_abapgit_repo.
   DATA lv_reason TYPE string.
   DATA lx_error TYPE REF TO cx_root.
@@ -110,15 +111,26 @@ FORM inject.
 
       li_repo->set_files_remote( lt_files ).
       DATA(ls_checks) = li_repo->deserialize_checks( ).
-      " Add and update what the zip has; never delete what it lacks.
+      " Add and update what the zip has; never delete what it lacks. A move
+      " between packages or a change that loses table data is refused: the
+      " source package was never checked, and table data is not recoverable.
       LOOP AT ls_checks-overwrite ASSIGNING <ls_over>.
-        IF <ls_over>-action = zif_abapgit_objects=>c_deserialize_action-delete.
+        IF <ls_over>-action = zif_abapgit_objects=>c_deserialize_action-packmove
+            OR <ls_over>-action = zif_abapgit_objects=>c_deserialize_action-data_loss
+            OR <ls_over>-action = zif_abapgit_objects=>c_deserialize_action-delete_tabl_with_data.
+          lcl_inject_log=>log( |INJECT refused { <ls_over>-obj_type } { <ls_over>-obj_name } action { <ls_over>-action }| ).
+          lv_risky = lv_risky + 1.
+        ELSEIF <ls_over>-action = zif_abapgit_objects=>c_deserialize_action-delete.
           <ls_over>-decision = zif_abapgit_definitions=>c_no.
           lv_kept = lv_kept + 1.
         ELSE.
           <ls_over>-decision = zif_abapgit_definitions=>c_yes.
         ENDIF.
       ENDLOOP.
+      IF lv_risky > 0.
+        lcl_inject_log=>log( |INJECT ERROR { lv_risky } objects would move package or lose table data; nothing imported| ).
+        RETURN.
+      ENDIF.
       " An object of the zip that already lives in another package would be
       " overwritten there, outside the package the caller checked. Refuse the
       " whole import rather than write beyond it.

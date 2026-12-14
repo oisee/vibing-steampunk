@@ -50,12 +50,26 @@ func (c *Client) upsertBlueObject(ctx context.Context, bo blueObject, name, desc
 		return err
 	}
 
-	_, err := c.transport.Request(ctx, objectURL, &RequestOptions{
+	existing, err := c.transport.Request(ctx, objectURL, &RequestOptions{
 		Method: http.MethodGet,
 		Accept: "application/vnd.sap.adt.blues.v1+xml",
 	})
 	switch {
 	case err == nil:
+		// The object exists: it is written where it is, not in pkg, so its own
+		// package has to pass the allowlist. An unreadable package refuses.
+		if len(c.config.Safety.AllowedPackages) > 0 {
+			current := ""
+			if existing != nil {
+				current = packageRefOf(existing.Body)
+			}
+			if current == "" {
+				return fmt.Errorf("%s %s exists, but its package could not be read; refusing the write", bo.label, name)
+			}
+			if err := c.checkPackageSafety(current); err != nil {
+				return err
+			}
+		}
 	case IsNotFoundError(err):
 		if err = c.checkSafety(OpCreate, bo.opName); err != nil {
 			return err

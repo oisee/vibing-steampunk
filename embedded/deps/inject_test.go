@@ -165,6 +165,25 @@ func TestBuildInjectorPayloadRoundTrips(t *testing.T) {
 			t.Error("files are handed to the repository before its package is checked")
 		}
 	}
+	// A package move or a change that loses table data refuses the import.
+	for _, action := range []string{"packmove", "data_loss", "delete_tabl_with_data"} {
+		if !strings.Contains(main.Source, "<ls_over>-action = zif_abapgit_objects=>c_deserialize_action-"+action+"\n") &&
+			!strings.Contains(main.Source, "<ls_over>-action = zif_abapgit_objects=>c_deserialize_action-"+action+".") {
+			t.Errorf("injector does not refuse the %s action", action)
+		}
+	}
+	if at := strings.Index(main.Source, "IF lv_risky > 0."); at < 0 {
+		t.Error("injector does not stop on a package move or data loss")
+	} else {
+		block := main.Source[at:]
+		block = block[:strings.Index(block, "ENDIF.")]
+		if !strings.Contains(block, "INJECT ERROR") || !strings.Contains(block, "RETURN.") {
+			t.Errorf("risky-action refusal does not log an error and return:\n%s", block)
+		}
+		if at > strings.Index(main.Source, "li_repo->deserialize(") {
+			t.Error("deserialize runs before the risky-action refusal")
+		}
+	}
 	// The three approvals: overwrite entries, requirements, dependencies.
 	if n := strings.Count(main.Source, "decision = zif_abapgit_definitions=>c_yes"); n != 3 {
 		t.Errorf("injector approves %d check groups, want 3 (a package warning approved?)", n)
