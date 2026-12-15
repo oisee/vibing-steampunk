@@ -2,6 +2,7 @@ package osd
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 // with ESRCH instead of reaching whatever holds the PID next.
 func TestPidfdSignalAfterExitFails(t *testing.T) {
 	cmd, sleep, done := startSleep(t)
-	fd, err := openVerified(cmd.Process.Pid, sleep)
+	fd, err := openVerified(cmd.Process.Pid, sleep, startOf(t, cmd.Process.Pid))
 	if errors.Is(err, ErrNoPidfd) {
 		t.Skip(err)
 	}
@@ -34,14 +35,32 @@ func TestPidfdSignalAfterExitFails(t *testing.T) {
 	}
 }
 
+// A stale record (same exec path, a different start time: a later process
+// started from the same staged binary) is refused while the pidfd is held,
+// and nothing is signalled. A record without a start time is refused too.
+func TestStopRefusesAStaleRecord(t *testing.T) {
+	cmd, sleep, done := startSleep(t)
+	pid := cmd.Process.Pid
+	for rec, why := range map[string]string{startOf(t, pid) + "1": "reused", "": "no process start time"} {
+		if err := Stop(pid, sleep, rec, time.Second); !errors.Is(err, ErrNotOSD) || !strings.Contains(err.Error(), why) {
+			t.Fatalf("record %q: want ErrNotOSD saying %q, got %v", rec, why, err)
+		}
+	}
+	select {
+	case <-done:
+		t.Fatal("a stale record stopped the process")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
 // openVerified refuses a live process that is not the binary, and Stop ends
 // the one that is, through its pidfd.
 func TestStopThroughPidfd(t *testing.T) {
 	cmd, sleep, done := startSleep(t)
-	if _, err := openVerified(cmd.Process.Pid, "/nonexistent/osd-linux-x64"); !errors.Is(err, ErrNotOSD) {
+	if _, err := openVerified(cmd.Process.Pid, "/nonexistent/osd-linux-x64", startOf(t, cmd.Process.Pid)); !errors.Is(err, ErrNotOSD) {
 		t.Fatalf("want ErrNotOSD, got %v", err)
 	}
-	if err := Stop(cmd.Process.Pid, sleep, "", 5*time.Second); err != nil {
+	if err := Stop(cmd.Process.Pid, sleep, startOf(t, cmd.Process.Pid), 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	select {

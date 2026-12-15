@@ -14,9 +14,6 @@ import (
 // again. A new process would need the same PID, the same executable path
 // and the same start second to be signalled.
 func Stop(pid int, binary, procStart string, grace time.Duration) error {
-	if procStart == "" {
-		return fmt.Errorf("%w: state.json has no process start time for pid %d; stop it yourself", ErrNotOSD, pid)
-	}
 	if err := guardSignal(pid, binary, procStart); err != nil {
 		return err
 	}

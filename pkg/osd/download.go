@@ -134,7 +134,9 @@ func Stage(src, want, parent string) (execPath, sum string, err error) {
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return "", "", err
 	}
-	runDir, err := os.MkdirTemp(parent, "run-")
+	// Unique per up: the time and vsp's PID in the name, plus MkdirTemp's
+	// random suffix, which also fails rather than reuse an existing name.
+	runDir, err := os.MkdirTemp(parent, fmt.Sprintf("run-%d-%d-", time.Now().UnixNano(), os.Getpid()))
 	if err != nil {
 		return "", "", err
 	}

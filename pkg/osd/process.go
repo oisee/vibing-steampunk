@@ -64,10 +64,15 @@ func canonical(p string) (string, error) {
 	return a, nil
 }
 
-// guardSignal is the check made immediately before each signal where no
-// pidfd or handle pins the process (macOS, the BSDs): pid must still run
-// binary and still have the start time recorded at up.
+// guardSignal checks that pid still runs binary and still has the start time
+// recorded at up. Linux makes this check while holding the pidfd; macOS and
+// the BSDs, which have no pidfd, make it immediately before each signal. The
+// start time is what tells a stale record from a later process started from
+// the same exec path.
 func guardSignal(pid int, binary, procStart string) error {
+	if procStart == "" {
+		return fmt.Errorf("%w: state.json has no process start time for pid %d; stop it yourself", ErrNotOSD, pid)
+	}
 	if err := VerifyOSD(pid, binary); err != nil {
 		return err
 	}

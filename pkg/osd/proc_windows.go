@@ -56,13 +56,17 @@ func verifyProcess(pid int, want string) error {
 	return verifyHandle(h, pid, want)
 }
 
-// ProcStartTime is the process creation time (FILETIME, 100 ns ticks).
+// ProcStartTime is the process creation time, from GetProcessTimes.
 func ProcStartTime(pid int) (string, error) {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
 		return "", err
 	}
 	defer windows.CloseHandle(h)
+	return handleStartTime(h)
+}
+
+func handleStartTime(h windows.Handle) (string, error) {
 	var c, e, k, u windows.Filetime
 	if err := windows.GetProcessTimes(h, &c, &e, &k, &u); err != nil {
 		return "", err
@@ -72,10 +76,15 @@ func ProcStartTime(pid int) (string, error) {
 
 // Stop opens one handle (query, terminate, synchronize), verifies the image
 // through that handle, and terminates and waits on that same handle: a
-// handle names one process object, so a reused PID cannot be hit. procStart
-// is not needed here. A detached console process has no polite signal, so
-// this is TerminateProcess.
+// handle names one process object, so a reused PID cannot be hit. Through
+// the same handle the creation time must equal procStart, recorded at up, so
+// a stale record cannot stop a later process started from the same exec
+// path. A detached console process has no polite signal, so this is
+// TerminateProcess.
 func Stop(pid int, binary, procStart string, grace time.Duration) error {
+	if procStart == "" {
+		return fmt.Errorf("%w: state.json has no process start time for pid %d; stop it yourself", ErrNotOSD, pid)
+	}
 	want, err := canonical(binary)
 	if err != nil {
 		return err
@@ -87,6 +96,13 @@ func Stop(pid int, binary, procStart string, grace time.Duration) error {
 	defer windows.CloseHandle(h)
 	if err := verifyHandle(h, pid, want); err != nil {
 		return err
+	}
+	got, err := handleStartTime(h)
+	if err != nil {
+		return fmt.Errorf("%w: pid %d: start time: %v", ErrNotOSD, pid, err)
+	}
+	if got != procStart {
+		return fmt.Errorf("%w: pid %d started at %q, not %q: a stale record", ErrNotOSD, pid, got, procStart)
 	}
 	if err := windows.TerminateProcess(h, 1); err != nil {
 		return fmt.Errorf("osd: terminate %d: %w", pid, err)

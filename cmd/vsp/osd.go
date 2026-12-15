@@ -98,7 +98,7 @@ macOS and the BSDs have neither: the executable and the start time recorded
 at up are checked immediately before each signal. That narrows the PID-reuse
 race but does not close it.`,
 	Args: cobra.NoArgs,
-	RunE:  runOSDDown,
+	RunE: runOSDDown,
 }
 
 var osdEnvCmd = &cobra.Command{
