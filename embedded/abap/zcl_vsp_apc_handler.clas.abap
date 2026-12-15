@@ -20,15 +20,43 @@ CLASS zcl_vsp_apc_handler DEFINITION
     DATA mo_message_manager TYPE REF TO if_apc_wsp_message_manager.
     DATA mv_session_id TYPE string.
 
-    CLASS-DATA gt_services TYPE STANDARD TABLE OF REF TO zif_vsp_service WITH KEY table_line.
-    "! Set when two services claim one domain: the handler then refuses
-    "! every request, naming both classes, rather than pick one.
-    CLASS-DATA gv_services_error TYPE string.
+    TYPES:
+      BEGIN OF ty_service,
+        "! Read once, when the service is added.
+        domain  TYPE string,
+        builtin TYPE abap_bool,
+        service TYPE REF TO zif_vsp_service,
+      END OF ty_service,
+      BEGIN OF ty_skipped,
+        clsname TYPE string,
+        reason  TYPE string,
+      END OF ty_skipped,
+      BEGIN OF ty_duplicate,
+        domain  TYPE string,
+        message TYPE string,
+      END OF ty_duplicate.
+
+    CLASS-DATA gt_services TYPE STANDARD TABLE OF ty_service WITH EMPTY KEY.
+    "! Discovered classes that are not served, with the reason; the
+    "! welcome lists them.
+    CLASS-DATA gt_skipped TYPE STANDARD TABLE OF ty_skipped WITH EMPTY KEY.
+    "! Domains two discovered services claim: neither is served, and a
+    "! request to the domain answers DUPLICATE_DOMAIN, naming both classes.
+    CLASS-DATA gt_duplicates TYPE SORTED TABLE OF ty_duplicate WITH UNIQUE KEY domain.
 
     CLASS-METHODS discover_services.
 
     CLASS-METHODS add_service
-      IMPORTING io_service TYPE REF TO zif_vsp_service.
+      IMPORTING io_service TYPE REF TO zif_vsp_service
+                iv_builtin TYPE abap_bool.
+
+    CLASS-METHODS add_skipped
+      IMPORTING iv_class  TYPE csequence
+                iv_reason TYPE csequence.
+
+    CLASS-METHODS class_name
+      IMPORTING io_object      TYPE REF TO object
+      RETURNING VALUE(rv_name) TYPE string.
 
     METHODS parse_message
       IMPORTING iv_text           TYPE string
@@ -60,10 +88,10 @@ ENDCLASS.
 CLASS zcl_vsp_apc_handler IMPLEMENTATION.
 
   METHOD class_constructor.
-    add_service( NEW zcl_vsp_rfc_service( ) ).
-    add_service( NEW zcl_vsp_debug_service( ) ).
-    add_service( NEW zcl_vsp_amdp_service( ) ).
-    add_service( NEW zcl_vsp_report_service( ) ).
+    add_service( io_service = NEW zcl_vsp_rfc_service( ) iv_builtin = abap_true ).
+    add_service( io_service = NEW zcl_vsp_debug_service( ) iv_builtin = abap_true ).
+    add_service( io_service = NEW zcl_vsp_amdp_service( ) iv_builtin = abap_true ).
+    add_service( io_service = NEW zcl_vsp_report_service( ) iv_builtin = abap_true ).
     discover_services( ).
   ENDMETHOD.
 
@@ -75,10 +103,41 @@ CLASS zcl_vsp_apc_handler IMPLEMENTATION.
     " activate and run without any of them; a domain that is missing answers
     " UNKNOWN_DOMAIN.
     "
-    " Only an active class named ZCL_VSP_*_SERVICE that implements
-    " ZIF_VSP_SERVICE is taken, so an arbitrary class cannot put itself on
-    " the WebSocket.
+    " A service's constructor runs in every user's APC session, so a class
+    " is taken only when it is an active ZCL_VSP_*_SERVICE implementing
+    " ZIF_VSP_SERVICE AND it lives in the handler's own package (where vsp
+    " install put ZADT_VSP, under whatever name) or in a package listed in
+    " TVARVC ZVSP_SERVICE_PACKAGES (selection option, sign I, option EQ,
+    " maintained in STVARV). A class of the right name elsewhere is skipped
+    " before its constructor runs.
+    DATA lt_packages TYPE RANGE OF devclass.
+    DATA lv_package TYPE devclass.
     DATA lo_service TYPE REF TO zif_vsp_service.
+
+    SELECT SINGLE devclass FROM tadir
+      WHERE pgmid    = 'R3TR'
+        AND object   = 'CLAS'
+        AND obj_name = 'ZCL_VSP_APC_HANDLER'
+      INTO @lv_package.
+    IF sy-subrc = 0.
+      APPEND VALUE #( sign = 'I' option = 'EQ' low = lv_package ) TO lt_packages.
+    ENDIF.
+
+    SELECT low FROM tvarvc
+      WHERE name = 'ZVSP_SERVICE_PACKAGES'
+        AND type = 'S'
+        AND sign = 'I'
+        AND opti = 'EQ'
+      INTO TABLE @DATA(lt_listed).
+    LOOP AT lt_listed INTO DATA(ls_listed) WHERE low IS NOT INITIAL.
+      APPEND VALUE #( sign = 'I' option = 'EQ' low = to_upper( ls_listed-low ) ) TO lt_packages.
+    ENDLOOP.
+
+    " An empty range matches every package: with no package known, nothing
+    " is discovered.
+    IF lt_packages IS INITIAL.
+      RETURN.
+    ENDIF.
 
     SELECT clsname FROM seometarel
       WHERE refclsname = 'ZIF_VSP_SERVICE'
@@ -94,29 +153,77 @@ CLASS zcl_vsp_apc_handler IMPLEMENTATION.
           OR 'ZCL_VSP_AMDP_SERVICE' OR 'ZCL_VSP_REPORT_SERVICE'.
           CONTINUE.
       ENDCASE.
+
+      CLEAR lv_package.
+      SELECT SINGLE devclass FROM tadir
+        WHERE pgmid    = 'R3TR'
+          AND object   = 'CLAS'
+          AND obj_name = @ls_class-clsname
+        INTO @lv_package.
+      IF lv_package NOT IN lt_packages.
+        add_skipped( iv_class  = ls_class-clsname
+                     iv_reason = |package '{ lv_package }' is neither the handler's nor | &&
+                                 |listed in TVARVC ZVSP_SERVICE_PACKAGES| ).
+        CONTINUE.
+      ENDIF.
+
+      " Whatever the constructor or get_domain( ) raises skips this class
+      " only. A class with a syntax error still dumps: that cannot be caught.
       TRY.
           CREATE OBJECT lo_service TYPE (ls_class-clsname).
-          add_service( lo_service ).
-        CATCH cx_sy_create_object_error ##NO_HANDLER.
+          add_service( io_service = lo_service iv_builtin = abap_false ).
+        CATCH cx_root INTO DATA(lx_error).
+          add_skipped( iv_class = ls_class-clsname iv_reason = lx_error->get_text( ) ).
       ENDTRY.
     ENDLOOP.
   ENDMETHOD.
 
   METHOD add_service.
-    " Two services on one domain are an installation error. Neither wins:
-    " which one did would depend on class names, and nobody would notice.
     DATA(lv_domain) = io_service->get_domain( ).
-    LOOP AT gt_services INTO DATA(lo_known).
-      IF lo_known->get_domain( ) = lv_domain.
-        DATA(lv_entry) = |domain '{ lv_domain }' is served by both {
-          replace( val = cl_abap_classdescr=>get_class_name( lo_known ) sub = '\CLASS=' with = `` ) } and {
-          replace( val = cl_abap_classdescr=>get_class_name( io_service ) sub = '\CLASS=' with = `` ) }|.
-        gv_services_error = COND #( WHEN gv_services_error IS INITIAL THEN lv_entry
-                                    ELSE |{ gv_services_error }; { lv_entry }| ).
-        RETURN.
-      ENDIF.
-    ENDLOOP.
-    APPEND io_service TO gt_services.
+    DATA(lv_class) = class_name( io_service ).
+
+    " 'system' is the handler's own domain.
+    IF lv_domain = 'system' AND iv_builtin = abap_false.
+      add_skipped( iv_class = lv_class iv_reason = |domain 'system' is the handler's own| ).
+      RETURN.
+    ENDIF.
+
+    " A third claim on a domain that is already refused joins the record.
+    READ TABLE gt_duplicates ASSIGNING FIELD-SYMBOL(<ls_duplicate>) WITH TABLE KEY domain = lv_domain.
+    IF sy-subrc = 0.
+      <ls_duplicate>-message = |{ <ls_duplicate>-message } and { lv_class }|.
+      RETURN.
+    ENDIF.
+
+    READ TABLE gt_services INTO DATA(ls_known) WITH KEY domain = lv_domain.
+    IF sy-subrc <> 0.
+      APPEND VALUE #( domain = lv_domain builtin = iv_builtin service = io_service ) TO gt_services.
+      RETURN.
+    ENDIF.
+
+    " A built-in service keeps its domain; the class claiming it is skipped.
+    IF ls_known-builtin = abap_true.
+      add_skipped( iv_class  = lv_class
+                   iv_reason = |domain '{ lv_domain }' belongs to the built-in { class_name( ls_known-service ) }| ).
+      RETURN.
+    ENDIF.
+
+    " Two discovered services on one domain: neither wins, since which one
+    " did would depend on class names and nobody would notice. The domain is
+    " taken out; every other domain is still served.
+    DELETE gt_services WHERE domain = lv_domain.
+    INSERT VALUE #( domain  = lv_domain
+                    message = |domain '{ lv_domain }' is served by both | &&
+                              |{ class_name( ls_known-service ) } and { lv_class }| )
+      INTO TABLE gt_duplicates.
+  ENDMETHOD.
+
+  METHOD add_skipped.
+    APPEND VALUE #( clsname = iv_class reason = iv_reason ) TO gt_skipped.
+  ENDMETHOD.
+
+  METHOD class_name.
+    rv_name = replace( val = cl_abap_classdescr=>get_class_name( io_object ) sub = '\CLASS=' with = `` ).
   ENDMETHOD.
 
   METHOD if_apc_wsp_extension~on_start.
@@ -161,8 +268,20 @@ CLASS zcl_vsp_apc_handler IMPLEMENTATION.
     ENDTRY.
 
     DATA lt_domains TYPE string_table.
-    LOOP AT gt_services INTO DATA(lo_service).
-      APPEND |"{ lo_service->get_domain( ) }"| TO lt_domains.
+    LOOP AT gt_services INTO DATA(ls_service).
+      APPEND |"{ zcl_vsp_utils=>escape_json( ls_service-domain ) }"| TO lt_domains.
+    ENDLOOP.
+    DATA lt_skipped TYPE string_table.
+    LOOP AT gt_skipped INTO DATA(ls_skipped).
+      APPEND zcl_vsp_utils=>json_obj( zcl_vsp_utils=>json_join( VALUE #(
+        ( zcl_vsp_utils=>json_str( iv_key = 'class' iv_value = ls_skipped-clsname ) )
+        ( zcl_vsp_utils=>json_str( iv_key = 'reason' iv_value = ls_skipped-reason ) ) ) ) ) TO lt_skipped.
+    ENDLOOP.
+    DATA lt_duplicates TYPE string_table.
+    LOOP AT gt_duplicates INTO DATA(ls_duplicate).
+      APPEND zcl_vsp_utils=>json_obj( zcl_vsp_utils=>json_join( VALUE #(
+        ( zcl_vsp_utils=>json_str( iv_key = 'domain' iv_value = ls_duplicate-domain ) )
+        ( zcl_vsp_utils=>json_str( iv_key = 'message' iv_value = ls_duplicate-message ) ) ) ) ) TO lt_duplicates.
     ENDLOOP.
 
     DATA(lv_data) = zcl_vsp_utils=>json_obj( zcl_vsp_utils=>json_join( VALUE #(
@@ -171,12 +290,9 @@ CLASS zcl_vsp_apc_handler IMPLEMENTATION.
       ( |"domains":{ zcl_vsp_utils=>json_arr( zcl_vsp_utils=>json_join( lt_domains ) ) }| )
       ( zcl_vsp_utils=>json_bool( iv_key = 'push' iv_value = lv_push ) )
       ( zcl_vsp_utils=>json_bool( iv_key = 'git_push' iv_value = lv_git_push ) )
+      ( |"skipped":{ zcl_vsp_utils=>json_arr( zcl_vsp_utils=>json_join( lt_skipped ) ) }| )
+      ( |"duplicate_domains":{ zcl_vsp_utils=>json_arr( zcl_vsp_utils=>json_join( lt_duplicates ) ) }| )
     ) ) ).
-
-    IF gv_services_error IS NOT INITIAL.
-      send_error( iv_id = 'welcome' iv_code = 'DUPLICATE_DOMAIN' iv_message = gv_services_error ).
-      RETURN.
-    ENDIF.
 
     send_response( VALUE #(
       id      = 'welcome'
@@ -204,8 +320,12 @@ CLASS zcl_vsp_apc_handler IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD if_apc_wsp_extension~on_close.
-    LOOP AT gt_services INTO DATA(lo_service).
-      lo_service->on_disconnect( mv_session_id ).
+    LOOP AT gt_services INTO DATA(ls_service).
+      TRY.
+          ls_service-service->on_disconnect( mv_session_id ).
+        CATCH cx_root ##CATCH_ALL ##NO_HANDLER.
+          " One service's cleanup failing must not stop the others'.
+      ENDTRY.
     ENDLOOP.
   ENDMETHOD.
 
@@ -304,15 +424,6 @@ CLASS zcl_vsp_apc_handler IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD route_message.
-    IF gv_services_error IS NOT INITIAL.
-      rs_response = zcl_vsp_utils=>build_error(
-        iv_id      = is_message-id
-        iv_code    = 'DUPLICATE_DOMAIN'
-        iv_message = |ZADT_VSP is misinstalled: { gv_services_error }|
-      ).
-      RETURN.
-    ENDIF.
-
     IF is_message-domain = 'system'.
       CASE is_message-action.
         WHEN 'ping'.
@@ -324,10 +435,20 @@ CLASS zcl_vsp_apc_handler IMPLEMENTATION.
       ENDCASE.
     ENDIF.
 
-    LOOP AT gt_services INTO DATA(lo_service).
-      IF lo_service->get_domain( ) = is_message-domain.
+    READ TABLE gt_duplicates INTO DATA(ls_duplicate) WITH TABLE KEY domain = is_message-domain.
+    IF sy-subrc = 0.
+      rs_response = zcl_vsp_utils=>build_error(
+        iv_id      = is_message-id
+        iv_code    = 'DUPLICATE_DOMAIN'
+        iv_message = |ZADT_VSP is misinstalled: { ls_duplicate-message }|
+      ).
+      RETURN.
+    ENDIF.
+
+    LOOP AT gt_services INTO DATA(ls_service).
+      IF ls_service-domain = is_message-domain.
         TRY.
-            rs_response = lo_service->handle_message(
+            rs_response = ls_service-service->handle_message(
               iv_session_id = mv_session_id
               is_message    = is_message
             ).

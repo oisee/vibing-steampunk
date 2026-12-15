@@ -55,10 +55,27 @@ The WebSocket handler enables **stateful operations** not available through stan
 
 **Services are discovered.** Besides the RFC, debug, AMDP and report services,
 `ZCL_VSP_APC_HANDLER` serves every active class named `ZCL_VSP_*_SERVICE` that
-implements `ZIF_VSP_SERVICE`, whatever package it is in. A service of your own
-(an extension's) is installed by deploying such a class; the handler needs no
-change. Two services on one domain are refused: the welcome answers
-`DUPLICATE_DOMAIN` and every request fails, naming both classes.
+implements `ZIF_VSP_SERVICE` and lives in an allowed package:
+
+- the handler's own package (where `vsp install` put ZADT_VSP), and
+- each package listed in TVARVC variable `ZVSP_SERVICE_PACKAGES`
+  (selection option, sign `I`, option `EQ`; maintain it in STVARV).
+
+A service's constructor runs in every user's APC session, so a class of the
+right name in any other package is skipped before it is created. A service of
+your own (an extension's) is installed by deploying such a class and listing
+its package; the handler needs no change.
+
+The welcome lists what was not served:
+
+- `skipped`: classes outside the allowed packages, and classes whose
+  constructor or `get_domain( )` raised. One bad service does not take the
+  others down. A class with a syntax error still dumps the handler, which
+  cannot be caught: fix or delete that class.
+- `duplicate_domains`: a domain two discovered services claim. Neither is
+  served; a request to that domain answers `DUPLICATE_DOMAIN`, naming both
+  classes, and every other domain keeps working. A class claiming a built-in
+  service's domain is skipped, and the built-in one keeps it.
 
 ### Deployment
 
