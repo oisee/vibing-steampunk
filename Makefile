@@ -184,13 +184,7 @@ check-deps: ## Report what the embedded archive holds, and refuse an empty one
 
 refresh-deps: ## Refresh embedded ZIPs from SAP — prefer fetch-deps, which is reproducible
 	@echo "Refreshing embedded dependencies from SAP system '$(SAP_SYSTEM)'..."
-	@if ./build/vsp -s $(SAP_SYSTEM) export '$$ZGIT' -o embedded/deps/abapgit-full.zip.tmp 2>/dev/null; then \
-		mv embedded/deps/abapgit-full.zip.tmp embedded/deps/abapgit-full.zip; \
-		echo "  abapgit-full.zip: updated"; \
-	else \
-		rm -f embedded/deps/abapgit-full.zip.tmp; \
-		echo "  abapgit-full.zip: kept existing (SAP export failed)"; \
-	fi
+	@echo "  abapgit-full.zip: not refreshed from SAP; it is the upstream developer version (make fetch-deps)"
 	@if ./build/vsp -s $(SAP_SYSTEM) export 'ZABAPGIT' -o embedded/deps/abapgit-standalone.zip.tmp 2>/dev/null; then \
 		mv embedded/deps/abapgit-standalone.zip.tmp embedded/deps/abapgit-standalone.zip; \
 		echo "  abapgit-standalone.zip: updated"; \
@@ -220,6 +214,18 @@ release-dist: ## Build + verify the 6 release assets for TAG into dist/ (what CI
 # GOPATH is a Go environment value, not a make variable: left as $(GOPATH) it
 # expanded to nothing and this target installed to /bin.
 GOPATH_BIN=$(shell go env GOPATH)/bin
+
+OSD_HANA_TARGETS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
+osd-hana-dump: ## Build the HANA dumper sidecar for its five targets into dist/osd-hana-dump/<os>-<arch>/, with SHA256SUMS
+	@rm -rf dist/osd-hana-dump && mkdir -p dist/osd-hana-dump
+	@for t in $(OSD_HANA_TARGETS); do \
+		os=$${t%/*}; arch=$${t#*/}; ext=; [ $$os = windows ] && ext=.exe; \
+		d=dist/osd-hana-dump/$$os-$$arch; mkdir -p $$d; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath \
+			-ldflags "-s -w -X main.version=$(VERSION) -X main.commit=$$(git rev-parse HEAD)" \
+			-o $$d/osd-hana-dump$$ext ./cmd/osd-hana-dump || exit 1; \
+	done
+	@cd dist/osd-hana-dump && find . -type f -name 'osd-hana-dump*' | sort | xargs sha256sum > SHA256SUMS && cat SHA256SUMS
 
 install: ## Install the binary to GOPATH/bin
 	@mkdir -p $(GOPATH_BIN)

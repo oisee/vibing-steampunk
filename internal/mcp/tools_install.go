@@ -34,7 +34,7 @@ func (s *Server) registerInstallTools(shouldRegister func(string) bool) {
 			mcp.WithDescription("Deploy objects from an embedded abapGit-format ZIP to a SAP package. Uses ADT native deployment (PROG, CLAS, INTF, DDLS, BDEF, SRVD). For full 158 object type support, install ZADT_VSP first."),
 			mcp.WithString("source",
 				mcp.Required(),
-				mcp.Description("Embedded dependency name: 'abapgit-standalone' (single ZABAPGIT program) or 'abapgit-full' (564 objects - full developer edition)"),
+				mcp.Description("Embedded dependency name: 'abapgit-standalone' (single ZABAPGIT program). The abapGit developer version is not deployed here; it is installed with the CLI: vsp install abapgit --edition dev"),
 			),
 			mcp.WithString("package",
 				mcp.Required(),

@@ -12,6 +12,37 @@ two worktrees, which is why it says so.
 > hostnames, usernames, transport IDs or customer packages. Operational detail
 > with real identifiers belongs under `.local/` or `.private/`.
 
+
+## State — 2026-12-13
+
+The board below was last rewritten in mid-September, and much of it has landed
+since. Until it is pruned, this section is the current picture. GitHub
+issues and PRs are the source of truth for each item.
+
+**Landed on 2026-12-13:**
+- #443: the kernel release now comes from the RFC probe, not CVERS (fixes #441).
+- #445: DDLX through GetSource and WriteSource (from #294, closes #74).
+- #446: 16 contributor and maintenance PRs.
+- #449: 4 more, including mcp-go 1.3, the 403 kept after a failed refresh, and RunClass.
+- #450: a source PUT whose answer was lost is confirmed by a stateful read-back (#444), and deploy_from_file keeps its description (#434).
+- #451: `git delete-objects --expect-version`, `--delete-repo` with no objects, and a list of the zip objects that were not created.
+- open-rfc-go#17: logon on kernels 9.16 and 7.93, unblocking #442 once a tag is cut.
+
+**Open, in review:**
+- #452 (draft): the core gate is hardened. Request bodies are XML-escaped, a function module's group is checked, and gated URLs with dot segments are refused.
+- The extension API (#340, #341) is reworked so that raw ADT is read-only and writes go through typed core methods. It goes after #452.
+- #448 (draft): an explicit DATA_LOSS override for abapGit import (#355). It needs a live test.
+- #447 (draft): RunReport as an XBP job with ALV capture (#293, with review fixes). It needs a live test, including a `vsp debug` breakpoint.
+- Four gate PRs are waiting for a second-family review: #392, #429, #406 and #383.
+
+**Next:**
+- The ZADT_VSP PRs (#395, #401, #369, #360) go out together behind one live reinstall.
+- Write the issues found tonight:
+  - the built-in `rfc op=call` passes wrapper FMs (XBP steps, CALL_TRANSACTION, RPY_PROGRAM_INSERT) that its denylist doesn't catch;
+  - MCP deploy_zip drops a class's test includes;
+  - the built-in Activate has no package check;
+  - `git delete-objects` can't delete SHLP, VIEW and STOB or clean up orphaned TADIR rows.
+
 ---
 
 > **Start here for the graph:** [contexts/2026-08-24-graph-handoff.md](../contexts/2026-08-24-graph-handoff.md)

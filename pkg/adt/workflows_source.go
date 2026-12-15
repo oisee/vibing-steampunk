@@ -35,6 +35,7 @@ type GetSourceOptions struct {
 //   - FUNC: Function modules (name = function module name, parent = function group name)
 //   - FUGR: Function groups (name = function group name)
 //   - INCL: Includes (name = include name)
+//   - DDLX: CDS metadata extensions (name = extension name)
 //   - DDLS: CDS DDL sources (name = DDL source name)
 //   - VIEW: DDIC database views (name = view name) - classic SE11 views
 //   - BDEF: Behavior Definitions (name = BDEF name) - RAP behavior implementation
@@ -97,6 +98,9 @@ func (c *Client) GetSource(ctx context.Context, objectType, name string, opts *G
 	case "INCL":
 		return c.GetInclude(ctx, name)
 
+	case "DDLX":
+		return c.GetDDLX(ctx, name)
+
 	case "DDLS":
 		return c.GetDDLS(ctx, name)
 
@@ -140,7 +144,7 @@ func (c *Client) GetSource(ctx context.Context, objectType, name string, opts *G
 		return c.GetEnhancement(ctx, name)
 
 	default:
-		return "", fmt.Errorf("unsupported object type: %s (supported: PROG, CLAS, INTF, FUNC, FUGR, INCL, DDLS, VIEW, BDEF, SRVD, SRVB, MSAG, ENHO)", objectType)
+		return "", fmt.Errorf("unsupported object type: %s (supported: PROG, CLAS, INTF, FUNC, FUGR, INCL, DDLS, DDLX, VIEW, BDEF, SRVD, SRVB, MSAG, ENHO)", objectType)
 	}
 }
 
@@ -328,10 +332,10 @@ func (c *Client) WriteSource(ctx context.Context, objectType, name, source strin
 
 	// Validate object type
 	switch objectType {
-	case "PROG", "CLAS", "INTF", "INCL", "DDLS", "BDEF", "SRVD", "SRVB", "TABL":
+	case "PROG", "CLAS", "INTF", "INCL", "DDLS", "DDLX", "BDEF", "SRVD", "SRVB", "TABL":
 		// Supported types
 	default:
-		result.Message = fmt.Sprintf("Unsupported object type: %s (supported: PROG, CLAS, INTF, FUNC, INCL, DDLS, BDEF, SRVD, SRVB, TABL)", objectType)
+		result.Message = fmt.Sprintf("Unsupported object type: %s (supported: PROG, CLAS, INTF, FUNC, INCL, DDLS, DDLX, BDEF, SRVD, SRVB, TABL)", objectType)
 		return result, nil
 	}
 
@@ -394,6 +398,8 @@ func (c *Client) WriteSource(ctx context.Context, objectType, name, source strin
 			_, probeErr = c.GetInterface(ctx, name)
 		case "INCL":
 			_, probeErr = c.GetInclude(ctx, name)
+		case "DDLX":
+			_, probeErr = c.GetDDLX(ctx, name)
 		case "DDLS":
 			_, probeErr = c.GetDDLS(ctx, name)
 		case "BDEF":
@@ -514,6 +520,8 @@ func writeSourceUpdateObjectURL(objectType, name string) (string, bool) {
 		return fmt.Sprintf("/sap/bc/adt/oo/interfaces/%s", url.PathEscape(name)), true
 	case "INCL":
 		return fmt.Sprintf("/sap/bc/adt/programs/includes/%s", url.PathEscape(name)), true
+	case "DDLX":
+		return GetObjectURL(ObjectTypeDDLX, name, ""), true
 	case "DDLS":
 		return GetObjectURL(ObjectTypeDDLS, name, ""), true
 	case "BDEF":
@@ -571,6 +579,12 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 		ObjectName: name,
 		Mode:       "created",
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	// Validate required fields for create
 	if opts.Package == "" {
@@ -719,7 +733,7 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 		defer held.releaseOnReturn(ctx, &result.Message)
 
 		// Update source
-		err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, opts.Transport)
+		err = c.updateSourceAndRecord(ctx, sourceURL, source, lock.LockHandle, opts.Transport, &recovered)
 		if err != nil {
 			result.Message = fmt.Sprintf("Failed to update source: %v", err)
 			return result, nil
@@ -750,11 +764,14 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 
 		return result, nil
 
-	case "DDLS", "BDEF", "SRVD":
+	case "DDLS", "DDLX", "BDEF", "SRVD":
 		// Get object type and URL
 		var objType CreatableObjectType
 		var objectURL string
 		switch objectType {
+		case "DDLX":
+			objType = ObjectTypeDDLX
+			objectURL = GetObjectURL(ObjectTypeDDLX, name, "")
 		case "DDLS":
 			objType = ObjectTypeDDLS
 			objectURL = GetObjectURL(ObjectTypeDDLS, name, "")
@@ -814,7 +831,7 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 			defer held.releaseOnReturn(ctx, &result.Message)
 
 			// Update source
-			err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, opts.Transport)
+			err = c.updateSourceAndRecord(ctx, sourceURL, source, lock.LockHandle, opts.Transport, &recovered)
 			if err != nil {
 				result.Message = fmt.Sprintf("Failed to update BDEF source: %v", err)
 				return result, nil
@@ -872,7 +889,7 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 		defer held.releaseOnReturn(ctx, &result.Message)
 
 		// Update source
-		err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, opts.Transport)
+		err = c.updateSourceAndRecord(ctx, sourceURL, source, lock.LockHandle, opts.Transport, &recovered)
 		if err != nil {
 			result.Message = fmt.Sprintf("Failed to update source: %v", err)
 			return result, nil
@@ -993,6 +1010,12 @@ func (c *Client) writeSourceUpdate(ctx context.Context, objectType, name, source
 		ObjectName: name,
 		Mode:       "updated",
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	// Use existing Write* workflows
 	switch objectType {
@@ -1188,7 +1211,7 @@ func (c *Client) writeSourceUpdate(ctx context.Context, objectType, name, source
 		result.Transport, result.TransportNote = transport, trNote
 
 		// Update
-		err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, transport)
+		err = c.updateSourceAndRecord(ctx, sourceURL, source, lock.LockHandle, transport, &recovered)
 		if err != nil {
 			result.Message = fmt.Sprintf("Failed to update source: %v", err)
 			return result, nil
@@ -1219,10 +1242,12 @@ func (c *Client) writeSourceUpdate(ctx context.Context, objectType, name, source
 
 		return result, nil
 
-	case "DDLS", "BDEF", "SRVD", "TABL":
+	case "DDLS", "DDLX", "BDEF", "SRVD", "TABL":
 		// Get object URL
 		var objectURL string
 		switch objectType {
+		case "DDLX":
+			objectURL = GetObjectURL(ObjectTypeDDLX, name, "")
 		case "DDLS":
 			objectURL = GetObjectURL(ObjectTypeDDLS, name, "")
 		case "BDEF":
@@ -1291,7 +1316,7 @@ func (c *Client) writeSourceUpdate(ctx context.Context, objectType, name, source
 		result.Transport, result.TransportNote = transport, trNote
 
 		// Update
-		err = c.UpdateSource(ctx, sourceURL, source, lock.LockHandle, transport)
+		err = c.updateSourceAndRecord(ctx, sourceURL, source, lock.LockHandle, transport, &recovered)
 		if err != nil {
 			result.Message = fmt.Sprintf("Failed to update source: %v", err)
 			return result, nil
@@ -1337,6 +1362,12 @@ func (c *Client) writeClassMethodUpdate(ctx context.Context, className, methodNa
 		Method:     strings.ToUpper(methodName),
 		Mode:       "updated",
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	className = strings.ToUpper(className)
 	methodName = strings.ToUpper(methodName)
@@ -1448,7 +1479,7 @@ func (c *Client) writeClassMethodUpdate(ctx context.Context, className, methodNa
 
 	// Update
 	sourceURL := objectURL + "/source/main"
-	err = c.UpdateSource(ctx, sourceURL, newSource, lock.LockHandle, transport)
+	err = c.updateSourceAndRecord(ctx, sourceURL, newSource, lock.LockHandle, transport, &recovered)
 	if err != nil {
 		result.Message = fmt.Sprintf("Failed to update class source: %v", err)
 		return result, nil

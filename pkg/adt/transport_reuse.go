@@ -30,3 +30,13 @@ func (c *Client) resolveWriteTransport(supplied, lockCorrNr, opName string) (str
 	}
 	return lockCorrNr, nil
 }
+
+// ResolveLockTransport is resolveWriteTransport for callers outside this
+// package (the MCP deploy handlers) that drive LOCK -> write -> UNLOCK by
+// hand. Given the request the caller named (or "") and the CorrNr the LOCK
+// returned, it gives the request the writes must carry, after running the
+// transportable-edit policy on it. A refusal means nothing may be written
+// under the lock; the caller must unlock.
+func (c *Client) ResolveLockTransport(supplied, lockCorrNr, opName string) (string, error) {
+	return c.resolveWriteTransport(supplied, lockCorrNr, opName)
+}

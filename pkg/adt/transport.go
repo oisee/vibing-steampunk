@@ -190,7 +190,7 @@ func (c *Client) GetTransportInfo(ctx context.Context, objectURL string, devClas
       <URI>%s</URI>
     </DATA>
   </asx:values>
-</asx:abap>`, devClass, objectURL)
+</asx:abap>`, escapeXML(devClass), escapeXML(objectURL))
 
 	resp, err := c.transport.Request(ctx, "/sap/bc/adt/cts/transportchecks", &RequestOptions{
 		Method:      http.MethodPost,
@@ -822,17 +822,17 @@ func (c *Client) newRequestBody(reqType, description, target, project string, wi
 	}
 	task := ""
 	if withTask {
-		task = fmt.Sprintf("\n    <tm:task tm:owner=\"%s\"/>", escapeXMLAttr(strings.ToUpper(c.config.Username)))
+		task = fmt.Sprintf("\n    <tm:task tm:owner=\"%s\"/>", escapeXML(strings.ToUpper(c.config.Username)))
 	}
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <tm:root xmlns:tm="http://www.sap.com/cts/adt/tm" tm:useraction="newrequest">
   <tm:request tm:type="%s" tm:desc="%s" tm:target="%s" tm:cts_project="%s">%s
   </tm:request>
 </tm:root>`,
-		reqType,
-		escapeXMLAttr(description),
-		escapeXMLAttr(target),
-		escapeXMLAttr(project),
+		escapeXML(reqType),
+		escapeXML(description),
+		escapeXML(target),
+		escapeXML(project),
 		task)
 }
 
@@ -911,7 +911,7 @@ func (c *Client) ReleaseTransportV2(ctx context.Context, number string, opts Rel
 		opts2.ContentType = acceptTransportOrganizerV1
 		opts2.Body = []byte(fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>`+
 			`<tm:root xmlns:tm="http://www.sap.com/cts/adt/tm" tm:useraction="%s" tm:number="%s"/>`,
-			action, escapeXMLAttr(number)))
+			escapeXML(action), escapeXML(number)))
 	}
 	resp, err := c.transport.Request(ctx, path, opts2)
 	if err != nil {
@@ -979,5 +979,3 @@ func (c *Client) DeleteTransport(ctx context.Context, number string) error {
 
 	return nil
 }
-
-// escapeXMLAttr is defined in ui5.go

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/oisee/vibing-steampunk/embedded/deps"
@@ -22,7 +23,7 @@ var (
 
 func init() {
 	copyCmd.Flags().StringVar(&copyToPackage, "to", "", "Target package (e.g., $ZGIT, $ZADT_VSP)")
-	copyCmd.Flags().StringVar(&copyEmbedded, "embedded", "", "Use embedded dependency (abapgit-standalone, abapgit-full)")
+	copyCmd.Flags().StringVar(&copyEmbedded, "embedded", "", "Use embedded dependency (abapgit-standalone; the developer version: vsp install abapgit --edition dev)")
 	copyCmd.Flags().StringVar(&copyObjectType, "type", "", "Filter by object type (e.g., CLAS, PROG)")
 	copyCmd.Flags().StringVar(&copyObjectName, "name", "", "Filter by object name pattern (e.g., ZCL_*)")
 	copyCmd.Flags().BoolVar(&copyDryRun, "dry-run", false, "Show what would be deployed without deploying")
@@ -40,6 +41,13 @@ var copyCmd = &cobra.Command{
 If ZADT_VSP WebSocket handler is available, uses it for full 158 object type support.
 Otherwise falls back to ADT native deployment (PROG, CLAS, INTF, DDLS, BDEF, SRVD).
 
+What ADT does not expand: the ADT path, and so --dry-run, creates only PROG,
+INTF, DDLS, BDEF, SRVD and classes without includes. TABL, SHLP, DEVC
+(subpackages) and every other type, and a class with test classes or local
+includes ([+...] in the plan), are listed as skipped (⊘) in the dry run and
+are not created by a real run. For those, import the zip with abapGit:
+vsp git import-zip.
+
 Examples:
   # Copy from ZIP file
   vsp -s a4h copy mypackage.zip --to $ZPACKAGE
@@ -47,8 +55,8 @@ Examples:
   # Copy embedded abapGit standalone
   vsp -s a4h copy --embedded abapgit-standalone --to $ZGIT
 
-  # Copy embedded full abapGit
-  vsp -s a4h copy --embedded abapgit-full --to $ZGIT
+  # The abapGit developer version is not copied but installed:
+  vsp -s a4h install abapgit --edition dev
 
   # Dry run (show what would be deployed)
   vsp -s a4h copy package.zip --to $ZPACKAGE --dry-run
@@ -93,7 +101,7 @@ func runCopy(cmd *cobra.Command, args []string) error {
 		// is embedded but empty, which a nil check let through — and an empty
 		// archive unpacks to nothing and reports success.
 		var derr error
-		zipData, derr = deps.RequireDependencyZIP(copyEmbedded)
+		zipData, derr = deps.RequireDeployableZIP(copyEmbedded)
 		if derr != nil {
 			return derr
 		}
@@ -105,7 +113,8 @@ func runCopy(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fmt.Errorf("failed to read ZIP file: %w", err)
 		}
-		sourceName = sourceFile
+		// the file's name, not its path: it becomes the package's description
+		sourceName = filepath.Base(sourceFile)
 	}
 
 	fmt.Printf("Source: %s (%d bytes)\n", sourceName, len(zipData))
@@ -116,6 +125,13 @@ func runCopy(cmd *cobra.Command, args []string) error {
 	files, err := deps.UnzipInMemory(zipData)
 	if err != nil {
 		return fmt.Errorf("failed to parse ZIP: %w", err)
+	}
+	// abapGit's developer version, embedded or from abapGit's repository and
+	// however it was packed, goes through the injector, not object by object:
+	// a copy would deploy part of it and skip the rest.
+	if deps.IsAbapGitDeveloperVersion(files) {
+		return fmt.Errorf("%s is the abapGit developer version, which cannot be copied object by object; "+
+			"install it with `vsp install abapgit --edition dev`", sourceName)
 	}
 
 	// Create deployment plan

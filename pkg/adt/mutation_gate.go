@@ -13,7 +13,8 @@ type MutationSurface int
 const (
 	// SurfaceADT is the default ADT object surface (classes, programs,
 	// interfaces, data elements, message classes, etc.). Package resolution
-	// for existing objects uses SearchObject.
+	// for existing objects uses SearchObject and, when the search names no
+	// package, the object's metadata document. It fails closed if neither does.
 	SurfaceADT MutationSurface = iota
 
 	// SurfaceUI5 is the UI5/BSP filestore surface. Package resolution for
@@ -81,6 +82,16 @@ func (c *Client) checkMutation(ctx context.Context, m MutationContext) error {
 	// 1. Operation type check
 	if err := c.checkSafety(m.Op, m.OpName); err != nil {
 		return err
+	}
+
+	// 1b. The object URL itself. A URL the package check would read
+	// differently from the server (dot segments, stray escapes) is refused
+	// before the check, and before the marker skip below, so neither can be
+	// steered to judge a different object than the one the write reaches.
+	if m.ObjectURL != "" {
+		if err := validateGatedObjectURL(m.ObjectURL); err != nil {
+			return err
+		}
 	}
 
 	// 2. Package ownership check.

@@ -1,8 +1,11 @@
 package adt
 
 import (
+	"bytes"
 	"context"
+	"encoding/xml"
 	"fmt"
+	"io"
 	"net/url"
 	"strings"
 )
@@ -22,6 +25,9 @@ func (c *Client) checkPackageSafety(pkg string) error {
 // the lookup in the session of the lock the calling write already holds (see
 // getObjectPackage).
 func (c *Client) checkObjectPackageSafety(ctx context.Context, objectURL string, inLockSession bool) error {
+	if err := validateGatedObjectURL(objectURL); err != nil {
+		return err
+	}
 	if len(c.config.Safety.AllowedPackages) == 0 {
 		return nil
 	}
@@ -57,7 +63,47 @@ func (c *Client) CheckObjectPackageByName(ctx context.Context, objectType, name 
 			return c.checkPackageSafety(r.PackageName)
 		}
 	}
-	return fmt.Errorf("resolving package for %s %s: package metadata not found", objectType, name)
+	// The repository search knows only what ADT models. Smart Forms (SSFO),
+	// SAPscript forms (FORM) and other objects ADT has no editor for are in
+	// TADIR all the same, with their package: read it there.
+	pkg, terr := c.tadirPackage(ctx, objectType, name)
+	if terr != nil {
+		return fmt.Errorf("resolving package for %s %s: package metadata not found (TADIR: %v)", objectType, name, terr)
+	}
+	if pkg == "" {
+		return fmt.Errorf("resolving package for %s %s: package metadata not found", objectType, name)
+	}
+	return c.checkPackageSafety(pkg)
+}
+
+// tadirPackage is the package TADIR records for R3TR objectType name, or ""
+// when TADIR has no entry. It is the package check's own fixed lookup -- one
+// key, nothing from the caller but a quoted name -- so it does not go through
+// the freestyle-SQL gate, any more than the repository search does: refusing
+// it would only turn a verifiable object into an unverifiable one.
+func (c *Client) tadirPackage(ctx context.Context, objectType, name string) (string, error) {
+	for _, r := range objectType {
+		if (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' {
+			return "", fmt.Errorf("object type %q", objectType)
+		}
+	}
+	res, err := c.runQueryRaw(ctx, fmt.Sprintf(
+		"SELECT devclass FROM tadir WHERE pgmid = 'R3TR' AND object = '%s' AND obj_name = '%s'",
+		objectType, sqlQuote(name)), 1)
+	if err != nil {
+		return "", err
+	}
+	if res == nil || len(res.Rows) == 0 {
+		return "", nil
+	}
+	return strings.TrimSpace(cell(res.Rows[0], "DEVCLASS")), nil
+}
+
+// TADIRPackage is the package TADIR records for R3TR objectType name, or ""
+// when there is no entry, read the way the package guard reads it (not
+// through the freestyle-SQL gate).
+func (c *Client) TADIRPackage(ctx context.Context, objectType, name string) (string, error) {
+	return c.tadirPackage(ctx, objectType, name)
 }
 
 // checkTransportableEdit checks if editing objects that require transports is allowed.
@@ -93,7 +139,122 @@ func (c *Client) getObjectPackage(ctx context.Context, objectURL string, inLockS
 		}
 	}
 
+	// Some releases return no package in the quick search, while the object's
+	// metadata document always names it.
+	body, _, err := c.readMetadata(ctx, normalized, inLockSession)
+	if err != nil {
+		return "", fmt.Errorf("package metadata not found: %w", err)
+	}
+	if pkg := packageRefOf([]byte(body)); pkg != "" {
+		return pkg, nil
+	}
 	return "", fmt.Errorf("package metadata not found")
+}
+
+// adtCoreNS is the namespace of the packageRef an object metadata document
+// names its package with.
+const adtCoreNS = "http://www.sap.com/adt/core"
+
+// packageRefOf returns the upper-cased package name from the adtcore
+// packageRef that is a direct child of the root element of an object metadata
+// document. The whole document is read first: it returns an empty string, and
+// the gate refuses, unless the document parses to its end with one root
+// element and exactly one such packageRef carrying a non-empty adtcore:name.
+// Nested packageRef elements and those of other namespaces are ignored.
+func packageRefOf(body []byte) string {
+	decoder := xml.NewDecoder(bytes.NewReader(body))
+	depth, roots, refs := 0, 0, 0
+	pkg := ""
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return ""
+		}
+		switch t := token.(type) {
+		case xml.StartElement:
+			depth++
+			if depth == 1 {
+				roots++
+			}
+			if depth == 2 && t.Name.Space == adtCoreNS && t.Name.Local == "packageRef" {
+				refs++
+				names := 0
+				for _, attr := range t.Attr {
+					if attr.Name.Space == adtCoreNS && attr.Name.Local == "name" {
+						names++
+						pkg = strings.ToUpper(strings.TrimSpace(attr.Value))
+					}
+				}
+				if names != 1 {
+					return ""
+				}
+			}
+		case xml.EndElement:
+			depth--
+		}
+	}
+	if depth != 0 || roots != 1 || refs != 1 {
+		return ""
+	}
+	return pkg
+}
+
+// validateGatedObjectURL refuses an object URL whose path the package check
+// could judge differently from the server. The check resolves the package of
+// what the URL names after normalizing it (a class include collapses to its
+// class), while the raw URL is what is sent; a dot segment such as
+// /oo/classes/zcl_ok/includes/%2e%2e/%2e%2e/%2e%2e/programs/programs/zprod
+// would be judged as ZCL_OK and resolved by the server as ZPROD. Refused,
+// before anything is sent:
+//   - a "." or ".." path segment, literal or percent-encoded;
+//   - a backslash, a control character, or any of "<>&;
+//   - any percent escape other than %2f / %2F (namespaces, /DMO/ -> %2fdmo%2f).
+func validateGatedObjectURL(objectURL string) error {
+	refuse := func(why string) error {
+		return fmt.Errorf("object URL %q refused by the package gate: %s", objectURL, why)
+	}
+	for i := 0; i < len(objectURL); i++ {
+		ch := objectURL[i]
+		switch {
+		case ch < 0x20 || ch == 0x7f:
+			return refuse("it contains a control character")
+		case ch == '\\':
+			return refuse("it contains a backslash")
+		case ch == '"' || ch == '<' || ch == '>' || ch == '&':
+			return refuse(fmt.Sprintf("it contains %q", ch))
+		case ch == '%':
+			// %2f keeps a namespace in one segment; %24 is the "$" of a
+			// local package, as ADT search returns it (/packages/%24zdemo).
+			// Neither decodes to anything a path can be bent with.
+			if i+2 >= len(objectURL) || !allowedObjectURLEscape(objectURL[i+1:i+3]) {
+				return refuse("the only percent escapes allowed are %2f and %24")
+			}
+		}
+	}
+	path := objectURL
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	// %2f is the only escape left, so decoding it is all the decoding there
+	// is; a segment hidden behind it (zcl_ok%2f..) is a segment too.
+	decoded := strings.ReplaceAll(strings.ReplaceAll(path, "%2f", "/"), "%2F", "/")
+	for _, seg := range strings.Split(decoded, "/") {
+		if seg == "." || seg == ".." {
+			return refuse("it contains a dot segment")
+		}
+	}
+	return nil
+}
+
+func allowedObjectURLEscape(hex string) bool {
+	switch strings.ToLower(hex) {
+	case "2f", "24":
+		return true
+	}
+	return false
 }
 
 func normalizeObjectURLForPackageCheck(objectURL string) string {

@@ -100,6 +100,47 @@ func DecodeList(data []byte, charcod string) (*List, error) {
 	return out, nil
 }
 
+// PlainText removes the list format escapes from text that is already
+// decoded, such as the lines RSTS_READ returns. It is careful where
+// DecodeList is not, because the text may be anything: U+F8FF goes only
+// with a complete five-character command of capitals, digits and
+// underscores, U+F8FC only in front of a box-drawing character, and
+// everything else, blanks included, is kept as it was.
+func PlainText(s string) string {
+	if !strings.ContainsRune(s, escFormat) && !strings.ContainsRune(s, escLineArt) {
+		return s
+	}
+	runes := []rune(s)
+	var b strings.Builder
+	for i := 0; i < len(runes); i++ {
+		switch {
+		case runes[i] == escFormat && isFormatCommand(runes[i+1:]):
+			i += 5
+		case runes[i] == escLineArt && i+1 < len(runes) && isBoxDrawing(runes[i+1]):
+			// the box-drawing character follows and is kept
+		default:
+			b.WriteRune(runes[i])
+		}
+	}
+	return b.String()
+}
+
+// isFormatCommand reports whether rest starts with a five-character list
+// format command such as COL0H.
+func isFormatCommand(rest []rune) bool {
+	if len(rest) < 5 {
+		return false
+	}
+	for _, r := range rest[:5] {
+		if !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func isBoxDrawing(r rune) bool { return r >= 0x2500 && r <= 0x257F }
+
 // stripEscapes removes the format escapes and returns the plain text and
 // the commands it carried.
 func stripEscapes(s string) (string, []string) {

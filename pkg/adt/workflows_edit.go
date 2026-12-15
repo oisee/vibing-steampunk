@@ -188,6 +188,12 @@ func (c *Client) EditSourceWithOptions(ctx context.Context, objectURL, oldString
 		NewString:          newString,
 		ExpectedSourceHash: opts.ExpectedSourceHash,
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	// Extract object name from URL for error messages
 	parts := strings.Split(objectURL, "/")
@@ -436,7 +442,7 @@ func (c *Client) EditSourceWithOptions(ctx context.Context, objectURL, oldString
 		// Use UpdateClassInclude for class includes
 		err = c.UpdateClassInclude(ctx, className, includeType, newSource, lockResult.LockHandle, tr)
 	} else {
-		err = c.UpdateSource(ctx, sourceURL, newSource, lockResult.LockHandle, tr)
+		err = c.updateSourceAndRecord(ctx, sourceURL, newSource, lockResult.LockHandle, tr, &recovered)
 	}
 	if err != nil {
 		result.Message = fmt.Sprintf("Failed to update source: %v", err)

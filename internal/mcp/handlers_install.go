@@ -238,10 +238,11 @@ func (s *Server) handleListDependencies(ctx context.Context, request mcp.CallToo
 	}
 
 	sb.WriteString("Usage:\n")
-	sb.WriteString("  vsp install abapgit --edition standalone  # CLI: single program ZABAPGIT\n")
+	sb.WriteString("  vsp install abapgit --edition standalone  # CLI: single program ZABAPGIT_STANDALONE\n")
+	sb.WriteString("  vsp install abapgit --edition dev         # CLI: developer version in $ZGIT_DEV, via the injector\n")
 	sb.WriteString("  DeployZip source=abapgit-standalone package=$ABAPGIT\n")
-	sb.WriteString("\nabapGit install is CLI-only (standalone edition) for now; the MCP install\n")
-	sb.WriteString("tool is being rebuilt (#277). The developer edition is not installable yet.\n")
+	sb.WriteString("\nabapGit install is CLI-only for now: the developer version runs a ~15-minute\n")
+	sb.WriteString("background job (ZABAPGIT_INJECT) that an MCP call should not wait on.\n")
 
 	return mcp.NewToolResultText(sb.String()), nil
 }

@@ -102,9 +102,18 @@ var executeCmd = &cobra.Command{
 Requires write permissions. Code can be inline or from a file.
 
 Examples:
-  vsp execute "WRITE 'Hello from CLI'."
+  vsp execute "lv_result = |Hello from { sy-uname }|."
+  vsp execute "RETURN_VALUE( sy-datum ). RETURN_VALUE( sy-uzeit )."
   vsp execute --file script.abap
-  echo "WRITE sy-datum." | vsp execute --stdin
+  echo "lv_result = sy-datum." | vsp execute --stdin
+
+A value comes back in one of two ways: set lv_result (a string), or call
+RETURN_VALUE( x ) once per value (any data object; structures and tables
+come back as JSON; handed back at once, so a later RETURN or CHECK keeps
+it). Nothing else is a channel. The code runs inside an ABAP Unit test
+method: there is no list, so WRITE prints nothing (and SAP may refuse it),
+and an own cl_abap_unit_assert=>fail( ) leaves the method before the value
+is handed back -- at a tolerable level that ends as "no output captured".
 
 Code that dies is reported as a failure and exits non-zero. Two different
 things have to be looked at for that, because a failing run leaves its
@@ -511,7 +520,9 @@ func runSystemInfo(cmd *cobra.Command, args []string) error {
 	fmt.Printf("Client:    %s\n", info.Client)
 	fmt.Printf("SAP:       %s\n", info.SAPRelease)
 	fmt.Printf("ABAP:      %s\n", info.ABAPRelease)
-	fmt.Printf("Kernel:    %s\n", info.KernelRelease)
+	if info.KernelRelease != "" {
+		fmt.Printf("Kernel:    %s\n", info.KernelRelease)
+	}
 	fmt.Printf("Database:  %s %s\n", info.DatabaseSystem, info.DatabaseRelease)
 
 	// Check ZADT_VSP availability

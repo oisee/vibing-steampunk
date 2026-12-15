@@ -46,13 +46,21 @@ Git/abapGit:
       conflicts, unmet requirements and objects of other packages refuse. Every package the zip maps to must pass
       --allowed-packages; a transportable package needs --allow-transportable-edits and a transport.
       overwrite also needs deletes allowed. An existing package without a repository needs no overwrite
-      for its own package entry (left as it is)
+      for its own package entry (left as it is). After a failed import or one with errors (abapGit stops at the
+      first DDIC error), each zip object (at most 200) is read back: "notCreated" lists the ones that never arrived.
+      A TABL data-loss warning is accepted only for a table named in accept_data_loss
+      (["TABL ZDEMO_TABLE"]), empty or not: a table found empty can gain rows before abapGit writes, so
+      emptiness is never taken as consent. acceptedDataLoss reports each object, reason and hasRows
+      (from an existence check, not a row count), and ignoredDataLoss lists entries with no warning. A
+      refused import accepts nothing: acceptedDataLoss is empty and wouldAcceptDataLoss lists what would
+      have been accepted.
   SAP(action="system", params={"type": "git_import_status", "job": "12345678"})  - the import job's state and result, read-only
   SAP(action="system", params={"type": "git_delete_objects", "package": "$ZDEMO", "objects": ["PROG ZDEMO_REPORT"], "delete_repo": false})
     - deletes exactly those TADIR items of the package (each through DeleteObject's gate), then the package if
       nothing is left in it and no abapGit repository is registered for it; nothing outside the package.
       The repository row is kept unless delete_repo: true, and then dropped only for an offline repository of
-      a package left empty; an online repository is never unregistered (delete_repo with one is refused)
+      a package left empty; an online repository is never unregistered (delete_repo with one is refused).
+      With delete_repo: true, objects may be omitted or []: an already empty package and its offline repository
       Only the version you saw: an object {"type": "CLAS", "name": "ZCL_DEMO", "expect": {"sha256": "..."}}
       (or "stamp"; with both, sha256 decides) is deleted only while it still is that version -- read again under
       the ADT lock its DELETE takes; otherwise it is "changed" (with "observed") and kept, and the repository and
@@ -77,10 +85,15 @@ Install tools:
   SAP(action="system", params={"type": "list_dependencies"})
   SAP(action="system", params={"type": "deploy_zip", "source": "abapgit-standalone", "package": "$ZGIT"})
       deploy_zip and deploy_from_file take "timeout" (seconds) for the whole call.
+      deploy_zip (and its dry_run plan) goes through ADT, which expands only PROG, CLAS, INTF, DDLS, BDEF, SRVD:
+      TABL, SHLP, DEVC (subpackages) and every other type are skipped; for those, use git_import_zip.
+      A class's includes ([+...] in the plan: locals_def, locals_imp, macros, testclasses) are written
+      under the class's lock with its main source; the result lists the includes written per class
+      and reports any include that could not be written.
   abapGit install is CLI-only for now (vsp install abapgit --edition standalone);
   the MCP install tool is being rebuilt (#277).
 
 File operations:
-  SAP(action="system", params={"type": "deploy_from_file", "file_path": "/path/to/file.prog.abap", "package_name": "$TMP"})
+  SAP(action="system", params={"type": "deploy_from_file", "file_path": "/path/to/file.prog.abap", "package_name": "$TMP", "description": "Program title"})
   SAP(action="system", params={"type": "save_to_file", "object_type": "CLAS", "object_name": "ZCL_TEST", "output_dir": "/tmp"})
   SAP(action="system", params={"type": "rename", "objType": "CLAS/OC", "oldName": "ZCL_OLD", "newName": "ZCL_NEW", "packageName": "$TMP"})
