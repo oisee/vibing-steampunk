@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -56,6 +57,7 @@ func (s *Server) deployFromFile(ctx context.Context, request mcp.CallToolRequest
 	expectedSourceHash, _ := request.GetArguments()["expected_source_hash"].(string)
 	result, err := s.adtClient.DeployFromFileWithOptions(ctx, filePath, packageName, transport, &adt.DeployFromFileOptions{
 		ExpectedSourceHash: expectedSourceHash,
+		Description:        getStringParam(request.GetArguments(), "description"),
 	})
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("DeployFromFile failed: %v", err)), nil
@@ -63,7 +65,10 @@ func (s *Server) deployFromFile(ctx context.Context, request mcp.CallToolRequest
 
 	output, _ := json.MarshalIndent(result, "", "  ")
 	res := mcp.NewToolResultText(string(output))
-	if result != nil && result.Success {
+	// The title follows a written object only: on success, or when the source
+	// landed and activation alone failed. A refusal (drift, syntax, lock,
+	// transport) wrote nothing and must change nothing else either.
+	if result != nil && (result.Success || result.ActivationFailed) {
 		res = s.withDescription(ctx, res, result.ObjectType, result.ObjectName, getStringParam(request.GetArguments(), "parent"), getStringParam(request.GetArguments(), "description"), transport)
 	}
 	if result != nil && result.Success && strings.HasPrefix(strings.ToUpper(result.ObjectType), "PROG") {
@@ -89,13 +94,6 @@ func (s *Server) handleSaveToFile(ctx context.Context, request mcp.CallToolReque
 		if !ok || objectName == "" {
 			return newToolResultError("object_name is required"), nil
 		}
-	}
-
-	outputPath := ""
-	if p, ok := request.GetArguments()["outputPath"].(string); ok {
-		outputPath = p
-	} else if p, ok := request.GetArguments()["output_dir"].(string); ok {
-		outputPath = p
 	}
 
 	// Check for include parameter (for class includes)
@@ -138,6 +136,11 @@ func (s *Server) handleSaveToFile(ctx context.Context, request mcp.CallToolReque
 		objType = adt.ObjectTypeSRVD
 	default:
 		objType = adt.CreatableObjectType(objTypeStr)
+	}
+
+	outputPath, err := exportOutputPath(request.GetArguments(), objType, objectName, parentName)
+	if err != nil {
+		return newToolResultError(err.Error()), nil
 	}
 
 	// Handle class includes
@@ -284,4 +287,30 @@ func (s *Server) editSource(ctx context.Context, request mcp.CallToolRequest) (*
 
 	output, _ := json.MarshalIndent(result, "", "  ")
 	return mcp.NewToolResultText(string(output)), nil
+}
+
+// exportOutputPath picks where ExportToFile writes: outputPath or output_dir
+// as before, else file_path — the name ImportFromFile uses — when it names an
+// export file for the object. A file_path that does not is refused with the
+// expected name rather than ignored, which used to drop the export into the
+// bridge's working directory.
+func exportOutputPath(args map[string]any, objType adt.CreatableObjectType, objectName, parentName string) (string, error) {
+	if p, ok := args["outputPath"].(string); ok {
+		return p, nil
+	}
+	if p, ok := args["output_dir"].(string); ok {
+		return p, nil
+	}
+	p, ok := args["file_path"].(string)
+	if !ok || p == "" {
+		return "", nil
+	}
+	want, err := adt.ExportFilePath(objType, objectName, parentName, p)
+	if err != nil {
+		return "", err
+	}
+	if want != p {
+		return "", fmt.Errorf("file_path %s is not an export file name for %s; use a name like %s, or pass output_dir", p, objectName, filepath.Base(want))
+	}
+	return p, nil
 }

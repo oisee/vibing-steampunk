@@ -1,8 +1,18 @@
 # Vibing Steampunk (vsp)
 
+<p align="center">
+  <img src="media/vibing-steampunk.png" alt="Vibing ABAP Developer: a developer in a steampunk airship cabin, code drifting over the clouds" width="100%">
+</p>
+
 **AI-Agentic Development Unlocked for ABAP** — any system with ADT enabled, 7.50 upwards.
 The available surface varies by release, and `vsp compat` reports it per system: RAP needs
 S/4, AMDP needs HANA, and some ADT resources present on S/4 are absent on ERP.
+
+Part of the steampunk family:
+[open-steamgate](https://github.com/oisee/open-steamgate) (an ABAP application server you can clone),
+[abapiti](https://github.com/oisee/abapiti) (TypeScript and WASM to ABAP),
+[open-rfc-go](https://github.com/oisee/open-rfc-go) (RFC) and
+[open-diag-go](https://github.com/oisee/open-diag-go) (SAP GUI DIAG).
 
 > **ADT ↔ MCP Bridge**: Gives Claude (and other AI assistants) full access to SAP ADT APIs.
 > Read code, write code, debug, deploy, run tests — all through natural language (or DSL for automation).
@@ -46,8 +56,6 @@ S/4, AMDP needs HANA, and some ADT resources present on S/4 are absent on ERP.
 > See also: [OData ↔ MCP Bridge](https://github.com/oisee/odata_mcp_go) for SAP data access.
 >
 > **Want to review or test?** Start here: **[Reviewer Guide](docs/reviewer-guide.md)** — 11 hands-on tasks, 6 of them fully offline.
-
-![Vibing ABAP Developer](./media/vibing-steampunk.png)
 
 ## Hot Right Now
 
@@ -171,6 +179,83 @@ succeeded, and the first stack read returned 404 — and since catching a debugg
 ends with a stack read, every catch was thrown away. It serves the same document
 from the dispatcher instead. The shape is discovered once per session and
 remembered.
+
+#### Debugging a report without SAP GUI
+
+ADT breakpoints do not fire in stand-alone SAP GUI sessions (SAP Help,
+"Breakpoints Characteristics"; see #2). They do fire for ADT requests and for
+RFC sessions. So a report can be debugged without any GUI, and without a
+transaction code, by starting it in an RFC session a few seconds after an
+ADT request:
+
+1. `SetBreakpoint` on the report line.
+2. `RunClass` on a trigger class (below). It starts an asynchronous RFC and
+   returns at once.
+3. `DebuggerListen`. The RFC session runs the report and stops on the line.
+
+The report runs in an RFC session that was started by a request without SAP
+GUI, so it cannot show screens: no selection screen, no dialog box, no ALV
+grid. Dialog interactions over RFC need a caller with a SAP GUI window (ABAP
+Keyword Documentation, "RFC Dialog Interactions"). `SUBMIT ... AND RETURN`
+without `VIA SELECTION-SCREEN` skips the selection screen. When you are done,
+`DebuggerDetach` releases the stopped session.
+
+A remote-enabled function module (set *Remote-Enabled Module* in its
+attributes) that runs the report after a delay:
+
+```abap
+FUNCTION z_debug_submit_report
+  IMPORTING
+    VALUE(iv_report)  TYPE progname
+    VALUE(iv_variant) TYPE raldb_vari
+    VALUE(iv_delay)   TYPE i DEFAULT 8.
+
+  WAIT UP TO iv_delay SECONDS.
+  IF iv_variant IS INITIAL.
+    SUBMIT (iv_report) EXPORTING LIST TO MEMORY AND RETURN.
+  ELSE.
+    SUBMIT (iv_report) USING SELECTION-SET iv_variant
+           EXPORTING LIST TO MEMORY AND RETURN.
+  ENDIF.
+  CALL FUNCTION 'LIST_FREE_MEMORY'.
+ENDFUNCTION.
+```
+
+The trigger class:
+
+```abap
+CLASS zcl_debug_trigger DEFINITION PUBLIC FINAL CREATE PUBLIC.
+  PUBLIC SECTION.
+    INTERFACES if_oo_adt_classrun.
+ENDCLASS.
+
+CLASS zcl_debug_trigger IMPLEMENTATION.
+  METHOD if_oo_adt_classrun~main.
+    CALL FUNCTION 'Z_DEBUG_SUBMIT_REPORT' STARTING NEW TASK 'ZDEBUG'
+      EXPORTING  iv_report = 'ZDEMO_REPORT' iv_variant = 'DEMO' iv_delay = 8
+      EXCEPTIONS communication_failure = 1
+                 system_failure        = 2.
+    out->write( |started ZDEMO_REPORT in an RFC session, sy-subrc = { sy-subrc }| ).
+  ENDMETHOD.
+ENDCLASS.
+```
+
+You do not declare `out`: it comes from the interface,
+`if_oo_adt_classrun_out` on newer releases and `if_oo_adt_intrnl_classrun` on
+older ones.
+
+Keep the delay longer than RunClass takes to return plus the start of
+DebuggerListen, and shorter than the listen timeout. Do not put a breakpoint
+in the trigger class: it would stop the classrun request itself and RunClass
+would wait until its timeout. Background jobs are not a substitute: ADT
+breakpoints do not stop them.
+
+If you want to debug a dialog in SAP GUI instead: entering
+`/n*SADT_START_TCODE D_AIE_TCODE=<tcode>;D_IDE_USER=<your user>` in the
+command field opens the transaction in a session that ADT breakpoints apply
+to (see #2). For a report without a transaction code, use `SA38` as the
+transaction and start the report from there. Only ADT breakpoints are
+loaded this way, a breakpoint set in SE38 is a separate mechanism.
 
 ### Debug from your editor (DAP)
 
@@ -611,7 +696,7 @@ vsp -s devsys git delete-objects --package '$ZDEMO' "PROG ZDEMO_REPORT" "CLAS ZC
 vsp -s devsys git delete-objects --package '$ZDEMO' --delete-repo "PROG ZDEMO_REPORT"   # and unregister its offline repository
 vsp -s devsys git object-versions --package '$ZDEMO' "CLAS ZCL_DEMO" --sha256          # read-only: the versions to expect
 vsp -s devsys git delete-objects --package '$ZDEMO' "CLAS ZCL_DEMO" \
-    --expect "CLAS ZCL_DEMO sha256=<from object-versions --sha256>"                     # only while it is still that version
+    --expect-version "CLAS ZCL_DEMO sha256=<from object-versions --sha256>"                   # only while it is still that version
 ```
 
 MCP: `system` with `git_import_zip` (`file_path` or `zip_base64`, `package`,
@@ -627,7 +712,8 @@ entry is left as it is. `overwrite` also needs deletes allowed
 (`--disallowed-ops` without `D`), since abapGit deletes and recreates an
 object whose type changed. Unmet requirements or APACK
 dependencies, an object of another package, a package move, potential data
-loss, an unsupported object type and table content refuse the import; a
+loss (unless each table is named with `--accept-data-loss TABL:ZNAME`, empty
+or not), an unsupported object type and table content refuse the import; a
 local object the zip does not have is never deleted. Before a byte is sent,
 vsp reads the zip's `.abapgit.xml` and folders and checks the target package
 and every package the zip maps to against `--allowed-packages`; ZADT_VSP
@@ -1104,7 +1190,66 @@ Earlier: **[Still Only 5%](articles/2026-08-25-still-five-percent.md)** · **[VS
 
 ## What's New
 
-The headline changes are in the **"New in the last three releases"** callout at the top of this README; the full version history is in [CHANGELOG.md](CHANGELOG.md). Latest release: **[v2.60.0 — debug, pin, summarise](https://github.com/oisee/vibing-steampunk/releases/tag/v2.60.0)**.
+The headline changes are in the **"New in the last three releases"** callout at the top of this README; the full version history is in [CHANGELOG.md](CHANGELOG.md). Latest release: **[v2.62.1 — straight from HANA, exactly](https://github.com/oisee/vibing-steampunk/releases/tag/v2.62.1)**.
+
+### v2.62.1 — new since v2.62.0
+
+`osd-hana-dump` takes exactly the objects it is asked for, over TLS if you want, and holds up on a whole system's customer code.
+
+- **Exact objects:** `requested: {"TYPE": ["NAME", ...]}` selects those (type, name) pairs and nothing else: the sidecar expands each into its sources (class and interface pools, a function group's main program and its own includes), and only the dictionary closure adds rows, listed in the manifest's `closure.resolved`. A function group no longer takes the includes of groups whose names start with its own.
+- **Large requests:** no statement carries more than 500 parameters. Tens of thousands of objects work: the whole customer code of one system (11 820 objects, 204 400 programs) dumps in about 90 seconds.
+- **TLS:** `--encrypt`, `--trust-server-certificate`, `--ca-file`.
+- **More row kinds:** message classes (T100A/T100T/T100) and function-group texts (TLIBT); CDS metadata extensions, service definitions and access controls are reported as rows.
+- **Honest report:** `rows` only when the object's rows are in the dump.
+
+### v2.62.0 — new since v2.61.0
+
+Read an ABAP system's code out of its HANA database when the ABAP server is gone, and never write a byte to it.
+
+**New:** `vsp hana dump` reads ABAP sources and repository rows straight from the HANA database behind an AS ABAP, over its SQL port, with no logon to ABAP. It is for a system that will not start any more (an expired trial, a restored backup) and for migration tooling that needs the sources and the dictionary offline. What to dump is yours to say: `--name` and `--package` take SQL LIKE patterns.
+- Sources: REPOSRC decoded to `src/*.abap`, listed with SHA-256 in `reposrc.jsonl`. A row that cannot be decoded is kept raw under `undecoded/`.
+- Repository rows as JSONL: TADIR, TRDIR, TMDIR, TFDIR, SEOCLASS, TLIBG, text pools, and the where-used index.
+- `--ddic` adds dictionary rows (tables, data elements, domains, table types, search helps, views) and the sources kept outside REPOSRC (CDS, metadata extensions, service definitions, access controls).
+- `--ddic-closure request.json` closes a dependency request over the dictionary on the server.
+- `--catalog` adds AMDP procedures and what they read.
+- The output directory must be new or empty and outside any git working tree. Files are private (0600).
+
+**New:** `osd-hana-dump`, the same dumper as a separate binary for the OSD extension (`cmd/osd-hana-dump/README.md`). It takes a JSON request and prints one JSON line, with exit codes 0-5. The release ships it for Linux and macOS (amd64, arm64) and Windows (amd64), with its own `osd-hana-dump-checksums.txt`.
+- `probe` says what a login may do, without naming any object.
+- `list` gives the objects in scope and their size before anything is read, split into customer and SAP.
+- `dump` writes `objects.jsonl`: every object in scope is reported as written or as row data, or skipped with a reason.
+- `--catalog` (AMDP sources) needs the read-only `CATALOG READ` privilege, or schema ownership: HANA hides definitions from a plain SELECT reader. A hidden definition is reported as an error, never written as an empty file.
+
+**Read-only by construction**, in both commands. Each session is switched to `SET TRANSACTION READ ONLY`, so HANA itself refuses any write. On top of that, only a single `SELECT` or `WITH ... SELECT` reaches the driver: prepared statements cannot execute, and only read-only transactions can begin.
+
+**Behaviour change:** `vsp hana dump` takes its password from `VSP_HANA_PASSWORD` or `--password-stdin`, never from the command line.
+
+### v2.61.0 — new since v2.60.0
+
+Reach SNC-only systems from one `vsp.exe`, and read ABAP traces as they really are.
+
+**New:** SNC single sign-on through SAP's `sapnwrfc.dll` (Windows). A system with an `snc` block in `~/.vsp.json` logs on with Kerberos through the SAP NW RFC SDK and carries ADT over RFC, with no password and no browser. The block names the SAP Logon entry, system, client, user and `production`. `vsp.exe` runs itself as the helper (`vsp snc-serve`) and loads the SDK only in a guarded worker:
+- tracing is off and the worker's directory refuses files;
+- DLLs are searched only beside the SDK and in System32;
+- the logon is never retried;
+- the system, client and user are checked after logon.
+
+The channel is read-only. On `"production": true` it forwards GETs only; elsewhere it forwards bounded data preview SELECTs too. In `.mcp.json` it is just `["-s", "dev"]`. From WSL, a Linux vsp uses the Windows `vsp.exe` as its `transport_cmd`. The SDK itself is SAP's: download it from the SAP Software Center. See [SNC single sign-on through sapnwrfc.dll](#snc-single-sign-on-through-sapnwrfcdll-windows).
+
+**New:** transport command. `transport_cmd` in `~/.vsp.json` (or `--transport-cmd`, `SAP_TRANSPORT_CMD`) carries every ADT request over a helper process's stdin/stdout, and the helper does its own sign-on (#373). `-s NAME` gives the MCP server its logon from such a system. See [Transport command](#transport-command-adt-through-a-helper-process).
+
+**Fixed:**
+
+- **ABAP traces read as they are** (#376).
+  - `get_trace` returned empty hit-list entries on 7.58. It now parses the real format: event, program, line, calls, own and total time.
+  - It sorts by own time and returns the top 50 (`top`, `sort_by`). It also reads `dbAccesses` and the call tree, and returns `raw` XML on request.
+  - `list_traces` shows state, aggregation, size and runtime, newest first.
+  - A trace cut off at its size limit now says so instead of returning a bare 416.
+
+**Behaviour changes:**
+
+- **A `transport_cmd` program must be an absolute path.** The helper runs in its own directory and starts from vsp's environment as it was before `./.env` was loaded, so a project's files and `.env` cannot reach it.
+- **The `snc` block requires `"production"`.**
 
 ### v2.60.0 — new since v2.59.1
 
@@ -1347,7 +1492,7 @@ must rewrite `Host` to reach vsp over HTTP.
 
 ### Hyperfocused Mode — 1 Tool to Rule Them All (Recommended)
 
-**Recommended for most setups.** Single `SAP(action, target, params)` tool covers most of what the 148 individual tools do — gCTS, revision history and i18n still need `--mode expert`. The same tool is now registered in focused and expert too, so an agent in either can reach the `analyze` surface. Minimal token overhead, maximum capability.
+**Recommended for most setups.** Single `SAP(action, target, params)` tool covers most of what the 149 individual tools do — gCTS, revision history and i18n still need `--mode expert`. The same tool is now registered in focused and expert too, so an agent in either can reach the `analyze` surface. Minimal token overhead, maximum capability.
 
 ```
 SAP(action="read",   target="CLAS ZCL_TRAVEL")
@@ -1356,7 +1501,7 @@ SAP(action="create", target="DEVC", params={"name": "$ZOZIK", "description": "Ne
 SAP(action="help",   target="debug")
 ```
 
-| Metric | Focused (98 tools) | Expert (148 tools) | Hyperfocused (1 tool) |
+| Metric | Focused (98 tools) | Expert (149 tools) | Hyperfocused (1 tool) |
 |--------|-------------------:|-------------------:|----------------------:|
 | MCP schema tokens | ~14,000 | ~40,000 | **~200** |
 | Reduction | — | — | **99.5%** |
@@ -1589,7 +1734,7 @@ See **[CLI Guide](docs/cli-guide.md)** for the complete reference with feature r
 | **API Surface** | `vsp api-surface` — Clean Core inventory: which standard APIs does your code use? |
 | **Graph Export** | 7 formats: mermaid, HTML, DOT (Graphviz), PlantUML, GraphML (Gephi), JSON, MD |
 | **Static Analysis** | `vsp analyze` — 13 lint rules in pure Go, no external dependencies |
-| **Hyperfocused Mode** | 1 universal SAP tool, **~200 tokens** vs ~40K for 148 tools |
+| **Hyperfocused Mode** | 1 universal SAP tool, **~200 tokens** vs ~40K for 149 tools |
 | **Context Compression** | Auto-compressed dependency contracts — 7–30x compression, built-in ABAP parser |
 | **Method-Level Surgery** | Read/edit individual methods — 95% token reduction vs full-class round-trips |
 | **ABAP LSP** | Built-in Language Server — real-time diagnostics, go-to-definition, context push |
@@ -1916,6 +2061,194 @@ interop, and reads the cookies back over its stdout. Only cookies cross.
 ignored, because basic auth would win in the transport and take the automatic
 recovery down with it.
 
+### Transport command: ADT through a helper process
+
+Some systems are reachable only through a program that does the sign-in itself,
+for example a helper that logs on with a corporate SSO. With a transport command,
+vsp sends every ADT HTTP request to that helper over its stdin and stdout and
+opens no connection and no local port of its own. The helper reaches SAP however
+it can and answers each request.
+
+```bash
+vsp --url https://sidecar.invalid --transport-cmd /opt/tools/adt-helper --transport-arg --profile --transport-arg dev
+export SAP_TRANSPORT_CMD='["/opt/tools/adt-helper", "--profile", "dev"]'   # same, as a JSON array
+```
+
+```json
+{
+  "systems": {
+    "dev": { "url": "https://sidecar.invalid", "client": "100",
+             "transport_cmd": ["C:\\tools\\adt-helper.exe", "--profile", "dev"] }
+  }
+}
+```
+
+- The helper authenticates. A transport command next to user/password, cookies,
+  browser-auth, SAML or SSO is refused. This includes `SAP_USER`/`SAP_PASSWORD`
+  in the environment.
+- The URL is still required, because ADT paths and the `Host` header are built
+  from it. `https://sidecar.invalid` is a fine placeholder when only the helper
+  knows the real address.
+- `transport_cmd` is honoured only in `~/.vsp.json` or `~/.vsp/systems.json`.
+  The same key in a `.vsp.json` in the working directory is refused, and so is
+  `SAP_TRANSPORT_CMD` from a `.env` file, because a project file must not be
+  able to make vsp run a program. "Home" means `HOME` (`USERPROFILE` on
+  Windows) as the vsp process received it, before any `.env` is read. It must
+  be an absolute path. Outside Windows, the file must not be writable by group
+  or others.
+- The ZADT_VSP WebSocket features can't go through the pipe, and they refuse
+  with "not available over a transport command". Classic RFC needs an explicit
+  `rfc_host` (or `--rfc-host`) rather than the placeholder URL.
+
+**Writing a helper.** The protocol is the same in both directions:
+
+1. A frame is a 4-byte big-endian unsigned length followed by exactly that many
+   bytes. Those bytes are one raw HTTP/1.1 message. The limit is 64 MiB per frame.
+2. vsp writes a request in origin form (`GET /sap/bc/adt/...?sap-client=100 HTTP/1.1`)
+   with a `Host` header and its other headers (cookies, `X-CSRF-Token`,
+   `X-sap-adt-sessiontype`, ...). Its body always has a `Content-Length`; it is
+   never chunked.
+3. The helper sends the request on to SAP and writes back one frame holding the
+   complete response: status line, headers (including `Set-Cookie`, which vsp
+   keeps in its cookie jar) and the whole body, either with `Content-Length` or
+   chunked.
+4. Only one request is in flight. vsp writes the next frame only after it has
+   read the answer to the previous one.
+5. When its stdin reaches EOF, the helper exits. vsp closes stdin on shutdown and
+   kills the helper three seconds later. On Windows the helper is put into a Job
+   Object that ends it with vsp. That happens just after the helper starts, so it
+   must start no child processes before the first frame arrives.
+6. The helper gets vsp's environment minus anything whose name looks like a
+   secret (`PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `COOKIE`) and minus vsp's own
+   logon settings (`SAP_USER`, `SAP_PASSWORD`, `VSP_*_PASSWORD`, `SAP_RFC_*`).
+   It brings its own configuration.
+7. The helper writes only frames to stdout. Logs go to stderr, which vsp passes
+   through and quotes (the last 20 lines) when the helper fails. Secrets such as
+   tokens, cookies and passwords must never be printed there.
+
+If the helper exits, writes a malformed or oversized frame, or a request is
+abandoned half-way (timeout, cancel), vsp kills the helper and reports the
+transport as broken. It does not restart it, because a new helper would mean a
+new session and the old session's locks would be lost. Restart vsp instead.
+
+### SNC single sign-on through sapnwrfc.dll (Windows)
+
+On Windows, vsp.exe can reach a system the way SAP GUI does: over RFC with SNC
+and Kerberos, using SAP's own NetWeaver RFC library. No password, cookie or
+browser is involved, and no extra program: vsp runs itself as its own transport
+command (`vsp snc-serve`) and carries ADT over RFC (`SADT_REST_RFC_ENDPOINT`).
+The library is loaded from pure Go, so the build stays `CGO_ENABLED=0`.
+
+What you need:
+
+- **sapnwrfc.dll**, from the SAP NW RFC SDK 7.50 for Windows x64. Download it
+  from the SAP Software Center (an S-user with download rights is needed; search
+  for "SAP NW RFC SDK"). vsp never ships the DLL. Keep the SDK's `lib` folder
+  together: its other DLLs are loaded from beside `sapnwrfc.dll` (and from
+  System32), never from the working directory or `PATH`.
+- **The SNC library** SAP GUI uses, usually `gx64krb5.dll` (Kerberos).
+- **A SAP Logon entry** for the system with SNC switched on. vsp reads it from
+  SAPUILandscape.xml, including its `<Include>`s, and takes only the exact entry
+  you name.
+
+```json
+{
+  "systems": {
+    "dev": {
+      "snc": {
+        "dll": "C:\\SAP\\nwrfcsdk\\lib\\sapnwrfc.dll",
+        "snc_lib": "C:\\Program Files\\SAP\\FrontEnd\\SecureLogin\\lib\\gx64krb5.dll",
+        "connection": "DEV - Development",
+        "system": "DEV",
+        "client": "100",
+        "user": "TESTUSER",
+        "production": false
+      }
+    }
+  }
+}
+```
+
+```bash
+vsp -s dev search "ZCL_*"
+```
+
+`dll` and `snc_lib` may be left out: `dll` then means `sapnwrfc.dll` beside
+`vsp.exe`, and `snc_lib` the `SNC_LIB_64` variable that SAP GUI sets, read
+from the user's environment in the registry, then the machine's. It is not
+read from vsp's own process environment, which a project's `.env` feeds, and a
+`%VAR%` value is not expanded: name `snc_lib` then. `SNC_LIB` is not read; it
+names the 32-bit library, which a 64-bit `vsp.exe` cannot load.
+
+Optional keys: `landscape` (an absolute path to SAPUILandscape.xml; default: SAP
+GUI's own, via `SAPLOGON_LSXML_FILE` or `%APPDATA%\SAP\Common`),
+`logon_timeout` (default `45s`), `request_timeout` (default `60s`),
+`production` (required, see below), `allow_data_preview` (forward data preview SELECTs on
+a production system too) and `verbose` (one stderr line per request).
+
+- **Home directory only.** The `snc` block names a DLL that vsp loads, so it is
+  honoured only in `~/.vsp.json` or `~/.vsp/systems.json`, by the same rule as
+  `transport_cmd`. In a `.vsp.json` in the working directory it is refused.
+- **Windows only.** Elsewhere vsp refuses the block. On Linux or macOS, use
+  `transport_cmd` with an external helper instead.
+- **Exclusive.** It cannot be combined with `transport_cmd`, user/password,
+  cookies or `auth: sso`. vsp fills in the rest: `url` defaults to
+  `https://snc.invalid` (nothing connects to it), `client` comes from the block,
+  `expect` defaults to `SYSTEM.CLIENT/USER`, and the system is read-only.
+- **The identity is checked twice.** The logon is refused unless the
+  authenticated system, client and user match the block. vsp's own `expect`
+  check runs again on the first request. On a release without ADT's system
+  information resource, snc-serve answers it from the RFC logon's identity,
+  marked `X-Vsp-Snc-Identity: rfc-logon`, because the T000 fallback cannot
+  always tell the system ID.
+- **Read-only, stricter on production.** GET on an allowlist of ADT read
+  paths goes to SAP: discovery, repository, sources, DDIC, packages, transports
+  and dumps. `production` must be given, so a forgotten flag cannot open a
+  production system. With `"production": false`, a row-capped data
+  preview SELECT is also forwarded, but never one that names a credential
+  table. On a production system it is forwarded only with `allow_data_preview`.
+  vsp's own identity check (one row of T000, for releases without the system
+  information resource) is always forwarded. Everything else, including every
+  write, is answered 403 locally and never reaches SAP: the channel has no
+  stateful session and no locks. Cookies, credentials and session headers are
+  not forwarded.
+- **No retries.** A failed logon or RFC call stops the channel. Nothing is retried,
+  because a retried Kerberos or SNC failure gains nothing. Restart vsp.
+- **No logs on disk, no secrets in errors.** The SDK runs in a separate worker
+  process (vsp.exe again) whose working directory holds only a `sapnwrfc.ini`
+  that turns tracing off and is locked against file creation. Its stderr is
+  discarded. Errors carry RFC return codes and fixed stage names, never SAP's
+  message text, hosts or partner names.
+
+For the MCP server, name the system; it takes the logon, client, identity pin
+and read-only from the snc block, with the same checks as the CLI:
+
+```json
+{
+  "command": "C:\\tools\\vsp.exe",
+  "args": ["-s", "dev"]
+}
+```
+
+A URL, user, password or transport command given as well (flags or `SAP_*`)
+is refused rather than mixed in.
+
+From WSL, a Linux vsp can use the Windows build as its helper: the Windows
+process holds the Kerberos ticket of your Windows logon and reaches the
+network as Windows does. In `~/.vsp.json` on the Linux side:
+
+```json
+"dev": {
+  "url": "https://snc.invalid", "client": "100", "read_only": true,
+  "expect": "DEV.100/TESTUSER",
+  "transport_cmd": ["/mnt/c/tools/vsp.exe", "snc-serve",
+    "-system", "DEV", "-client", "100", "-user", "TESTUSER",
+    "-connection", "DEV - Development",
+    "-dll", "C:\\tools\\sapnwrfc.dll",
+    "-snc-lib", "C:\\Program Files\\SAP\\FrontEnd\\SecureLogin\\lib\\gx64krb5.dll"]
+}
+```
+
 <details>
 <summary><strong>MCP Server Configuration</strong></summary>
 
@@ -1924,7 +2257,7 @@ recovery down with it.
 vsp --url https://host:44300 --user admin --password secret
 vsp --url https://host:44300 --cookie-file cookies.txt
 vsp --url https://host:44300 --sso --sso-system dev   # browser SSO, self-refreshing
-vsp --mode expert          # Enable all 148 tools
+vsp --mode expert          # Enable all 149 tools
 vsp --mode hyperfocused    # Single SAP tool (~200 tokens instead of ~40K)
 ```
 
@@ -2026,6 +2359,7 @@ SAP_PASSWORD=secret
 | `--sso` | `SAP_SSO` | Browser SSO; re-captures the session when it expires |
 | `--sso-system` | `SAP_SSO_SYSTEM` | Name for the cached session (default: URL host) |
 | `--sso-on-expiry` | `SAP_SSO_ON_EXPIRY` | `window` (default) or `error` when a sign-in is due |
+| `--transport-cmd` + `--transport-arg` | `SAP_TRANSPORT_CMD` (JSON array) | Helper process that carries every ADT request over stdin/stdout and authenticates itself (see "Transport command") |
 | `--insecure` | `SAP_INSECURE` | Skip TLS verification. CLI subcommands on a `.vsp.json` system (`-s` or `default`) use that system's `insecure` setting instead, for ADT calls and the ZADT_VSP WebSocket alike |
 | `--terminal-id` | `SAP_TERMINAL_ID` | SAP GUI terminal ID for cross-tool debugging |
 | `--allow-transportable-edits` | `SAP_ALLOW_TRANSPORTABLE_EDITS` | Enable editing transportable objects |
@@ -2169,7 +2503,7 @@ One axis, three values — `--mode` or `SAP_MODE`:
 
 ```mermaid
 graph LR
-    F["focused<br/>98 tools<br/>~14K tokens"] --> E["expert<br/>148 tools<br/>~40K tokens"]
+    F["focused<br/>98 tools<br/>~14K tokens"] --> E["expert<br/>149 tools<br/>~40K tokens"]
     E --> H["hyperfocused<br/>1 tool<br/>~200 tokens<br/><i>recommended</i>"]
     style H fill:#2d6a4f,color:#fff,stroke:#4ade80,stroke-width:2px
     style F fill:#264653,color:#fff
@@ -2178,7 +2512,7 @@ graph LR
 
 | Aspect | Focused | Expert | Hyperfocused (recommended) |
 |--------|:-:|:-:|:-:|
-| **Tools** | 98 essential | 148 complete | 1 universal `SAP()` |
+| **Tools** | 98 essential | 149 complete | 1 universal `SAP()` |
 | **Schema tokens** | ~14K | ~40K | **~200** |
 | **How AI calls it** | `GetSource(type, name)` | Same, + granular tools | `SAP(action, target, params)` |
 | **Documentation** | In tool schemas | In tool schemas | `SAP(action="help")` |
@@ -2188,7 +2522,7 @@ graph LR
 ```bash
 vsp --mode hyperfocused  # recommended — single SAP(action, target, params) tool
 vsp --mode focused       # 98 curated tools (individual tool names)
-vsp --mode expert        # all 148 tools individually
+vsp --mode expert        # all 149 tools individually
 ```
 
 ## DSL & Automation
@@ -2403,6 +2737,23 @@ prints the same object as the MCP tool.
 
 See [ExecuteABAP Report](reports/2025-12-05-004-execute-abap-implementation.md) for details.
 
+## RunClass
+
+Run the `main` method of a class that implements `IF_OO_ADT_CLASSRUN`, the
+way F9 (Run as ABAP Application) does in Eclipse ADT. The answer is what the
+class wrote to the console.
+
+```
+RunClass:
+  class_name: ZCL_DEBUG_TRIGGER
+```
+
+RunClass executes code. `--read-only` and `--disallowed-ops W` refuse it, and
+with `--allowed-packages` the class has to be in an allowed package. Unlike
+ExecuteABAP it creates no temporary program and does not depend on ABAP Unit
+risk levels. In hyperfocused mode: `SAP(action="analyze", params={"type":
+"run_class", "class_name": "ZCL_DEBUG_TRIGGER"})`.
+
 ## ABAP Unit results
 
 `RunUnitTests` / `SAP(action="test")` answers JSON:
@@ -2519,7 +2870,7 @@ See [README_TOOLS.md](README_TOOLS.md) for complete tool documentation.
 
 **vsp** is a Go rewrite with:
 - Single binary, zero dependencies
-- 148 tools (vs 13 original)
+- 149 tools (vs 13 original)
 - ~50x faster startup
 
 ## Optional: WebSocket Handler (ZADT_VSP)
@@ -2559,7 +2910,7 @@ See [WebSocket Handler Report](reports/2025-12-18-002-websocket-rfc-handler.md) 
 | Document | Description |
 |----------|-------------|
 | [docs/architecture.md](docs/architecture.md) | Architecture diagrams (Mermaid) |
-| [README_TOOLS.md](README_TOOLS.md) | Complete tool reference (148 tools) |
+| [README_TOOLS.md](README_TOOLS.md) | Complete tool reference (149 tools) |
 | [MCP_USAGE.md](MCP_USAGE.md) | AI agent usage guide |
 | [docs/DSL.md](docs/DSL.md) | DSL & workflow documentation |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Technical architecture (detailed) |
@@ -2690,7 +3041,7 @@ vibing-steampunk/
 
 | Metric | Value |
 |--------|-------|
-| **Tools** | 148 expert, 98 focused, 1 universal |
+| **Tools** | 149 expert, 98 focused, 1 universal |
 | **Unit Tests** | 1354 (`go test ./... -list '.*'`; integration tests excluded by build tag) |
 | **Platforms** | 6 (Linux, macOS, Windows × amd64/arm64) |
 

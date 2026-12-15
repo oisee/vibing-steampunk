@@ -200,6 +200,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	// --- tools: execution ---
 	"tool CallRFC":            clsExecute,
 	"tool ExecuteABAP":        clsExecute,
+	"tool RunClass":           clsExecute,
 	"tool RunReport":          clsExecute,
 	"tool RunReportAsync":     clsExecute,
 	"tool DebuggerStep":       knownGap(kindExecute, gapStepping),
@@ -214,7 +215,7 @@ var readOnlyClasses = map[string]surfaceClass{
 
 	// --- SAP(): clsRead, query, search, grep ---
 	"SAP read PROG": clsRead, "SAP read CLAS": clsRead, "SAP read INTF": clsRead, "SAP read FUNC": clsRead,
-	"SAP read FUGR": clsRead, "SAP read INCL": clsRead, "SAP read DDLS": clsRead, "SAP read BDEF": clsRead,
+	"SAP read FUGR": clsRead, "SAP read INCL": clsRead, "SAP read DDLS": clsRead, "SAP read DDLX": clsRead, "SAP read BDEF": clsRead,
 	"SAP read SRVD": clsRead, "SAP read SRVB": clsRead, "SAP read MSAG": clsRead, "SAP read VIEW": clsRead,
 	"SAP read ENHO": clsRead, "SAP read TABL": clsRead, "SAP read DEVC": clsRead, "SAP read DEVC inventory": clsRead, "SAP read IDOC": clsRead,
 	"SAP read TRAN": clsRead, "SAP read TYPE_INFO": clsRead, "SAP read STRUCT": clsRead,
@@ -237,7 +238,7 @@ var readOnlyClasses = map[string]surfaceClass{
 
 	// --- SAP(): edit ---
 	"SAP edit PROG": clsMutate, "SAP edit CLAS": clsMutate, "SAP edit INTF": clsMutate, "SAP edit FUNC": clsMutate,
-	"SAP edit INCL": clsMutate, "SAP edit DDLS": clsMutate, "SAP edit BDEF": clsMutate, "SAP edit SRVD": clsMutate,
+	"SAP edit INCL": clsMutate, "SAP edit DDLS": clsMutate, "SAP edit DDLX": clsMutate, "SAP edit BDEF": clsMutate, "SAP edit SRVD": clsMutate,
 	"SAP edit MSAG": clsMutate, "SAP edit TABL": clsMutate,
 	"SAP edit EDITSOURCE":              clsMutate,
 	"SAP edit LOCK":                    clsMutate,
@@ -302,6 +303,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP analyze type=abap_help":                   clsRead,
 	"SAP analyze type=syntax_check":                clsRead,
 	"SAP analyze type=execute_abap":                clsExecute,
+	"SAP analyze type=run_class":                   clsExecute,
 	// Creates a temporary program in $TMP and deletes it; never activates or
 	// runs. A content-only check of a program that does not exist would write
 	// nothing, but checks with fixed-point arithmetic off and so cannot see
@@ -532,7 +534,7 @@ func actionCases() []actionCase {
 		// read
 		srcRead("PROG", "ZDEMO_REPORT"), srcRead("CLAS", "ZCL_DEMO"), srcRead("INTF", "ZIF_DEMO"),
 		srcRead("FUNC", "Z_DEMO_FM"), srcRead("FUGR", "ZDEMO_FG"), srcRead("INCL", "ZDEMO_INCL"),
-		srcRead("DDLS", "ZDEMO_DDLS"), srcRead("BDEF", "ZDEMO_BDEF"), srcRead("SRVD", "ZDEMO_SRV"),
+		srcRead("DDLS", "ZDEMO_DDLS"), srcRead("DDLX", "ZDEMO_DDLX"), srcRead("BDEF", "ZDEMO_BDEF"), srcRead("SRVD", "ZDEMO_SRV"),
 		srcRead("SRVB", "ZDEMO_SRVB"), srcRead("MSAG", "ZDEMO_MSG"), srcRead("VIEW", "ZDEMO_VIEW"),
 		srcRead("ENHO", "ZDEMO_ENHO"), srcRead("TABL", "ZDEMO_TAB"), srcRead("DEVC", "$TMP"),
 		srcRead("IDOC", "0000000000000001"), srcRead("TRAN", "ZDEMO_TCODE"), srcRead("TYPE_INFO", "ZDEMO_TYPE"),
@@ -568,7 +570,7 @@ func actionCases() []actionCase {
 
 		// edit
 		srcEdit("PROG", "ZDEMO_REPORT"), srcEdit("CLAS", "ZCL_DEMO"), srcEdit("INTF", "ZIF_DEMO"),
-		srcEdit("FUNC", "Z_DEMO_FM"), srcEdit("INCL", "ZDEMO_INCL"), srcEdit("DDLS", "ZDEMO_DDLS"),
+		srcEdit("FUNC", "Z_DEMO_FM"), srcEdit("INCL", "ZDEMO_INCL"), srcEdit("DDLS", "ZDEMO_DDLS"), srcEdit("DDLX", "ZDEMO_DDLX"),
 		srcEdit("BDEF", "ZDEMO_BDEF"), srcEdit("SRVD", "ZDEMO_SRV"), srcEdit("MSAG", "ZDEMO_MSG"),
 		srcEdit("TABL", "ZDEMO_TAB"),
 		{Name: "SAP edit EDITSOURCE", Action: "edit", Target: "EDITSOURCE", Like: "EditSource"},
@@ -646,6 +648,7 @@ func actionCases() []actionCase {
 		an("set_pretty_printer_settings", "SetPrettyPrinterSettings"), an("type_hierarchy", "GetTypeHierarchy"),
 		an("class_components", "GetClassComponents"), an("inactive_objects", "GetInactiveObjects"),
 		an("abap_help", "GetAbapHelp"), an("syntax_check", "SyntaxCheck"), an("execute_abap", "ExecuteABAP"),
+		an("run_class", "RunClass"),
 		{Name: "SAP analyze type=check_abap", Action: "analyze", Exact: true, Params: kv("type", "check_abap", "code", "DATA lv TYPE i.")},
 
 		// debug
@@ -748,6 +751,7 @@ var packageGated = map[string]string{
 	"tool MoveObject out of $TMP":   "", // into ZDEMO_PKG: refused for the package the object is in now
 	"tool RecoverFailedCreate":      "",
 	"tool RenameObject":             "",
+	"tool RunClass":                 "", // runs code of the class: refused for a class outside the allowed packages
 	"tool UI5CreateApp":             "",
 	"tool UI5UploadFile":            "", // fails closed: UI5 app→package resolution is not implemented
 	"tool UpdateClassInclude":       "",
@@ -757,12 +761,14 @@ var packageGated = map[string]string{
 	"tool WriteProgram":             "",
 	"tool WriteSource":              "",
 	"SAP edit PROG":                 "",
+	"SAP edit DDLX":                 "",
 	"SAP edit type=set_description": "",
 	"SAP create DOMA":               "",
 	"SAP create DTEL":               "",
 	"SAP create STRUCT":             "",
 	"SAP create BADI_IMPL":          "",
 	"SAP i18n op=texts_set":         "",
+	"SAP analyze type=run_class":    "",
 
 	// #242: the class-include write paths.
 	"SAP edit CLAS include=testclasses":    "",

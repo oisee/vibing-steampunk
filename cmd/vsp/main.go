@@ -45,7 +45,7 @@ Two modes of operation:
 
   MCP Server (default)  Connects Claude, Gemini CLI, Copilot, Codex, Qwen Code,
                         and other MCP-compatible agents to SAP systems.
-                        98 tools (focused), 148 (expert), or 1 universal tool (hyperfocused).
+                        98 tools (focused), 149 (expert), or 1 universal tool (hyperfocused).
 
   CLI Mode              Direct terminal access: search, source, export, debug.
                         Multi-system profiles. Useful for scripts and pipelines.
@@ -64,6 +64,11 @@ Quick start:
   vsp --allowed-packages 'Z*,$TMP' --block-free-sql  # sandbox AI to custom code
   vsp --disallowed-ops CDUA                           # block create/delete/update/activate
 
+  # 4. Through a helper that signs on itself and carries each ADT request
+  #    over its stdin/stdout (frames: 4-byte big-endian length + one raw
+  #    HTTP/1.1 message; one at a time; exit on stdin EOF; logs to stderr only)
+  vsp --url https://sidecar.invalid --transport-cmd /opt/tools/adt-helper
+
 Configuration files:
   .env          Default SAP connection (MCP server mode). SAP_URL, SAP_USER, etc.
   .vsp.json     Multi-system profiles for CLI mode (vsp -s dev, vsp -s prod).
@@ -78,7 +83,20 @@ Configuration files:
 Configuration priority: CLI flags > env vars > .env file > defaults
 Ready-to-use configs for 8 AI agents: docs/cli-agents/`,
 	Version: fmt.Sprintf("%s (commit: %s, built: %s)", Version, Commit, BuildDate),
+	// main prints the error once; cobra would print it a second time.
+	SilenceErrors: true,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		// Flags and arguments are parsed by now. Cobra checks required flags
+		// and flag groups only after this hook, so check them here first: a
+		// caller's mistake keeps its usage text. An error after that comes
+		// from running the command, and the usage text would only bury it.
+		if err := cmd.ValidateRequiredFlags(); err != nil {
+			return err
+		}
+		if err := cmd.ValidateFlagGroups(); err != nil {
+			return err
+		}
+		cmd.SilenceUsage = true
 		// Also check SAP_VERBOSE env var (viper reads it, but resolveConfig
 		// is only called for the MCP server mode, so we check it here too)
 		if !cfg.Verbose {
@@ -100,8 +118,12 @@ Ready-to-use configs for 8 AI agents: docs/cli-agents/`,
 }
 
 func init() {
-	// Load .env file if it exists
-	godotenv.Load()
+	// Load .env file if it exists. Not for the hidden SNC commands: vsp starts
+	// them itself, and their environment is the one it handed over.
+	if !sncServeInvocation(os.Args) {
+		_ = godotenv.Load()
+	}
+	adt.SetHelperEnviron(func() []string { return append([]string(nil), startupEnviron...) })
 
 	// Service URL
 	rootCmd.Flags().StringVar(&cfg.BaseURL, "url", "", "SAP system URL (e.g., https://host:44300)")
@@ -143,7 +165,7 @@ func init() {
 	rootCmd.Flags().Duration("keepalive", 0, "Session keep-alive interval (e.g., 60s, 5m). Prevents session timeout during idle periods. 0 = disabled (default; see #168)")
 
 	// Long calls
-	rootCmd.Flags().Int("call-timeout", 0, "Default budget in seconds of one long MCP call (ExecuteABAP, ABAP Unit, deploy, source write, activation) that names no params.timeout; at most 3600. 0 = none: each request to SAP is limited to 60s. A negative value is a startup error")
+	rootCmd.Flags().Int("call-timeout", 0, "Default budget in seconds of one long MCP call (ExecuteABAP, ABAP Unit including coverage, ATC, deploy, source write, activation) that names no params.timeout; at most 3600. 0 = none: each request to SAP is limited to 60s. A negative value is a startup error")
 
 	// Safety options
 	rootCmd.Flags().BoolVar(&cfg.ReadOnly, "read-only", false, "Block all write operations (create, update, delete, activate)")
@@ -164,7 +186,7 @@ func init() {
 	rootCmd.Flags().StringVar(&cfg.TransportChoice, "transport-choice", "auto", "A write with no transport named: auto picks the object's own or an open request of yours that fits (and creates one with --enable-transports); off leaves it to SAP, which generates a request per write")
 
 	// Mode options
-	rootCmd.Flags().StringVar(&cfg.Mode, "mode", "hyperfocused", "Tool mode: hyperfocused (single universal SAP tool), focused (98 tools), or expert (148 tools)")
+	rootCmd.Flags().StringVar(&cfg.Mode, "mode", "hyperfocused", "Tool mode: hyperfocused (single universal SAP tool), focused (98 tools), or expert (149 tools)")
 	rootCmd.Flags().StringVar(&cfg.DisabledGroups, "disabled-groups", "", "Disable tool groups: 5/U=UI5, T=Tests, H=HANA, D=Debug, GC=gCTS, N=i18n")
 
 	// Transport options
@@ -244,6 +266,23 @@ func runServer(cmd *cobra.Command, args []string) error {
 	// Resolve configuration with priority: flags > env vars > defaults
 	resolveConfig(cmd)
 
+	// -s NAME naming a home-config system with an snc block or a
+	// transport_cmd supplies the logon itself.
+	if err := applyNamedTransportSystem(cmd, cfg); err != nil {
+		cmd.SilenceUsage = true
+		return err
+	}
+
+	// A transport command is exclusive with every logon flow of vsp's own,
+	// and those below contact the URL: refuse the mix before any of them runs.
+	if transportCmdErr != nil {
+		return transportCmdErr
+	}
+	if err := transportCmdConflicts(cmd); err != nil {
+		cmd.SilenceUsage = true
+		return err
+	}
+
 	// Validate configuration
 	if err := validateConfig(); err != nil {
 		return err
@@ -299,7 +338,9 @@ func runServer(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(os.Stderr, "[VERBOSE] SAP URL: %s\n", cfg.BaseURL)
 		fmt.Fprintf(os.Stderr, "[VERBOSE] SAP Client: %s\n", cfg.Client)
 		fmt.Fprintf(os.Stderr, "[VERBOSE] SAP Language: %s\n", cfg.Language)
-		if cfg.Username != "" {
+		if len(cfg.TransportCmd) > 0 {
+			fmt.Fprintf(os.Stderr, "[VERBOSE] Auth: transport command %s (it authenticates; no local port)\n", adt.TransportCmdName(cfg.TransportCmd))
+		} else if cfg.Username != "" {
 			fmt.Fprintf(os.Stderr, "[VERBOSE] Auth: Basic (user: %s)\n", cfg.Username)
 		} else if cfg.ReauthFunc != nil {
 			fmt.Fprintf(os.Stderr, "[VERBOSE] Auth: SSO/SAML (%d cookies, re-authenticates when the session expires)\n", len(cfg.Cookies))
@@ -357,7 +398,7 @@ func runServer(cmd *cobra.Command, args []string) error {
 
 		warnNamedSystemMismatch(os.Stderr, cfg, systemsCfg)
 
-		applyDefaultSystemSettings(cfg, systemsCfg)
+		applyDefaultSystemSettings(os.Stderr, cfg, systemsCfg)
 	}
 
 	// The binary's own identity, so SAP() can say which build answered. An
@@ -411,12 +452,16 @@ func warnNamedSystemMismatch(w io.Writer, c *mcp.Config, systemsCfg *config.Syst
 // empty from the default system in .vsp.json: transport_attribute, and where a
 // request vsp creates is filed, cts_project and transport_target. The CLI takes
 // the same keys from the system it runs against (resolveSystemParams).
-func applyDefaultSystemSettings(c *mcp.Config, systemsCfg *config.SystemsConfig) {
+func applyDefaultSystemSettings(w io.Writer, c *mcp.Config, systemsCfg *config.SystemsConfig) {
 	if systemsCfg == nil || systemsCfg.Default == "" {
 		return
 	}
 	sys, err := systemsCfg.GetSystem(systemsCfg.Default)
 	if err != nil {
+		// Not fatal for the server, which takes its logon elsewhere; but a
+		// default system that cannot be read (a refused transport_cmd, a
+		// default naming no system) should not pass in silence.
+		fmt.Fprintf(w, "[WARNING] default system settings from .vsp.json not applied: %v\n", err)
 		return
 	}
 	if c.TransportAttribute == "" && sys.TransportAttribute != "" {
@@ -441,6 +486,9 @@ func resolveConfig(cmd *cobra.Command) {
 	samlAuth, _ := cmd.Flags().GetBool("saml-auth")
 	hasSAMLAuth := samlAuth || viper.GetBool("SAML_AUTH")
 	hasCookieAuth := cookieAuthViaCLI || cookieAuthViaEnv || hasBrowserAuth || hasSAMLAuth || ssoRequested(cmd)
+
+	// Transport command: --transport-cmd/--transport-arg > SAP_TRANSPORT_CMD
+	cfg.TransportCmd, transportCmdErr = resolveTransportCmd(cmd)
 
 	// URL: flag > SAP_URL env
 	if cfg.BaseURL == "" {
@@ -900,6 +948,15 @@ func processSAMLAuth(cmd *cobra.Command) error {
 }
 
 func processCookieAuth(cmd *cobra.Command) error {
+	// A transport command authenticates on its own; it needs, and takes,
+	// no other method.
+	if transportCmdErr != nil {
+		return transportCmdErr
+	}
+	if len(cfg.TransportCmd) > 0 {
+		return transportCmdConflicts(cmd)
+	}
+
 	cookieFile, _ := cmd.Flags().GetString("cookie-file")
 	cookieString, _ := cmd.Flags().GetString("cookie-string")
 
@@ -932,7 +989,7 @@ func processCookieAuth(cmd *cobra.Command) error {
 	}
 
 	if authMethods == 0 {
-		return fmt.Errorf("authentication required. Use --user/--password, --cookie-file, --cookie-string, --browser-auth, or --saml-auth")
+		return fmt.Errorf("authentication required. Use --user/--password, --cookie-file, --cookie-string, --browser-auth, --saml-auth, or --transport-cmd")
 	}
 
 	// If cookies already set by browser auth, we're done
@@ -1002,7 +1059,13 @@ func splitCommaSeparated(s string) []string {
 }
 
 func main() {
-	if err := rootCmd.Execute(); err != nil {
+	if sncServeInvocation(os.Args) {
+		os.Exit(runSNCServe(os.Args, os.Stdin, os.Stdout, os.Stderr))
+	}
+	err := rootCmd.Execute()
+	// The CLI's transport-command helpers, on success and on error alike.
+	closeTransportCmds()
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}

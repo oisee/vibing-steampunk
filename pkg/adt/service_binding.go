@@ -50,7 +50,7 @@ func (c *Client) publishUnpublishServiceBinding(ctx context.Context, action, ser
 
 	body := fmt.Sprintf(`<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core">
   <adtcore:objectReference adtcore:name="%s"/>
-</adtcore:objectReferences>`, serviceName)
+</adtcore:objectReferences>`, escapeXML(serviceName))
 
 	path := fmt.Sprintf("/sap/bc/adt/businessservices/odatav2/%s", action)
 

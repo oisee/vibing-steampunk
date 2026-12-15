@@ -1369,6 +1369,10 @@
       "description": "✅ RECOMMENDED - Smart deploy from file: auto-detects if object exists and creates/updates accordingly. Solves token limit problem for large generated files (ML models, 3948+ lines). Example: DeployFromFile(file_path=\"/path/to/zcl_ml_iris.clas.abap\", package_name=\"$ZAML_IRIS\") deploys any size file. Workflow: Parse → Check existence → Create or Update → Lock → SyntaxCheck → Write → Unlock → Activate. Supports .clas.abap (and its .clas.testclasses/.locals_def/.locals_imp/.macros.abap includes), .prog.abap, .incl.abap, .intf.abap, .fugr.abap, function modules as {group}.fugr.{module}.abap (abapGit) or {group}.fugr.{module}.func.abap, and the RAP suffixes. A typed file deploys to the object in its file name (# for /), never the one in its content; a file whose main statement names another object is refused. A .prog.abap whose sibling .prog.xml says SUBC I is that include. A plain {name}.abap is typed from its first statement only when that statement names {name}; otherwise it is refused (or read as an include when no REPORT/CLASS/INTERFACE/FUNCTION statement opens it). Use this for all file-based deployments.",
       "inputSchema": {
         "properties": {
+          "description": {
+            "description": "Object title; used at creation; for an existing object it is updated once the source is written, even if activation then fails",
+            "type": "string"
+          },
           "expected_source_hash": {
             "description": "Optional sourceHash returned by GetSource(include_hash=true). Refuse an existing-object deployment if SAP source has changed.",
             "type": "string"
@@ -1424,7 +1428,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Embedded dependency name: 'abapgit-standalone' (single ZABAPGIT program) or 'abapgit-full' (564 objects - full developer edition)",
+            "description": "Embedded dependency name: 'abapgit-standalone' (single ZABAPGIT program). The abapGit developer version is not deployed here; it is installed with the CLI: vsp install abapgit --edition dev",
             "type": "string"
           },
           "timeout": {
@@ -2146,6 +2150,10 @@
           "object_url": {
             "description": "ADT URL of object to test (e.g., /sap/bc/adt/oo/classes/ZCL_TEST)",
             "type": "string"
+          },
+          "timeout": {
+            "description": "Seconds this call may take in all (default: the server's --call-timeout; without one, each request to SAP is limited to 60s). When it runs out the call returns a timeout message; the work may still be running on SAP.",
+            "type": "number"
           }
         },
         "required": [
@@ -2734,7 +2742,7 @@
             "type": "string"
           },
           "object_type": {
-            "description": "Object type: PROG (program), CLAS (class), INTF (interface), FUNC (function module), FUGR (function group), INCL (include), DDLS (CDS DDL source), VIEW (DDIC view), BDEF (behavior definition), SRVD (service definition), SRVB (service binding), MSAG (message class)",
+            "description": "Object type: PROG (program), CLAS (class), INTF (interface), FUNC (function module), FUGR (function group), INCL (include), DDLS (CDS DDL source), DDLX (CDS metadata extension), VIEW (DDIC view), BDEF (behavior definition), SRVD (service definition), SRVB (service binding), MSAG (message class)",
             "type": "string"
           },
           "parent": {
@@ -2936,15 +2944,27 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
-      "description": "Get trace analysis (hitlist, statements, or database accesses) for a specific trace.",
+      "description": "Evaluate an ABAP runtime trace: hit list, call tree (statements) or database accesses, sorted by own time and cut to the top entries. A trace cut off at its size limit cannot be evaluated; ListTraces shows its state.",
       "inputSchema": {
         "properties": {
-          "tool_type": {
-            "description": "Analysis type: 'hitlist' (default), 'statements', 'dbAccesses'",
+          "raw": {
+            "description": "Return ADT's XML unparsed, capped at 256 KB",
+            "type": "boolean"
+          },
+          "sort_by": {
+            "description": "'net' (own time, default), 'gross', 'calls', or 'none' for SAP's order (the call tree's default)",
             "type": "string"
           },
+          "tool_type": {
+            "description": "Analysis type: 'hitlist' (default), 'statements' (call tree; non-aggregated traces only), 'dbAccesses'",
+            "type": "string"
+          },
+          "top": {
+            "description": "Entries to return after sorting (default 50, 0 for all)",
+            "type": "number"
+          },
           "trace_id": {
-            "description": "Trace ID from ListTraces result",
+            "description": "Trace ID from ListTraces, its ADT path, or an adt:// link",
             "type": "string"
           }
         },
@@ -2965,7 +2985,7 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
-      "description": "Retrieve ABAP transaction details",
+      "description": "Retrieve ABAP transaction details: description, package, and what it starts (program, screen, parameter, called transaction, OO class/method)",
       "inputSchema": {
         "properties": {
           "transaction_name": {
@@ -3601,7 +3621,7 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
-      "description": "List ABAP runtime traces (profiler results) from the SAP system.",
+      "description": "List ABAP runtime traces (profiler results) with their state, aggregation, size and runtime. complete=false marks a trace ADT cannot evaluate, such as one cut off at its size limit.",
       "inputSchema": {
         "properties": {
           "max_results": {
@@ -3940,6 +3960,10 @@
             "description": "ADT URL of the object (e.g., /sap/bc/adt/oo/classes/ZCL_TEST)",
             "type": "string"
           },
+          "timeout": {
+            "description": "Seconds this call may take in all (default: the server's --call-timeout; without one, each request to SAP is limited to 60s). When it runs out the call returns a timeout message; the work may still be running on SAP.",
+            "type": "number"
+          },
           "variant": {
             "description": "Check variant name (empty = use system default)",
             "type": "string"
@@ -3953,6 +3977,35 @@
       "name": "RunATCCheck"
     },
     "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleRunATCCheck-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "Run the main method of a class that implements IF_OO_ADT_CLASSRUN, as F9 (Run as ABAP Application) does in Eclipse ADT, and return what it wrote to the console. It executes code: refused under --read-only, and with --allowed-packages the class must be in an allowed package. The run is an ADT request, so ADT breakpoints apply to it and to RFC sessions it starts; see the README recipe for debugging a report without SAP GUI.",
+      "inputSchema": {
+        "properties": {
+          "class_name": {
+            "description": "Class to run, e.g. ZCL_DEBUG_TRIGGER",
+            "type": "string"
+          },
+          "timeout": {
+            "description": "Seconds this call may take in all (default: the server's --call-timeout; without one, each request to SAP is limited to 60s). When it runs out the call returns a timeout message; the work may still be running on SAP.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "class_name"
+        ],
+        "type": "object"
+      },
+      "name": "RunClass"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleRunClass-fm"
   },
   {
     "tool": {
@@ -3995,7 +4048,7 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
-      "description": "Execute an ABAP selection-screen report with parameters or variant. Runs as background job and returns spool output. Requires ZADT_VSP WebSocket handler deployed.",
+      "description": "Execute an ABAP selection-screen report with parameters or variant. Runs as background job and returns spool output, plus the rows as JSON for ALV reports. Requires ZADT_VSP WebSocket handler deployed.",
       "inputSchema": {
         "properties": {
           "params": {
@@ -4102,7 +4155,7 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
-      "description": "SAP ABAP development: read/edit/create/test/analyze/debug objects on a live SAP system.\n\ncommon target types: CLAS, PROG, INTF, FUNC, FUGR, DDLS, TABL, DEVC, BDEF, SRVD\nactions: read, edit, create, delete, search, query, grep, test, analyze, debug, system, rfc, i18n, revisions, lint, info, help\nSAP() with no arguments — which build, whether the session is authenticated, which system, and what to call next\nsome actions (analyze, test, debug, system, help) use params only — no target needed.\n\nSAP(action=\"read\", target=\"CLAS ZCL_TEST\")  — source + dependency context\nSAP(action=\"read\", target=\"CLAS ZCL_TEST\", params={\"method\": \"GET_DATA\"})  — one method + context\nSAP(action=\"edit\", target=\"CLAS ZCL_TEST\", params={\"source\": \"...\"})  — auto lock/activate\nSAP(action=\"edit\", target=\"CLAS ZCL_TEST\", params={\"method\": \"X\", \"source\": \"METHOD x.\\nENDMETHOD.\"})\nSAP(action=\"search\", target=\"ZCL_*\")\nSAP(action=\"analyze\", params={\"type\": \"check_boundaries\", \"package\": \"$ZDEV\"})\nSAP(action=\"rfc\", params={\"op\":\"info\"}) — classic RFC to the same system (gateway, not ADT)\nSAP(action=\"rfc\", target=\"Z_DOUBLE\", params={\"op\":\"call\",\"args\":{\"N\":21}}) — call any RFC-enabled FM\nSAP(action=\"rfc\", target=\"STFC_CONNECTION\") — describe an FM interface (JSON Schema)\n  rfc ops: info, ping, describe, call, search, read_table, run (report as background job: spool, job log), job; the server's own gateway only (param user picks the logon)\nSAP(action=\"help\") — full docs; SAP(action=\"help\", target=\"tips\") — best practices",
+      "description": "SAP ABAP development: read/edit/create/test/analyze/debug objects on a live SAP system.\n\ncommon target types: CLAS, PROG, INTF, FUNC, FUGR, DDLS, DDLX, TABL, DEVC, BDEF, SRVD\nactions: read, edit, create, delete, search, query, grep, test, analyze, debug, system, rfc, i18n, revisions, lint, info, help\nSAP() with no arguments — which build, whether the session is authenticated, which system, and what to call next\nsome actions (analyze, test, debug, system, help) use params only — no target needed.\n\nSAP(action=\"read\", target=\"CLAS ZCL_TEST\")  — source + dependency context\nSAP(action=\"read\", target=\"CLAS ZCL_TEST\", params={\"method\": \"GET_DATA\"})  — one method + context\nSAP(action=\"edit\", target=\"CLAS ZCL_TEST\", params={\"source\": \"...\"})  — auto lock/activate\nSAP(action=\"edit\", target=\"CLAS ZCL_TEST\", params={\"method\": \"X\", \"source\": \"METHOD x.\\nENDMETHOD.\"})\nSAP(action=\"search\", target=\"ZCL_*\")\nSAP(action=\"analyze\", params={\"type\": \"check_boundaries\", \"package\": \"$ZDEV\"})\nSAP(action=\"rfc\", params={\"op\":\"info\"}) — classic RFC to the same system (gateway, not ADT)\nSAP(action=\"rfc\", target=\"Z_DOUBLE\", params={\"op\":\"call\",\"args\":{\"N\":21}}) — call any RFC-enabled FM\nSAP(action=\"rfc\", target=\"STFC_CONNECTION\") — describe an FM interface (JSON Schema)\n  rfc ops: info, ping, describe, call, search, read_table, run (report as background job: spool, job log), job; the server's own gateway only (param user picks the logon)\nSAP(action=\"help\") — full docs; SAP(action=\"help\", target=\"tips\") — best practices",
       "inputSchema": {
         "properties": {
           "action": {
@@ -4878,7 +4931,7 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
-      "description": "Unified tool for writing ABAP source code with automatic create/update detection. Supports PROG, CLAS, INTF, INCL, and RAP types (DDLS, BDEF, SRVD).",
+      "description": "Unified tool for writing ABAP source code with automatic create/update detection. Supports PROG, CLAS, INTF, INCL, and RAP types (DDLS, DDLX, BDEF, SRVD).",
       "inputSchema": {
         "properties": {
           "description": {
@@ -4906,7 +4959,7 @@
             "type": "string"
           },
           "object_type": {
-            "description": "Object type: PROG (program), CLAS (class), INTF (interface), INCL (include), DDLS (CDS view), BDEF (behavior definition), SRVD (service definition)",
+            "description": "Object type: PROG (program), CLAS (class), INTF (interface), INCL (include), DDLS (CDS view), DDLX (CDS metadata extension), BDEF (behavior definition), SRVD (service definition)",
             "type": "string"
           },
           "package": {

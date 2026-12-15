@@ -56,20 +56,18 @@ Examples:
 }
 
 var (
-	workflowDryRun  bool
-	workflowVerbose bool
-	workflowVars    map[string]string
-	testParallel    int
-	testDangerous   bool
-	testLong        bool
-	testStopOnFail  bool
-	outputJSON      bool
+	workflowDryRun bool
+	workflowVars   map[string]string
+	testParallel   int
+	testDangerous  bool
+	testLong       bool
+	testStopOnFail bool
+	outputJSON     bool
 )
 
 func init() {
 	// Workflow run flags
 	workflowRunCmd.Flags().BoolVar(&workflowDryRun, "dry-run", false, "Preview changes without executing")
-	workflowRunCmd.Flags().BoolVarP(&workflowVerbose, "verbose", "v", false, "Verbose output")
 	workflowRunCmd.Flags().StringToStringVar(&workflowVars, "var", nil, "Set workflow variables (key=value)")
 
 	// Test workflow flags
@@ -124,7 +122,7 @@ func runWorkflow(cmd *cobra.Command, args []string) error {
 	// Build execution options
 	opts := []dsl.ExecuteOption{
 		dsl.WithDryRun(workflowDryRun),
-		dsl.WithVerbose(workflowVerbose),
+		dsl.WithVerbose(cfg.Verbose),
 	}
 
 	if len(workflowVars) > 0 {
@@ -293,6 +291,12 @@ func createADTClient() *adt.Client {
 	}
 	if cfg.Expect != nil {
 		opts = append(opts, adt.WithExpect(*cfg.Expect))
+	}
+	if len(cfg.TransportCmd) > 0 {
+		opts = append(opts, adt.WithTransportCmd(cfg.TransportCmd))
+		client := adt.NewClient(cfg.BaseURL, cfg.Username, cfg.Password, opts...)
+		trackTransportCmd(client.CloseTransport)
+		return client
 	}
 
 	return adt.NewClient(cfg.BaseURL, cfg.Username, cfg.Password, opts...)

@@ -98,14 +98,15 @@ func (c *Client) GetFunctionModule(ctx context.Context, group, name string) (*Fu
 // metadata under a lock. Activation of the owning group is left to the caller,
 // which usually has a source write to activate anyway.
 func (c *Client) SetFunctionModuleProcessingType(ctx context.Context, group, name, processingType string) error {
-	return c.writeFunctionModule(ctx, group, name, processingType, "", "")
+	var recovered bool
+	return c.writeFunctionModule(ctx, group, name, processingType, "", "", &recovered)
 }
 
 // writeFunctionModule performs the metadata and/or source write of a function
 // module inside a single lock: LOCK → PUT metadata → PUT source → UNLOCK.
 // Either write is optional. Doing both under one lock keeps the ENQUEUE
 // footprint to one acquire/release even for a full create-and-fill flow.
-func (c *Client) writeFunctionModule(ctx context.Context, group, name, processingType, source, transport string) (retErr error) {
+func (c *Client) writeFunctionModule(ctx context.Context, group, name, processingType, source, transport string, recovered *bool) (retErr error) {
 	objectURL := GetObjectURL(ObjectTypeFunctionMod, name, group)
 
 	// Gate here, above the lock. Two reasons.
@@ -161,6 +162,14 @@ func (c *Client) writeFunctionModule(ctx context.Context, group, name, processin
 		}
 	}()
 
+	// Reuse SAP's recording request when the caller did not name one, just
+	// like the other source writers. Resolve it after cleanup is registered:
+	// a request rejected by policy must still release the acquired lock.
+	transport, err = c.resolveWriteTransport(transport, lock.CorrNr, "WriteFunctionModule")
+	if err != nil {
+		return err
+	}
+
 	if processingType != "" && !strings.EqualFold(processingType, info.ProcessingType) {
 		params := url.Values{}
 		params.Set("lockHandle", lock.LockHandle)
@@ -180,7 +189,7 @@ func (c *Client) writeFunctionModule(ctx context.Context, group, name, processin
 	}
 
 	if source != "" {
-		if err := c.UpdateSource(ctx, objectURL+"/source/main", source, lock.LockHandle, transport); err != nil {
+		if err := c.updateSourceAndRecord(ctx, objectURL+"/source/main", source, lock.LockHandle, transport, recovered); err != nil {
 			return err
 		}
 	}
@@ -200,9 +209,9 @@ func (c *Client) writeFunctionModule(ctx context.Context, group, name, processin
 // SAP fills the defaults ("notClassified" / "any") when they are omitted.
 func functionModuleMetadataXML(info *FunctionModuleInfo, processingType string) string {
 	var attrs strings.Builder
-	fmt.Fprintf(&attrs, ` fmodule:processingType=%q`, processingType)
+	fmt.Fprintf(&attrs, ` fmodule:processingType="%s"`, escapeXML(processingType))
 	if info.ReleaseState != "" {
-		fmt.Fprintf(&attrs, ` fmodule:releaseState=%q`, info.ReleaseState)
+		fmt.Fprintf(&attrs, ` fmodule:releaseState="%s"`, escapeXML(info.ReleaseState))
 	}
 	if strings.EqualFold(processingType, FunctionProcessingRFC) {
 		scope := info.RFCScope
@@ -213,7 +222,7 @@ func functionModuleMetadataXML(info *FunctionModuleInfo, processingType string) 
 		if version == "" {
 			version = "any"
 		}
-		fmt.Fprintf(&attrs, ` fmodule:rfcScope=%q fmodule:rfcVersion=%q`, scope, version)
+		fmt.Fprintf(&attrs, ` fmodule:rfcScope="%s" fmodule:rfcVersion="%s"`, escapeXML(scope), escapeXML(version))
 	}
 
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
@@ -226,10 +235,10 @@ func functionModuleMetadataXML(info *FunctionModuleInfo, processingType string) 
 </fmodule:abapFunctionModule>`,
 		nsFModules, nsADTCore,
 		escapeXML(info.Description),
-		strings.ToUpper(info.Name),
+		escapeXML(strings.ToUpper(info.Name)),
 		attrs.String(),
-		strings.ToUpper(info.Group),
-		url.PathEscape(strings.ToLower(info.Group)))
+		escapeXML(strings.ToUpper(info.Group)),
+		escapeXML(url.PathEscape(strings.ToLower(info.Group))))
 }
 
 // CreateFunctionModuleOptions describes a function module to create inside an
@@ -297,6 +306,12 @@ func (c *Client) CreateFunctionModule(ctx context.Context, opts CreateFunctionMo
 		Group:     strings.ToUpper(opts.Group),
 		Name:      strings.ToUpper(opts.Name),
 	}
+	var recovered bool
+	defer func() {
+		if recovered {
+			result.Message += " — " + sourceReadBackWarning
+		}
+	}()
 
 	if err := c.CreateObject(ctx, CreateObjectOptions{
 		ObjectType:  ObjectTypeFunctionMod,
@@ -322,7 +337,7 @@ func (c *Client) CreateFunctionModule(ctx context.Context, opts CreateFunctionMo
 		processingType = FunctionProcessingRFC
 	}
 	if processingType != "" || opts.Source != "" {
-		if err := c.writeFunctionModule(ctx, opts.Group, opts.Name, processingType, opts.Source, opts.Transport); err != nil {
+		if err := c.writeFunctionModule(ctx, opts.Group, opts.Name, processingType, opts.Source, opts.Transport, &recovered); err != nil {
 			result.Message = fmt.Sprintf("Function module created, but filling it failed: %v", err)
 			return result, err
 		}

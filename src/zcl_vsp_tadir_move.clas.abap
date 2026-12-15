@@ -115,7 +115,7 @@ CLASS ZCL_VSP_TADIR_MOVE IMPLEMENTATION.
       iv_new_pkg  = iv_new_pkg ).
 
     IF rv_msg CP 'SUCCESS*'.
-      COMMIT WORK AND WAIT.
+      COMMIT WORK.
       rv_msg = rv_msg && ' [COMMITTED]'.
     ENDIF.
   ENDMETHOD.

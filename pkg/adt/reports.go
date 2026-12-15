@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/oisee/vibing-steampunk/pkg/temse"
 )
 
 // RunReportParams contains parameters for report execution.
@@ -32,6 +34,9 @@ type JobStatusResult struct {
 	JobCount string   `json:"jobcount"`
 	Status   string   `json:"status"` // scheduled, running, finished, aborted
 	SpoolIDs []string `json:"spool_ids,omitempty"`
+	// ALV is the captured ALV output ({columns, rows, total_rows, truncated})
+	// when the report displayed one; absent for list-only reports.
+	ALV json.RawMessage `json:"alv,omitempty"`
 }
 
 // SpoolOutputResult contains spool output data.
@@ -226,6 +231,9 @@ func (c *AMDPWebSocketClient) GetSpoolOutput(ctx context.Context, spoolID string
 			return nil, fmt.Errorf("failed to parse result: %w", err)
 		}
 	}
+	// RSTS_READ hands the list lines over with their format escapes (U+F8FF
+	// and a five-character command such as COL0H, U+F8FC before line art).
+	result.Output = temse.PlainText(result.Output)
 
 	return &result, nil
 }
