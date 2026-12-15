@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/oisee/vibing-steampunk/pkg/temse"
 )
 
 // RunReportParams contains parameters for report execution.
@@ -229,6 +231,9 @@ func (c *AMDPWebSocketClient) GetSpoolOutput(ctx context.Context, spoolID string
 			return nil, fmt.Errorf("failed to parse result: %w", err)
 		}
 	}
+	// RSTS_READ hands the list lines over with their format escapes (U+F8FF
+	// and a five-character command such as COL0H, U+F8FC before line art).
+	result.Output = temse.PlainText(result.Output)
 
 	return &result, nil
 }

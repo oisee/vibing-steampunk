@@ -53,3 +53,16 @@ func TestDecodeList(t *testing.T) {
 		t.Error("truncated data accepted")
 	}
 }
+
+// The lines a live RunReport spool came back with: colour commands and line
+// art escapes in front of the text.
+func TestPlainText(t *testing.T) {
+	in := "COL0N\nCOL4H│COL0HCOL_BACKGROUNDCOL4H│   \nplain line\n"
+	want := "\n│COL_BACKGROUND│\nplain line\n"
+	if got := PlainText(in); got != want {
+		t.Fatalf("PlainText:\n got %q\nwant %q", got, want)
+	}
+	if got := PlainText("no escapes here"); got != "no escapes here" {
+		t.Fatalf("text without escapes changed: %q", got)
+	}
+}

@@ -100,6 +100,17 @@ func DecodeList(data []byte, charcod string) (*List, error) {
 	return out, nil
 }
 
+// PlainText removes the list format escapes from text that is already
+// decoded, such as the lines RSTS_READ returns, one line at a time, and trims
+// each line's trailing blanks. Text without escapes keeps its content.
+func PlainText(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		lines[i], _ = stripEscapes(line)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // stripEscapes removes the format escapes and returns the plain text and
 // the commands it carried.
 func stripEscapes(s string) (string, []string) {
