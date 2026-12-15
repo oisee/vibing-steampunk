@@ -263,22 +263,21 @@ func runOSDUp(cmd *cobra.Command, _ []string) error {
 		Tag: tag, Binary: binary, Source: source, SHA256: sum, Expose: expose,
 		Layers: absLayers, Started: time.Now().UTC().Truncate(time.Second),
 	}
-	if err := inst.WritePID(proc.Pid); err != nil {
-		return err
-	}
-	if err := inst.SaveState(st); err != nil {
-		return err
-	}
-	fmt.Fprintf(stderr, "osd: started pid %d, waiting up to %s for %s%s (log: %s)\n", proc.Pid, timeout, st.URL, osd.ReadyPath, inst.LogPath())
-
+	// From here on every failure stops the child through the handle vsp
+	// holds, so no detached server is left without a down record.
 	abort := func(err error) error {
-		if osd.Alive(proc.Pid) {
-			_ = osd.Stop(proc.Pid, binary, 10*time.Second)
+		if serr := osd.StopChild(proc, exited, 15*time.Second); serr != nil {
+			err = fmt.Errorf("%w (and stopping pid %d failed: %v)", err, proc.Pid, serr)
 		}
 		_ = inst.RemovePID()
 		tailLog(stderr, inst.LogPath(), 40)
 		return err
 	}
+	if err := osdWriteRecord(inst, st); err != nil {
+		return abort(fmt.Errorf("osd: record pid %d: %w", proc.Pid, err))
+	}
+	fmt.Fprintf(stderr, "osd: started pid %d, waiting up to %s for %s%s (log: %s)\n", proc.Pid, timeout, st.URL, osd.ReadyPath, inst.LogPath())
+
 	t1 := time.Now()
 	if err := osd.WaitReady(ctx, st.URL, timeout, time.Second, exited); err != nil {
 		return abort(err)
@@ -296,6 +295,15 @@ func runOSDUp(cmd *cobra.Command, _ []string) error {
 	fmt.Fprintf(stderr, "osd: ready after %s (start) / %s (total); %s\n", ready.Round(100*time.Millisecond), time.Since(t0).Round(100*time.Millisecond), bind)
 	printOSDConnect(cmd.OutOrStdout(), st)
 	return nil
+}
+
+// osdWriteRecord writes the pidfile and state.json; a variable so a test can
+// make it fail after Start.
+var osdWriteRecord = func(inst osd.Instance, st osd.State) error {
+	if err := inst.WritePID(st.PID); err != nil {
+		return err
+	}
+	return inst.SaveState(st)
 }
 
 func portFree(port int) error {

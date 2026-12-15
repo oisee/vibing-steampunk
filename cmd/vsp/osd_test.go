@@ -4,8 +4,16 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -46,6 +54,57 @@ func TestOSDBindCheck(t *testing.T) {
 	}
 	if msg, err := checkOSDBind(3030, false, unknown); err != nil || !strings.Contains(msg, "not checked") {
 		t.Errorf("unknown: %q %v", msg, err)
+	}
+}
+
+// A failure after Start (here: writing the pidfile) stops the child vsp
+// started, so no detached server is left without a down record.
+func TestOSDUpStopsTheChildWhenTheRecordFails(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv(osd.RootEnv, root)
+	if _, err := exec.LookPath("sleep"); err != nil {
+		t.Skip("no sleep")
+	}
+	fake := filepath.Join(t.TempDir(), "osd-fake")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	_ = l.Close()
+
+	var pid int
+	orig := osdWriteRecord
+	osdWriteRecord = func(_ osd.Instance, st osd.State) error {
+		pid = st.PID
+		return errors.New("disk full")
+	}
+	t.Cleanup(func() { osdWriteRecord = orig })
+	for k, v := range map[string]string{"name": "rec", "binary": fake, "port": strconv.Itoa(port)} {
+		_ = osdUpCmd.Flags().Set(k, v)
+	}
+	t.Cleanup(func() {
+		_ = osdUpCmd.Flags().Set("name", "default")
+		_ = osdUpCmd.Flags().Set("binary", "")
+		_ = osdUpCmd.Flags().Set("port", strconv.Itoa(osd.DefaultPort))
+	})
+	osdUpCmd.SetErr(io.Discard)
+	osdUpCmd.SetContext(t.Context())
+	t.Cleanup(func() { osdUpCmd.SetErr(nil); osdUpCmd.SetContext(context.Background()) })
+
+	err = runOSDUp(osdUpCmd, nil)
+	if err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Fatalf("up: %v", err)
+	}
+	if pid == 0 {
+		t.Fatal("the child was never started")
+	}
+	if osd.Alive(pid) {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Fatalf("child %d left running after a failed up", pid)
 	}
 }
 

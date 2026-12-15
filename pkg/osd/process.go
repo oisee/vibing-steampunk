@@ -64,31 +64,22 @@ func canonical(p string) (string, error) {
 	return a, nil
 }
 
-// Stop verifies pid is binary, then ends it: a polite signal first, a kill
-// after grace. It never signals any other process.
-func Stop(pid int, binary string, grace time.Duration) error {
-	if err := VerifyOSD(pid, binary); err != nil {
-		return err
+// StopChild ends a process this vsp started and still holds: a kill through
+// its *os.Process, which cannot hit a reused PID before the child is reaped.
+// It waits up to grace for exited to close.
+func StopChild(proc *os.Process, exited <-chan struct{}, grace time.Duration) error {
+	select {
+	case <-exited:
+		return nil
+	default:
 	}
-	if err := terminate(pid); err != nil {
-		return err
+	if err := proc.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return fmt.Errorf("osd: kill child %d: %w", proc.Pid, err)
 	}
-	deadline := time.Now().Add(grace)
-	for time.Now().Before(deadline) {
-		if !Alive(pid) {
-			return nil
-		}
-		time.Sleep(200 * time.Millisecond)
+	select {
+	case <-exited:
+		return nil
+	case <-time.After(grace):
+		return fmt.Errorf("osd: child %d did not exit after kill", proc.Pid)
 	}
-	// Re-check before the hard kill: the PID could have been reused.
-	if err := VerifyOSD(pid, binary); err != nil {
-		if !Alive(pid) {
-			return nil
-		}
-		return err
-	}
-	if err := kill(pid); err != nil {
-		return fmt.Errorf("osd: kill %d: %w", pid, err)
-	}
-	return nil
 }
