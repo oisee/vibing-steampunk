@@ -64,6 +64,23 @@ func canonical(p string) (string, error) {
 	return a, nil
 }
 
+// guardSignal is the check made immediately before each signal where no
+// pidfd or handle pins the process (macOS, the BSDs): pid must still run
+// binary and still have the start time recorded at up.
+func guardSignal(pid int, binary, procStart string) error {
+	if err := VerifyOSD(pid, binary); err != nil {
+		return err
+	}
+	got, err := ProcStartTime(pid)
+	if err != nil {
+		return fmt.Errorf("%w: pid %d: start time: %v", ErrNotOSD, pid, err)
+	}
+	if got != procStart {
+		return fmt.Errorf("%w: pid %d started at %q, not %q: the PID was reused", ErrNotOSD, pid, got, procStart)
+	}
+	return nil
+}
+
 // StopChild ends a process this vsp started and still holds: a kill through
 // its *os.Process, which cannot hit a reused PID before the child is reaped.
 // It waits up to grace for exited to close.

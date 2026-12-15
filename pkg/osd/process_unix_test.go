@@ -28,7 +28,7 @@ func TestStopRefusesAPidThatIsNotOSD(t *testing.T) {
 	if err := VerifyOSD(pid, fake); !errors.Is(err, ErrNotOSD) {
 		t.Fatalf("VerifyOSD accepted sleep as osd: %v", err)
 	}
-	if err := Stop(pid, fake, time.Second); !errors.Is(err, ErrNotOSD) {
+	if err := Stop(pid, fake, startOf(t, pid), time.Second); !errors.Is(err, ErrNotOSD) {
 		t.Fatalf("Stop: want ErrNotOSD, got %v", err)
 	}
 	select {
@@ -44,7 +44,7 @@ func TestStopRefusesAPidThatIsNotOSD(t *testing.T) {
 	if err := VerifyOSD(pid, sleep); err != nil {
 		t.Fatalf("VerifyOSD refused the right binary: %v", err)
 	}
-	if err := Stop(pid, sleep, 5*time.Second); err != nil {
+	if err := Stop(pid, sleep, startOf(t, pid), 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	select {

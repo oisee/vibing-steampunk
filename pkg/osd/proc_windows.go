@@ -4,10 +4,11 @@ package osd
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -32,13 +33,8 @@ func Alive(pid int) bool {
 	return code == 259 // STILL_ACTIVE
 }
 
-// verifyProcess is best effort on Windows: the process image path.
-func verifyProcess(pid int, want string) error {
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
-	if err != nil {
-		return fmt.Errorf("%w: pid %d: %v", ErrNotOSD, pid, err)
-	}
-	defer windows.CloseHandle(h)
+// verifyHandle checks the image of the process h refers to.
+func verifyHandle(h windows.Handle, pid int, want string) error {
 	buf := make([]uint16, windows.MAX_LONG_PATH)
 	n := uint32(len(buf))
 	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
@@ -51,13 +47,56 @@ func verifyProcess(pid int, want string) error {
 	return fmt.Errorf("%w: pid %d runs %q, not %s", ErrNotOSD, pid, got, want)
 }
 
-// A detached console process has no polite signal; terminate is a kill.
-func terminate(pid int) error { return kill(pid) }
+func verifyProcess(pid int, want string) error {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return fmt.Errorf("%w: pid %d: %v", ErrNotOSD, pid, err)
+	}
+	defer windows.CloseHandle(h)
+	return verifyHandle(h, pid, want)
+}
 
-func kill(pid int) error {
-	p, err := os.FindProcess(pid)
+// ProcStartTime is the process creation time (FILETIME, 100 ns ticks).
+func ProcStartTime(pid int) (string, error) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return "", err
+	}
+	defer windows.CloseHandle(h)
+	var c, e, k, u windows.Filetime
+	if err := windows.GetProcessTimes(h, &c, &e, &k, &u); err != nil {
+		return "", err
+	}
+	return strconv.FormatInt(c.Nanoseconds(), 10), nil
+}
+
+// Stop opens one handle (query, terminate, synchronize), verifies the image
+// through that handle, and terminates and waits on that same handle: a
+// handle names one process object, so a reused PID cannot be hit. procStart
+// is not needed here. A detached console process has no polite signal, so
+// this is TerminateProcess.
+func Stop(pid int, binary, procStart string, grace time.Duration) error {
+	want, err := canonical(binary)
 	if err != nil {
 		return err
 	}
-	return p.Kill()
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		return fmt.Errorf("%w: pid %d: %v", ErrNotOSD, pid, err)
+	}
+	defer windows.CloseHandle(h)
+	if err := verifyHandle(h, pid, want); err != nil {
+		return err
+	}
+	if err := windows.TerminateProcess(h, 1); err != nil {
+		return fmt.Errorf("osd: terminate %d: %w", pid, err)
+	}
+	ev, err := windows.WaitForSingleObject(h, uint32(grace/time.Millisecond))
+	if err != nil {
+		return fmt.Errorf("osd: wait for %d: %w", pid, err)
+	}
+	if ev != windows.WAIT_OBJECT_0 {
+		return fmt.Errorf("osd: pid %d did not exit within %s", pid, grace)
+	}
+	return nil
 }

@@ -46,7 +46,7 @@ func signalFd(fd int, sig unix.Signal) error {
 // Stop verifies pid is binary while holding a pidfd for it, then ends it
 // through that fd: SIGTERM, then SIGKILL after grace. A process that has
 // already exited is not an error.
-func Stop(pid int, binary string, grace time.Duration) error {
+func Stop(pid int, binary, _ string, grace time.Duration) error {
 	fd, err := openVerified(pid, binary)
 	if errors.Is(err, unix.ESRCH) {
 		return nil

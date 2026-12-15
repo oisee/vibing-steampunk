@@ -61,7 +61,7 @@ func TestLiveUpDown(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = Stop(proc.Pid, bin, 15*time.Second) })
+		t.Cleanup(func() { _ = Stop(proc.Pid, bin, "", 15*time.Second) })
 		url := fmt.Sprintf("http://localhost:%d", port)
 		if err := WaitReady(context.Background(), url, 5*time.Minute, time.Second, exited); err != nil {
 			b, _ := os.ReadFile(inst.LogPath())
@@ -78,7 +78,7 @@ func TestLiveUpDown(t *testing.T) {
 			t.Fatal(err)
 		}
 		t2 := time.Now()
-		if err := Stop(proc.Pid, bin, 15*time.Second); err != nil {
+		if err := Stop(proc.Pid, bin, "", 15*time.Second); err != nil {
 			t.Fatal(err)
 		}
 		select {

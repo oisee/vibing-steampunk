@@ -2,28 +2,11 @@ package osd
 
 import (
 	"errors"
-	"os/exec"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/unix"
 )
-
-func startSleep(t *testing.T) (*exec.Cmd, string, chan struct{}) {
-	t.Helper()
-	sleep, err := exec.LookPath("sleep")
-	if err != nil {
-		t.Skip("no sleep binary")
-	}
-	cmd := exec.Command(sleep, "30")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
-	t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
-	return cmd, sleep, done
-}
 
 // A pidfd opened and verified for one process can never signal another: once
 // that process has exited and been reaped, a signal through the fd fails
@@ -46,7 +29,7 @@ func TestPidfdSignalAfterExitFails(t *testing.T) {
 	if err := signalFd(fd, unix.SIGTERM); !errors.Is(err, unix.ESRCH) {
 		t.Fatalf("signal through a stale pidfd: want ESRCH, got %v", err)
 	}
-	if err := Stop(cmd.Process.Pid, sleep, time.Second); err != nil && !errors.Is(err, ErrNotOSD) {
+	if err := Stop(cmd.Process.Pid, sleep, "", time.Second); err != nil && !errors.Is(err, ErrNotOSD) {
 		t.Errorf("Stop on an exited pid: %v", err)
 	}
 }
@@ -58,7 +41,7 @@ func TestStopThroughPidfd(t *testing.T) {
 	if _, err := openVerified(cmd.Process.Pid, "/nonexistent/osd-linux-x64"); !errors.Is(err, ErrNotOSD) {
 		t.Fatalf("want ErrNotOSD, got %v", err)
 	}
-	if err := Stop(cmd.Process.Pid, sleep, 5*time.Second); err != nil {
+	if err := Stop(cmd.Process.Pid, sleep, "", 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	select {

@@ -38,7 +38,7 @@ func TestVerifyIgnoresASpoofedCmdline(t *testing.T) {
 	if err := VerifyOSD(cmd.Process.Pid, fake); !errors.Is(err, ErrNotOSD) {
 		t.Fatalf("a spoofed argv[0] passed: %v", err)
 	}
-	if err := Stop(cmd.Process.Pid, fake, time.Second); !errors.Is(err, ErrNotOSD) {
+	if err := Stop(cmd.Process.Pid, fake, "", time.Second); !errors.Is(err, ErrNotOSD) {
 		t.Fatalf("Stop: %v", err)
 	}
 	select {

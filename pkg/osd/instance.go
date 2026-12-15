@@ -183,17 +183,20 @@ func removeBelowRoot(root, target string) error {
 
 // State is what `vsp osd up` records for status, env and down.
 type State struct {
-	Name    string    `json:"name"`
-	PID     int       `json:"pid"`
-	Port    int       `json:"port"`
-	URL     string    `json:"url"`
-	Tag     string    `json:"tag"`
-	Binary  string    `json:"binary"` // the exec path; down requires /proc/<pid>/exe to be it
-	Source  string    `json:"source"` // the cached download or --binary it was copied from
-	SHA256  string    `json:"sha256"`
-	Expose  bool      `json:"expose,omitempty"`
-	Layers  []string  `json:"layers,omitempty"`
-	Started time.Time `json:"started"`
+	Name   string `json:"name"`
+	PID    int    `json:"pid"`
+	Port   int    `json:"port"`
+	URL    string `json:"url"`
+	Tag    string `json:"tag"`
+	Binary string `json:"binary"` // the exec path; down requires /proc/<pid>/exe to be it
+	Source string `json:"source"` // the cached download or --binary it was copied from
+	SHA256 string `json:"sha256"`
+	Expose bool   `json:"expose,omitempty"`
+	// ProcStart is the start time of PID as the OS reports it; macOS and the
+	// BSDs check it before each signal, since they have no pidfd.
+	ProcStart string    `json:"proc_start,omitempty"`
+	Layers    []string  `json:"layers,omitempty"`
+	Started   time.Time `json:"started"`
 }
 
 // SaveState writes state.json atomically.

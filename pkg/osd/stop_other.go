@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build unix && !linux
 
 package osd
 
@@ -7,12 +7,17 @@ import (
 	"time"
 )
 
-// Stop verifies pid is binary, then ends it: a polite signal first, a kill
-// after grace. Outside Linux this is best effort: there is no pidfd, so a
-// PID reused between the check and the signal cannot be ruled out; the
-// check is repeated before the hard kill to narrow that window.
-func Stop(pid int, binary string, grace time.Duration) error {
-	if err := VerifyOSD(pid, binary); err != nil {
+// Stop ends pid if it is still the process vsp started: SIGTERM, then
+// SIGKILL after grace. macOS and the BSDs have no pidfd, so the PID-reuse
+// race is narrowed, not closed: immediately before each signal the
+// executable and the start time recorded at up (procStart) are checked
+// again. A new process would need the same PID, the same executable path
+// and the same start second to be signalled.
+func Stop(pid int, binary, procStart string, grace time.Duration) error {
+	if procStart == "" {
+		return fmt.Errorf("%w: state.json has no process start time for pid %d; stop it yourself", ErrNotOSD, pid)
+	}
+	if err := guardSignal(pid, binary, procStart); err != nil {
 		return err
 	}
 	if err := terminate(pid); err != nil {
@@ -25,7 +30,7 @@ func Stop(pid int, binary string, grace time.Duration) error {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	if err := VerifyOSD(pid, binary); err != nil {
+	if err := guardSignal(pid, binary, procStart); err != nil {
 		if !Alive(pid) {
 			return nil
 		}

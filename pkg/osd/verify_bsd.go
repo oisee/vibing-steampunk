@@ -4,6 +4,7 @@ package osd
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -26,4 +27,19 @@ func verifyProcess(pid int, want string) error {
 		return nil
 	}
 	return fmt.Errorf("%w: pid %d runs %q, not %s", ErrNotOSD, pid, comm, want)
+}
+
+// ProcStartTime is ps's lstart (to the second) in the C locale.
+func ProcStartTime(pid int) (string, error) {
+	cmd := exec.Command("ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "TZ=UTC")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	s := strings.Join(strings.Fields(string(out)), " ")
+	if s == "" {
+		return "", fmt.Errorf("no start time for pid %d", pid)
+	}
+	return s, nil
 }

@@ -88,7 +88,16 @@ var osdStatusCmd = &cobra.Command{
 var osdDownCmd = &cobra.Command{
 	Use:   "down",
 	Short: "Stop the OSD instance vsp started (only that PID, after checking it is the osd binary)",
-	Args:  cobra.NoArgs,
+	Long: `Stop the OSD instance vsp started, and nothing else.
+
+Linux: a pidfd is opened, /proc/<pid>/exe is checked through it, and the
+signals go through the fd, so a reused PID can never be hit.
+Windows: one process handle is opened, its image checked, and the process
+terminated through that handle.
+macOS and the BSDs have neither: the executable and the start time recorded
+at up are checked immediately before each signal. That narrows the PID-reuse
+race but does not close it.`,
+	Args: cobra.NoArgs,
 	RunE:  runOSDDown,
 }
 
@@ -273,6 +282,10 @@ func runOSDUp(cmd *cobra.Command, _ []string) error {
 		tailLog(stderr, inst.LogPath(), 40)
 		return err
 	}
+	// Read while vsp still holds the unreaped child, so the PID is its own.
+	if st.ProcStart, err = osd.ProcStartTime(proc.Pid); err != nil {
+		return abort(fmt.Errorf("osd: start time of pid %d: %w", proc.Pid, err))
+	}
 	if err := osdWriteRecord(inst, st); err != nil {
 		return abort(fmt.Errorf("osd: record pid %d: %w", proc.Pid, err))
 	}
@@ -416,7 +429,7 @@ func runOSDDown(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("osd: cannot tell what pid %d is without %s: %w", pid, inst.StatePath(), err)
 	}
-	if err := osd.Stop(pid, st.Binary, 15*time.Second); err != nil {
+	if err := osd.Stop(pid, st.Binary, st.ProcStart, 15*time.Second); err != nil {
 		return err
 	}
 	if err := inst.RemovePID(); err != nil {

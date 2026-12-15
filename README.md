@@ -1951,7 +1951,7 @@ vsp osd up --name b --port 3031 --layer ./my-abapgit-folder   # a second instanc
 vsp osd status                   # running? ready?
 eval "$(vsp osd env)"            # SAP_URL, SAP_USER=DEVELOPER, SAP_CLIENT=001, SAP_EXPECT=OSD.001/DEVELOPER
 vsp search 'ZCL_*'
-vsp osd down                     # stops only the PID vsp started, after checking it is the osd binary
+vsp osd down                     # stops only the process vsp started (see below)
 vsp osd up --fresh               # wipe the instance's state first
 ```
 
@@ -1959,6 +1959,7 @@ vsp osd up --fresh               # wipe the instance's state first
 - Each instance has its own state in `<user cache dir>/vsp/osd/instances/<name>/` (its own `XDG_DATA_HOME`, `HOME`, `TMPDIR` and database), so it never touches `~/.local/share/open-steamgate`. The binary gets only `PATH`, `LANG`, `LC_*`, `TZ` and what vsp sets, so tokens, SAP settings and cloud credentials stay out. `VSP_OSD_ROOT` moves the whole tree.
 - A cold start takes about 35 s, and a restart on existing state about 7 s.
 - **OSD has no logon check.** It listens on loopback only (127.0.0.1 and ::1), and on Linux vsp checks this after start and stops an instance that listens anywhere else. `--expose` sets `OSD_BIND=0.0.0.0`, and then anyone who can reach the port can use it with any user and password. Use it only on a network you trust.
+- `down` signals only the verified process. On Linux it signals through a pidfd and on Windows through a single process handle, so a reused PID is never hit. macOS and the BSDs have neither, so `down` re-checks the executable and the start time recorded at `up` immediately before each signal. There the race is narrowed, not closed.
 - vsp never edits your `.vsp.json`. `up` prints a system snippet to paste.
 - Live test, not run in CI: `go test -tags osdlive -run TestLive -v -timeout 15m ./pkg/osd/` (downloads about 110 MB; set `VSP_OSD_ROOT` to reuse the download).
 
