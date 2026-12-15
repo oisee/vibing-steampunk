@@ -86,8 +86,16 @@ Ready-to-use configs for 8 AI agents: docs/cli-agents/`,
 	// main prints the error once; cobra would print it a second time.
 	SilenceErrors: true,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-		// Flags and arguments are parsed by now: an error from here on comes
+		// Flags and arguments are parsed by now. Cobra checks required flags
+		// and flag groups only after this hook, so check them here first: a
+		// caller's mistake keeps its usage text. An error after that comes
 		// from running the command, and the usage text would only bury it.
+		if err := cmd.ValidateRequiredFlags(); err != nil {
+			return err
+		}
+		if err := cmd.ValidateFlagGroups(); err != nil {
+			return err
+		}
 		cmd.SilenceUsage = true
 		// Also check SAP_VERBOSE env var (viper reads it, but resolveConfig
 		// is only called for the MCP server mode, so we check it here too)
