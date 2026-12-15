@@ -137,20 +137,31 @@ var readOnlyClasses = map[string]surfaceClass{
 	"tool ListDumps":                clsRead,
 	"tool ListSQLTraces":            clsRead,
 	"tool ListTraces":               clsRead,
-	"tool ListTransports":           clsRead,
-	"tool PrettyPrint":              clsRead, // formats the source it is given; stores nothing
-	"tool RunATCCheck":              clsRead,
-	"tool RunQuery":                 clsRead, // free SQL is a read; --block-free-sql governs it, not --read-only
-	"tool RunUnitTests":             clsRead, // harmless ABAP Unit only; dangerous runs are refused (#283)
-	"tool SAP":                      clsRead, // the dispatcher; its actions are classified below
-	"tool SaveToFile":               clsRead, // writes a local file, not SAP
-	"tool SearchObject":             clsRead,
-	"tool SyntaxCheck":              clsRead,
-	"tool TraceExecution":           clsRead,
-	"tool UI5GetApp":                clsRead,
-	"tool UI5GetFileContent":        clsRead,
-	"tool UI5ListApps":              clsRead,
-	"tool UnlockObject":             clsRead, // releases a lock; READ locks stay allowed under --read-only
+
+	"tool GctsListRepositories": clsRead,
+	"tool GctsGetRepository":    clsRead,
+	"tool GctsListBranches":     clsRead,
+	"tool GctsGetHistory":       clsRead,
+	"tool GctsCreateRepository": clsMutate,
+	"tool GctsDeleteRepository": clsMutate,
+	"tool GctsCloneRepository":  clsMutate,
+	"tool GctsPull":             clsMutate,
+	"tool GctsCommit":           clsMutate,
+	"tool GctsSwitchBranch":     clsMutate,
+	"tool ListTransports":       clsRead,
+	"tool PrettyPrint":          clsRead, // formats the source it is given; stores nothing
+	"tool RunATCCheck":          clsRead,
+	"tool RunQuery":             clsRead, // free SQL is a read; --block-free-sql governs it, not --read-only
+	"tool RunUnitTests":         clsRead, // harmless ABAP Unit only; dangerous runs are refused (#283)
+	"tool SAP":                  clsRead, // the dispatcher; its actions are classified below
+	"tool SaveToFile":           clsRead, // writes a local file, not SAP
+	"tool SearchObject":         clsRead,
+	"tool SyntaxCheck":          clsRead,
+	"tool TraceExecution":       clsRead,
+	"tool UI5GetApp":            clsRead,
+	"tool UI5GetFileContent":    clsRead,
+	"tool UI5ListApps":          clsRead,
+	"tool UnlockObject":         clsRead, // releases a lock; READ locks stay allowed under --read-only
 
 	// --- tools: writes ---
 	"tool Activate":                 clsMutate,
