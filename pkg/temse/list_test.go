@@ -57,12 +57,20 @@ func TestDecodeList(t *testing.T) {
 // The lines a live RunReport spool came back with: colour commands and line
 // art escapes in front of the text.
 func TestPlainText(t *testing.T) {
-	in := "COL0N\nCOL4H│COL0HCOL_BACKGROUNDCOL4H│   \nplain line\n"
-	want := "\n│COL_BACKGROUND│\nplain line\n"
-	if got := PlainText(in); got != want {
-		t.Fatalf("PlainText:\n got %q\nwant %q", got, want)
+	cases := []struct{ name, in, want string }{
+		{"live sample",
+			"\uf8ffCOL0N\n\uf8ffCOL4H\uf8fc│\uf8ffCOL0HCOL_BACKGROUND\uf8ffCOL4H\uf8fc│   \nplain line\n",
+			"\n│COL_BACKGROUND│   \nplain line\n"},
+		{"no escapes, trailing blanks kept", "aligned   \n  x  ", "aligned   \n  x  "},
+		{"incomplete command kept", "abc\uf8ffxy", "abc\uf8ffxy"},
+		{"lower-case is not a command", "\uf8ffcol0hX", "\uf8ffcol0hX"},
+		{"command cut by the line end", "\uf8ffCOL\nAB", "\uf8ffCOL\nAB"},
+		{"line-art mark before ordinary text kept", "\uf8fcA", "\uf8fcA"},
+		{"line-art mark at the end kept", "x\uf8fc", "x\uf8fc"},
 	}
-	if got := PlainText("no escapes here"); got != "no escapes here" {
-		t.Fatalf("text without escapes changed: %q", got)
+	for _, c := range cases {
+		if got := PlainText(c.in); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
 	}
 }

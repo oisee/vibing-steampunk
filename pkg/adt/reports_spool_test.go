@@ -28,7 +28,7 @@ func TestGetSpoolOutputStripsFormatEscapes(t *testing.T) {
 			}
 			_ = c.WriteJSON(map[string]any{"id": req["id"], "success": true, "data": map[string]any{
 				"spool_id": "27200", "lines": 2,
-				"output": "COL4H│COL0HCOL_BACKGROUNDCOL4H│\nplain",
+				"output": "\uf8ffCOL4H\uf8fc│\uf8ffCOL0HCOL_BACKGROUND\uf8ffCOL4H\uf8fc│  \nplain",
 			}})
 		}
 	}))
@@ -45,7 +45,7 @@ func TestGetSpoolOutputStripsFormatEscapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "│COL_BACKGROUND│\nplain"; res.Output != want {
+	if want := "│COL_BACKGROUND│  \nplain"; res.Output != want {
 		t.Fatalf("output %q, want %q", res.Output, want)
 	}
 }
