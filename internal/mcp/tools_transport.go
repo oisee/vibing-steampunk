@@ -82,7 +82,7 @@ func (s *Server) registerTransportTools(shouldRegister func(string) bool) {
 }
 
 // registerGCTSTools registers gCTS (git-enabled Change Transport System) tools.
-func (s *Server) registerGCTSTools(shouldRegister func(string) bool) { //nolint:unused // Dead on main too: called from nowhere (see handlers_route_eleven.go). Moved, not new.
+func (s *Server) registerGCTSTools(shouldRegister func(string) bool) {
 	if shouldRegister("GctsListRepositories") {
 		s.mcpServer.AddTool(mcp.NewTool("GctsListRepositories",
 			mcp.WithDescription("List all gCTS repositories on the SAP system. Returns repository ID, name, URL, branch, status and role."),

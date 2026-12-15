@@ -1398,6 +1398,285 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
+      "description": "Clone a gCTS repository on the SAP system. Expert mode only.",
+      "inputSchema": {
+        "properties": {
+          "rid": {
+            "description": "Repository ID",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rid"
+        ],
+        "type": "object"
+      },
+      "name": "GctsCloneRepository"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleGctsCloneRepository-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "Create a commit in a gCTS repository. Expert mode only.",
+      "inputSchema": {
+        "properties": {
+          "message": {
+            "description": "Commit message",
+            "type": "string"
+          },
+          "rid": {
+            "description": "Repository ID",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rid",
+          "message"
+        ],
+        "type": "object"
+      },
+      "name": "GctsCommit"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleGctsCommit-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "Create a new gCTS repository. Expert mode only.",
+      "inputSchema": {
+        "properties": {
+          "branch": {
+            "description": "Default branch (default: main)",
+            "type": "string"
+          },
+          "name": {
+            "description": "Repository name",
+            "type": "string"
+          },
+          "package": {
+            "description": "ABAP package (VSID)",
+            "type": "string"
+          },
+          "rid": {
+            "description": "Repository ID",
+            "type": "string"
+          },
+          "role": {
+            "description": "Repository role (SOURCE or TARGET)",
+            "type": "string"
+          },
+          "url": {
+            "description": "Git remote URL",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rid",
+          "name",
+          "url"
+        ],
+        "type": "object"
+      },
+      "name": "GctsCreateRepository"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleGctsCreateRepository-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "Delete a gCTS repository. Expert mode only.",
+      "inputSchema": {
+        "properties": {
+          "rid": {
+            "description": "Repository ID",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rid"
+        ],
+        "type": "object"
+      },
+      "name": "GctsDeleteRepository"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleGctsDeleteRepository-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "Get commit history of a gCTS repository.",
+      "inputSchema": {
+        "properties": {
+          "rid": {
+            "description": "Repository ID",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rid"
+        ],
+        "type": "object"
+      },
+      "name": "GctsGetHistory"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleGctsGetHistory-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "Get details of a specific gCTS repository including configuration.",
+      "inputSchema": {
+        "properties": {
+          "rid": {
+            "description": "Repository ID",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rid"
+        ],
+        "type": "object"
+      },
+      "name": "GctsGetRepository"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleGctsGetRepository-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "List branches in a gCTS repository.",
+      "inputSchema": {
+        "properties": {
+          "rid": {
+            "description": "Repository ID",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rid"
+        ],
+        "type": "object"
+      },
+      "name": "GctsListBranches"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleGctsListBranches-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "List all gCTS repositories on the SAP system. Returns repository ID, name, URL, branch, status and role.",
+      "inputSchema": {
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "name": "GctsListRepositories"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleGctsListRepositories-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "Pull changes into a gCTS repository, optionally to a specific commit. Expert mode only.",
+      "inputSchema": {
+        "properties": {
+          "commit_id": {
+            "description": "Commit ID to pull to (optional)",
+            "type": "string"
+          },
+          "rid": {
+            "description": "Repository ID",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rid"
+        ],
+        "type": "object"
+      },
+      "name": "GctsPull"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleGctsPull-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "Switch the active branch of a gCTS repository. Expert mode only.",
+      "inputSchema": {
+        "properties": {
+          "branch": {
+            "description": "Branch name to switch to",
+            "type": "string"
+          },
+          "rid": {
+            "description": "Repository ID",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rid",
+          "branch"
+        ],
+        "type": "object"
+      },
+      "name": "GctsSwitchBranch"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleGctsSwitchBranch-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
       "description": "Check API release state for S/4HANA Clean Core / ABAP Cloud compatibility. Returns whether an object is released for cloud development and key user apps. Use SearchObject first to get the object URI.",
       "inputSchema": {
         "properties": {

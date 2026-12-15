@@ -38,8 +38,13 @@ func (s *Server) registerTools(mode string, disabledGroups string, toolsConfig m
 
 	// Build set of disabled tools based on disabledGroups string
 	disabledTools := make(map[string]bool)
-	for _, code := range strings.ToUpper(disabledGroups) {
-		if tools, ok := groups[string(code)]; ok {
+	for codes := strings.ToUpper(disabledGroups); len(codes) > 0; {
+		code := codes[:1]
+		if strings.HasPrefix(codes, "GC") {
+			code = "GC"
+		}
+		codes = codes[len(code):]
+		if tools, ok := groups[code]; ok {
 			for _, tool := range tools {
 				disabledTools[tool] = true
 			}
@@ -100,6 +105,7 @@ func (s *Server) registerTools(mode string, disabledGroups string, toolsConfig m
 	s.registerUI5Tools(shouldRegister)
 	s.registerAMDPTools(shouldRegister)
 	s.registerTransportTools(shouldRegister)
+	s.registerGCTSTools(shouldRegister)
 	s.registerGitTools(shouldRegister)
 	s.registerReportTools(shouldRegister)
 	s.registerInstallTools(shouldRegister)
