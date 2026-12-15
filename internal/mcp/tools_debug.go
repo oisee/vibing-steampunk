@@ -76,6 +76,9 @@ func (s *Server) registerDebuggerTools(shouldRegister func(string) bool) {
 				mcp.Required(),
 				mcp.Description("Target package (e.g., '$ZRAY', 'ZPACKAGE')"),
 			),
+			mcp.WithString("transport",
+				mcp.Description("Transport request to record the moved object in (transportable target packages only; needs --allow-transportable-edits)"),
+			),
 		), s.handleMoveObject)
 	}
 

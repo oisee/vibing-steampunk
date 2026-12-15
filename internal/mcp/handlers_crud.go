@@ -789,7 +789,19 @@ func (s *Server) handleMoveObject(ctx context.Context, request mcp.CallToolReque
 	// started.
 	transport := strings.ToUpper(transportParam(request.GetArguments()))
 	if transport != "" {
+		// An object in a local package is not recorded in a request. Refused
+		// here, the object stays where it is; refused after the move, an
+		// agent would read the error as a failed move and try again.
+		if strings.HasPrefix(newPackage, "$") {
+			return newToolResultError(fmt.Sprintf("MoveObject: %s is a local package, and an object in it cannot be recorded in transport %s. "+
+				"Move it without \"transport\", or choose a transportable package.", strings.ToUpper(newPackage), transport)), nil
+		}
 		if err := s.checkTransportWrite("MoveObject", transport); err != nil {
+			return newToolResultError(err.Error()), nil
+		}
+		// A move with a transport changes a transportable object: the same
+		// opt-in as every other write with a transport.
+		if err := s.adtClient.Safety().CheckTransportableEdit(transport, "MoveObject"); err != nil {
 			return newToolResultError(err.Error()), nil
 		}
 	}
@@ -828,14 +840,16 @@ func (s *Server) handleMoveObject(ctx context.Context, request mcp.CallToolReque
 }
 
 // moveTimeoutHint explains a move that got no answer. The ZADT_VSP session
-// ends without one when the move dumps in the push channel, and the dump has
-// rolled the move back.
+// ends without one when the move dumps in the push channel, and a dump rolls
+// the move back; but the answer can also be lost after the commit, so the
+// hint does not claim either and asks for TADIR to be read first.
 func moveTimeoutHint(err error) string {
 	if err == nil || !strings.Contains(err.Error(), "timeout") {
 		return ""
 	}
-	return ". No answer usually means the ZADT_VSP session ended with a runtime error, which rolled the move back; " +
-		`see SAP(action="analyze", params={"type": "list_dumps", "since": "<today>"}). The next call opens a new session`
+	return ". No answer usually means the ZADT_VSP session ended with a runtime error, and the move may have been rolled back; " +
+		`see SAP(action="analyze", params={"type": "list_dumps", "since": "<today>"}). ` +
+		"Before retrying, check the object's package in TADIR: the move may also have gone through. The next call opens a new session"
 }
 
 // withName fills params["name"] from the target ("STRUCT ZDEMO") when the call

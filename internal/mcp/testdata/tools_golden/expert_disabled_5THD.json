@@ -3457,6 +3457,10 @@
           "object_type": {
             "description": "Object type: CLAS, PROG, INTF, FUGR, TABL, etc.",
             "type": "string"
+          },
+          "transport": {
+            "description": "Transport request to record the moved object in (transportable target packages only; needs --allow-transportable-edits)",
+            "type": "string"
           }
         },
         "required": [
