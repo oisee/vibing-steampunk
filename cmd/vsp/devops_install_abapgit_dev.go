@@ -49,6 +49,13 @@ func runInstallAbapGitDev(cmd *cobra.Command) error {
 		fmt.Fprintf(os.Stderr, "  %-22s %8d characters\n", p.Name, len(p.Source))
 	}
 	fmt.Fprintf(os.Stderr, "Then: background job %s runs abapGit's offline import into %s.\n\n", deps.InjectorName, inj.Package)
+	// Local, part of the plan, before the system is resolved or contacted.
+	if err := runZipLint(cmd, os.Stderr, "embedded:abapgit-dev+standalone", func() ([]lintSource, error) {
+		srcs, err := zipABAPSources(devZip)
+		return append(srcs, lintSource{Name: "zabapgit_standalone.prog.abap", Source: standalone}), err
+	}); err != nil {
+		return err
+	}
 
 	params, err := resolveSystemParams(cmd)
 	if err != nil {

@@ -403,6 +403,11 @@ func runInstallAbapGit(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "%s\n\n", strings.Repeat("-", 60))
 
+	// Local, part of the plan, before the first request below.
+	if err := runZipLint(cmd, os.Stderr, "embedded:"+depName, func() ([]lintSource, error) { return zipABAPSources(zipData) }); err != nil {
+		return err
+	}
+
 	if dryRun {
 		fmt.Fprintf(os.Stderr, "Dry run - no changes made.\n")
 		return nil
@@ -539,6 +544,7 @@ func init() {
 	installAbapGitCmd.Flags().String("package", "", "Target package (default: $ABAPGIT; with --edition dev $ZGIT_DEV)")
 	installAbapGitCmd.Flags().String("injector-package", "$TMP", "With --edition dev: package of the injector programs")
 	installAbapGitCmd.Flags().Duration("wait", 45*time.Minute, "With --edition dev: how long to wait for the injector job")
+	addZipLintFlags(installAbapGitCmd)
 	installAbapGitCmd.Flags().Bool("reinstall", false, "With --edition dev: import again although abapGit's global classes exist")
 	installAbapGitCmd.Flags().Bool("dry-run", false, "Show what would be deployed without deploying (with --edition dev: also what SAP has already, read only)")
 	addCallTimeoutFlag(installZadtVspCmd, installAbapGitCmd)

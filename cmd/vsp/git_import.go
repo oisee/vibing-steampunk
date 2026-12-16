@@ -51,6 +51,12 @@ errors (abapGit stops at the first DDIC error), each object of the zip (at
 most 200) is read back with a GET, and "not created: TYPE NAME, ..." lists
 the ones that never arrived.
 
+Before anything is sent, the zip's ABAP sources are parsed locally
+(pkg/abaplint: lexer and statements) and "lint: ..." reports statements it
+cannot parse: a missing closing period, unbalanced parentheses. It only
+reports; --lint-strict refuses the import on any finding, and --skip-lint
+leaves the pass out.
+
 Refused under read_only/SAP_READ_ONLY. The package, and every package the
 zip's folders map to, must pass allowed_packages. A transportable package
 needs --allow-transportable-edits and a transport (--transport, or one chosen
@@ -91,6 +97,10 @@ as for any write); a local ($) package takes none.
 		}
 		plan, err := adt.AnalyzeGitZip(data, pkg)
 		if err != nil {
+			return err
+		}
+		// Local, before the WebSocket below: the first request of the import.
+		if err = runZipLint(cmd, os.Stderr, "", func() ([]lintSource, error) { return zipABAPSources(data) }); err != nil {
 			return err
 		}
 		if err = client.CheckGitImportPlan(plan); err != nil {
@@ -560,6 +570,7 @@ func init() {
 	gitImportZipCmd.Flags().StringArray("accept-data-loss", nil, "Accept a named table's data-loss warning: TABL:ZNAME (repeatable)")
 	gitImportZipCmd.Flags().Duration("wait", 5*time.Minute, "How long to wait for the import job (0: return once it is started)")
 	gitImportZipCmd.Flags().Bool("json", false, "Emit JSON")
+	addZipLintFlags(gitImportZipCmd)
 	gitImportStatusCmd.Flags().Bool("json", false, "Emit JSON")
 	gitDeleteObjectsCmd.Flags().String("package", "", "The package (required)")
 	gitDeleteObjectsCmd.Flags().String("transport", "", "Transport request, for a transportable package")
