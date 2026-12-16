@@ -135,6 +135,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"tool ListDependencies":         clsRead,
 	"tool ListDumps":                clsRead,
 	"tool ListSQLTraces":            clsRead,
+	"tool ListTraceRequests":        clsRead,
 	"tool ListTraces":               clsRead,
 	"tool ListTransports":           clsRead,
 	"tool PrettyPrint":              clsRead, // formats the source it is given; stores nothing
@@ -165,8 +166,11 @@ var readOnlyClasses = map[string]surfaceClass{
 	"tool CreatePackage":            clsMutate,
 	"tool CreateTable":              clsMutate,
 	"tool CreateTestInclude":        clsMutate,
+	"tool CreateTraceRequest":       clsMutate,
 	"tool CreateTransport":          clsMutate,
 	"tool DeleteObject":             clsMutate,
+	"tool DeleteTrace":              clsMutate,
+	"tool DeleteTraceRequest":       clsMutate,
 	"tool DeleteTransport":          clsMutate,
 	"tool DeployFromFile":           clsMutate,
 	"tool DeployZip":                clsMutate,
@@ -276,9 +280,11 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP create DOMA": clsMutate, "SAP create DTEL": clsMutate, "SAP create STRUCT": clsMutate,
 	"SAP create APPEND": clsMutate, "SAP create CLAS_TEST_INCLUDE": clsMutate, "SAP create PROGRAM": clsMutate,
 	"SAP create CLASS_WITH_TESTS": clsMutate, "SAP create UI5_APP": clsMutate,
-	"SAP delete OBJECT": clsMutate, "SAP delete (no target)": clsMutate,
+	"SAP create TRACE_REQUEST": clsMutate,
+	"SAP delete OBJECT":        clsMutate, "SAP delete (no target)": clsMutate,
 	"SAP delete PROG by name": clsMutate, "SAP delete FUNC by name": clsMutate,
 	"SAP delete UI5_FILE": clsMutate, "SAP delete UI5_APP": clsMutate,
+	"SAP delete TRACE_REQUEST": clsMutate, "SAP delete TRACE": clsMutate,
 
 	// --- SAP(): test ---
 	"SAP test unit":                        clsRead, // harmless ABAP Unit only (#283)
@@ -340,6 +346,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP analyze type=job_log":             clsRead,
 	"SAP analyze type=list_dumps":          clsRead,
 	"SAP analyze type=list_sql_traces":     clsRead,
+	"SAP analyze type=list_trace_requests": clsRead,
 	"SAP analyze type=list_traces":         clsRead,
 	"SAP analyze type=loads":               clsRead,
 	"SAP analyze type=object_structure":    clsRead,
@@ -622,6 +629,7 @@ func actionCases() []actionCase {
 		{Name: "SAP create PROGRAM", Action: "create", Target: "PROGRAM", Like: "CreateAndActivateProgram"},
 		{Name: "SAP create CLASS_WITH_TESTS", Action: "create", Target: "CLASS_WITH_TESTS", Like: "CreateClassWithTests"},
 		{Name: "SAP create UI5_APP", Action: "create", Target: "UI5_APP", Like: "UI5CreateApp"},
+		{Name: "SAP create TRACE_REQUEST", Action: "create", Target: "TRACE_REQUEST", Like: "CreateTraceRequest"},
 
 		// delete
 		{Name: "SAP delete OBJECT", Action: "delete", Target: "OBJECT", Like: "DeleteObject"},
@@ -630,6 +638,8 @@ func actionCases() []actionCase {
 		{Name: "SAP delete FUNC by name", Action: "delete", Target: "FUNC Z_DEMO_FM", Exact: true},
 		{Name: "SAP delete UI5_FILE", Action: "delete", Target: "UI5_FILE", Like: "UI5DeleteFile"},
 		{Name: "SAP delete UI5_APP", Action: "delete", Target: "UI5_APP", Like: "UI5DeleteApp"},
+		{Name: "SAP delete TRACE_REQUEST", Action: "delete", Target: "TRACE_REQUEST", Like: "DeleteTraceRequest"},
+		{Name: "SAP delete TRACE", Action: "delete", Target: "TRACE", Like: "DeleteTrace"},
 
 		// test
 		{Name: "SAP test unit", Action: "test", Exact: true, Params: kv("object_url", obj)},

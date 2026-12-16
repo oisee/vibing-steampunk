@@ -1059,6 +1059,81 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
+      "description": "Arm an ABAP runtime trace (SAT) request via ADT. Defaults to aggregate=false (non-aggregated) so GetTrace tool_type='statements' can read the full chronological call tree alongside dbAccesses. Filter by object_name/object_type (e.g. object_type='url' with '/sap/opu/odata/...' or 'functionmodule'/'report'/'transaction') to avoid catching vsp's own ADT calls.",
+      "inputSchema": {
+        "properties": {
+          "aggregate": {
+            "description": "Aggregate trace entries into hit list only (default: false — false records full call tree for tool_type='statements')",
+            "type": "boolean"
+          },
+          "client": {
+            "description": "SAP client number (defaults to the connected ADT client)",
+            "type": "string"
+          },
+          "db_events": {
+            "description": "Record database/OpenSQL events (default: true)",
+            "type": "boolean"
+          },
+          "description": {
+            "description": "Trace description label shown in SAT / ListTraces",
+            "type": "string"
+          },
+          "expires_minutes": {
+            "description": "Minutes until the armed request expires automatically (default: 30)",
+            "type": "number"
+          },
+          "max_minutes": {
+            "description": "Maximum recording duration in minutes (default: 30)",
+            "type": "number"
+          },
+          "max_runs": {
+            "description": "Maximum executions to record before disarming (default: 1)",
+            "type": "number"
+          },
+          "max_size_mb": {
+            "description": "Maximum trace file size in MB (default: 30)",
+            "type": "number"
+          },
+          "object_name": {
+            "description": "Target object name (e.g. ZCL_FOO, Z_MY_FM, IW32) or URL prefix when object_type='url' (e.g. /sap/opu/odata/sap/...)",
+            "type": "string"
+          },
+          "object_type": {
+            "description": "Object filter type: 'any' (default), 'report', 'functionmodule', 'transaction', 'url'",
+            "type": "string"
+          },
+          "process_type": {
+            "description": "Process filter type: 'any' (default), 'dialog', 'batch', 'rfc', 'http'",
+            "type": "string"
+          },
+          "rfc_tracing": {
+            "description": "Record RFC calls (default: true)",
+            "type": "boolean"
+          },
+          "server": {
+            "description": "Application server ('null' or omitted = current server, '*' = all servers)",
+            "type": "string"
+          },
+          "user": {
+            "description": "SAP username to trace (defaults to the connected ADT user)",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "CreateTraceRequest"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleCreateTraceRequest-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
       "description": "Create a new transport request. Requires --enable-transports flag and not --transport-read-only.",
       "inputSchema": {
         "properties": {
@@ -1301,6 +1376,56 @@
       "name": "DeleteObject"
     },
     "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleDeleteObject-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "Delete a recorded ABAP runtime trace (SAT) file by ID.",
+      "inputSchema": {
+        "properties": {
+          "trace_id": {
+            "description": "Trace ID from ListTraces, its ADT path, or an adt:// link",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id"
+        ],
+        "type": "object"
+      },
+      "name": "DeleteTrace"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleDeleteTrace-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "Disarm an armed ABAP runtime trace (SAT) request by ID.",
+      "inputSchema": {
+        "properties": {
+          "request_id": {
+            "description": "Trace request ID from CreateTraceRequest or ListTraceRequests (or its full ADT URI)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "name": "DeleteTraceRequest"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleDeleteTraceRequest-fm"
   },
   {
     "tool": {
@@ -3581,6 +3706,33 @@
       "name": "ListSQLTraces"
     },
     "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleListSQLTraces-fm"
+  },
+  {
+    "tool": {
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "description": "List currently armed ABAP runtime trace (SAT) requests awaiting execution.",
+      "inputSchema": {
+        "properties": {
+          "raw": {
+            "description": "Return ADT's Atom XML unparsed, capped at 256 KB",
+            "type": "boolean"
+          },
+          "user": {
+            "description": "Filter by admin username (supports '*' wildcards)",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "ListTraceRequests"
+    },
+    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleListTraceRequests-fm"
   },
   {
     "tool": {
