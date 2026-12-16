@@ -1492,7 +1492,7 @@ must rewrite `Host` to reach vsp over HTTP.
 
 ### Hyperfocused Mode — 1 Tool to Rule Them All (Recommended)
 
-**Recommended for most setups.** Single `SAP(action, target, params)` tool covers most of what the 149 individual tools do — gCTS, revision history and i18n still need `--mode expert`. The same tool is now registered in focused and expert too, so an agent in either can reach the `analyze` surface. Minimal token overhead, maximum capability.
+**Recommended for most setups.** Single `SAP(action, target, params)` tool covers most of what the 148 individual tools do — gCTS, revision history and i18n still need `--mode expert`. The same tool is now registered in focused and expert too, so an agent in either can reach the `analyze` surface. Minimal token overhead, maximum capability.
 
 ```
 SAP(action="read",   target="CLAS ZCL_TRAVEL")
@@ -1501,7 +1501,7 @@ SAP(action="create", target="DEVC", params={"name": "$ZOZIK", "description": "Ne
 SAP(action="help",   target="debug")
 ```
 
-| Metric | Focused (98 tools) | Expert (149 tools) | Hyperfocused (1 tool) |
+| Metric | Focused (97 tools) | Expert (148 tools) | Hyperfocused (1 tool) |
 |--------|-------------------:|-------------------:|----------------------:|
 | MCP schema tokens | ~14,000 | ~40,000 | **~200** |
 | Reduction | — | — | **99.5%** |
@@ -1630,7 +1630,7 @@ Tokens:  22,612 total
   Pos match:   22,612 (100.0%)
 ```
 
-Zero dependencies, zero FFI. Pure Go, ~3.5M tokens/sec, ready for lint rules in Phase 2.
+Zero dependencies, zero FFI. Pure Go, ~3.5M tokens/sec, used by the statement parser, the dependency graph and context compression.
 
 ### ABAP LSP — Real-Time Diagnostics
 
@@ -1644,7 +1644,7 @@ The WASM/TypeScript/LLVM-to-ABAP transpilers (formerly `vsp compile`) now live i
 
 ### Full CLI Toolchain — SAP from the Terminal
 
-35+ commands. No SAP GUI, no Eclipse, no IDE. Most work with standard ADT; `lint`/`parse` work fully offline.
+35+ commands. No SAP GUI, no Eclipse, no IDE. Most work with standard ADT; `parse` works fully offline.
 
 ```bash
 # Package analysis
@@ -1666,7 +1666,6 @@ vsp graph where-used-config ZKEKEKE              # TVARVC readers (heuristic)
 vsp source CLAS ZCL_MY_CLASS                     # read source
 vsp source CLAS ZCL_MY_CLASS --method GET_DATA   # read single method
 vsp context CLAS ZCL_FOO --depth 2               # source + dependency contracts
-vsp analyze ZCL_MY_CLASS                         # 13 lint rules (offline)
 
 # Getting connected — before there is any config
 vsp detect sap.example.com                       # which port serves ADT, and the config to use
@@ -1708,14 +1707,13 @@ vsp install abapgit                              # install abapGit on SAP
 vsp install zadt-vsp                             # install ZADT_VSP handler
 
 # Offline tools
-vsp lint --file myclass.clas.abap                # offline ABAP linter
 vsp parse --stdin --format json < source.abap    # ABAP parser
 ```
 
 See **[CLI Guide](docs/cli-guide.md)** for the complete reference with feature requirements matrix.
 
 ### Other Highlights
-- **Lua Scripting Engine**: `vsp lua` — interactive REPL + scripts with 50+ SAP bindings. Query tables, lint code, parse ABAP, debug with breakpoints, record execution, replay state. See [example scripts](examples/scripts/).
+- **Lua Scripting Engine**: `vsp lua` — interactive REPL + scripts with 50+ SAP bindings. Query tables, parse ABAP, debug with breakpoints, record execution, replay state. See [example scripts](examples/scripts/).
 - **YAML Workflows**: `vsp workflow run pipeline.yaml` — CI/CD automation with variable substitution, step chaining, and error handling. See [example workflows](examples/workflows/).
 - **Bootstrap from CLI**: `vsp install abapgit` + `vsp install zadt-vsp` — deploy dependencies to SAP systems directly from the command line. No SAP GUI needed.
 
@@ -1733,8 +1731,7 @@ See **[CLI Guide](docs/cli-guide.md)** for the complete reference with feature r
 | **Transport History** | `vsp changelog` + `vsp changes` — transport correlation and CR-level grouping |
 | **API Surface** | `vsp api-surface` — Clean Core inventory: which standard APIs does your code use? |
 | **Graph Export** | 7 formats: mermaid, HTML, DOT (Graphviz), PlantUML, GraphML (Gephi), JSON, MD |
-| **Static Analysis** | `vsp analyze` — 13 lint rules in pure Go, no external dependencies |
-| **Hyperfocused Mode** | 1 universal SAP tool, **~200 tokens** vs ~40K for 149 tools |
+| **Hyperfocused Mode** | 1 universal SAP tool, **~200 tokens** vs ~40K for 148 tools |
 | **Context Compression** | Auto-compressed dependency contracts — 7–30x compression, built-in ABAP parser |
 | **Method-Level Surgery** | Read/edit individual methods — 95% token reduction vs full-class round-trips |
 | **ABAP LSP** | Built-in Language Server — real-time diagnostics, go-to-definition, context push |
@@ -2257,7 +2254,7 @@ network as Windows does. In `~/.vsp.json` on the Linux side:
 vsp --url https://host:44300 --user admin --password secret
 vsp --url https://host:44300 --cookie-file cookies.txt
 vsp --url https://host:44300 --sso --sso-system dev   # browser SSO, self-refreshing
-vsp --mode expert          # Enable all 149 tools
+vsp --mode expert          # Enable all 148 tools
 vsp --mode hyperfocused    # Single SAP tool (~200 tokens instead of ~40K)
 ```
 
@@ -2503,7 +2500,7 @@ One axis, three values — `--mode` or `SAP_MODE`:
 
 ```mermaid
 graph LR
-    F["focused<br/>98 tools<br/>~14K tokens"] --> E["expert<br/>149 tools<br/>~40K tokens"]
+    F["focused<br/>97 tools<br/>~14K tokens"] --> E["expert<br/>148 tools<br/>~40K tokens"]
     E --> H["hyperfocused<br/>1 tool<br/>~200 tokens<br/><i>recommended</i>"]
     style H fill:#2d6a4f,color:#fff,stroke:#4ade80,stroke-width:2px
     style F fill:#264653,color:#fff
@@ -2512,7 +2509,7 @@ graph LR
 
 | Aspect | Focused | Expert | Hyperfocused (recommended) |
 |--------|:-:|:-:|:-:|
-| **Tools** | 98 essential | 149 complete | 1 universal `SAP()` |
+| **Tools** | 97 essential | 148 complete | 1 universal `SAP()` |
 | **Schema tokens** | ~14K | ~40K | **~200** |
 | **How AI calls it** | `GetSource(type, name)` | Same, + granular tools | `SAP(action, target, params)` |
 | **Documentation** | In tool schemas | In tool schemas | `SAP(action="help")` |
@@ -2521,8 +2518,8 @@ graph LR
 
 ```bash
 vsp --mode hyperfocused  # recommended — single SAP(action, target, params) tool
-vsp --mode focused       # 98 curated tools (individual tool names)
-vsp --mode expert        # all 149 tools individually
+vsp --mode focused       # 97 curated tools (individual tool names)
+vsp --mode expert        # all 148 tools individually
 ```
 
 ## DSL & Automation
@@ -2810,7 +2807,7 @@ See [AI-Powered RCA Workflows](reports/2025-12-05-013-ai-powered-rca-workflows.m
 
 ## Tools Reference
 
-**Focused Mode Tools (98):**
+**Focused Mode Tools (97):**
 - **Search:** SearchObject, GrepObjects, GrepPackages
 - **Read:** GetSource, GetTable, GetTableContents, RunQuery, GetPackage, GetFunctionGroup, GetCDSDependencies
 - **Debugger:** DebuggerListen, DebuggerAttach, DebuggerDetach, DebuggerStep, DebuggerGetStack, DebuggerGetVariables, SetBreakpoint, GetBreakpoints, DeleteBreakpoint
@@ -2870,7 +2867,7 @@ See [README_TOOLS.md](README_TOOLS.md) for complete tool documentation.
 
 **vsp** is a Go rewrite with:
 - Single binary, zero dependencies
-- 149 tools (vs 13 original)
+- 148 tools (vs 13 original)
 - ~50x faster startup
 
 ## Optional: WebSocket Handler (ZADT_VSP)
@@ -2910,7 +2907,7 @@ See [WebSocket Handler Report](reports/2025-12-18-002-websocket-rfc-handler.md) 
 | Document | Description |
 |----------|-------------|
 | [docs/architecture.md](docs/architecture.md) | Architecture diagrams (Mermaid) |
-| [README_TOOLS.md](README_TOOLS.md) | Complete tool reference (149 tools) |
+| [README_TOOLS.md](README_TOOLS.md) | Complete tool reference (148 tools) |
 | [MCP_USAGE.md](MCP_USAGE.md) | AI agent usage guide |
 | [docs/DSL.md](docs/DSL.md) | DSL & workflow documentation |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Technical architecture (detailed) |
@@ -3041,7 +3038,7 @@ vibing-steampunk/
 
 | Metric | Value |
 |--------|-------|
-| **Tools** | 149 expert, 98 focused, 1 universal |
+| **Tools** | 148 expert, 97 focused, 1 universal |
 | **Unit Tests** | 1354 (`go test ./... -list '.*'`; integration tests excluded by build tag) |
 | **Platforms** | 6 (Linux, macOS, Windows × amd64/arm64) |
 

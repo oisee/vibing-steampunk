@@ -72,7 +72,7 @@ func helpTopicsUnderTest() []string {
 	return []string{
 		"read", "edit", "create", "delete", "search", "query", "grep",
 		"test", "analyze", "debug", "system", "rfc", "i18n", "revisions",
-		"lint", "tips",
+		"tips",
 	}
 }
 
@@ -93,7 +93,7 @@ func parseSAPExamples(text string) []sapExample {
 	for _, line := range strings.Split(text, "\n") {
 		trimmed := strings.TrimSpace(line)
 		// A topic's own heading is written in the same shape —
-		// `SAP(action="lint") - Static analysis` — and dispatching it bare
+		// `SAP(action="grep") - Search source code` — and dispatching it bare
 		// reports the action as unroutable. The trailing text is what tells
 		// them apart: an example is the whole line.
 		if !strings.HasPrefix(trimmed, "SAP(action=") || !strings.HasSuffix(trimmed, ")") {

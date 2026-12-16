@@ -74,8 +74,9 @@ func extractCodeLiterals(sourceObjectID, source string) []CodeLiteralCall {
 	if strings.TrimSpace(source) == "" {
 		return nil
 	}
-	file := abaplint.NewABAPFile(sourceObjectID, source)
-	stmts := file.GetStatements()
+	tokens := (&abaplint.Lexer{}).Run(source)
+	stmts := (&abaplint.StatementParser{}).Parse(tokens)
+	abaplint.NewStatementMatcher().ClassifyStatements(stmts)
 
 	// Statement-order resolution: localLiterals grows as we walk
 	// statements top-to-bottom. Each SELECT / CALL FUNCTION is parsed

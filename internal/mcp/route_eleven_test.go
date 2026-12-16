@@ -27,10 +27,9 @@ func TestTheElevenAreReachableThroughTheUniversalTool(t *testing.T) {
 		{"revisions", map[string]any{"op": "list"}},
 		{"revisions", map[string]any{"op": "source"}},
 		{"revisions", map[string]any{"op": "compare"}},
-		{"lint", map[string]any{}},
 	}
-	if len(cases) != 11 {
-		t.Fatalf("this test covers %d of the eleven", len(cases))
+	if len(cases) != 10 {
+		t.Fatalf("this test covers %d of the ten still routed (lint was removed)", len(cases))
 	}
 	for _, c := range cases {
 		args := map[string]any{"action": c.action, "params": c.params}
@@ -68,22 +67,6 @@ func TestAnUnknownOperationNamesWhatIsAvailable(t *testing.T) {
 	}
 }
 
-// Static analysis is what somebody reaches for under "analyze", and finding
-// nothing there is how a capability comes to look missing.
-func TestLintIsReachableUnderAnalyzeToo(t *testing.T) {
-	srv := serverForMode(t, "hyperfocused")
-	result, err := srv.handleUniversalTool(t.Context(), newRequest(map[string]any{
-		"action": "analyze",
-		"params": map[string]any{"type": "lint", "source": "REPORT zdemo.\nWRITE 'x'.\n"},
-	}))
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if text := resultText(result); strings.Contains(text, "No handler found") {
-		t.Errorf("analyze type=lint is not routed:\n%s", text)
-	}
-}
-
 // Asking for history without saying which operation means the list — that is
 // the question somebody means first, and refusing it teaches nothing.
 func TestRevisionsDefaultsToTheList(t *testing.T) {
@@ -117,9 +100,10 @@ func TestNothingLiveIsUnreachableAnyMore(t *testing.T) {
 	// reachable, or a new unreachable tool appears, this list is the place the
 	// change has to be argued. WriteDataElementLabels was the twelfth name until
 	// it was unregistered (it refuses by design); i18n op=write_labels still
-	// answers with that refusal.
+	// answers with that refusal. AnalyzeABAPCode left the list when the native
+	// lint rules were removed.
 	knownUnreachable := []string{
-		"AnalyzeABAPCode", "CompareLanguages", "CompareVersions",
+		"CompareLanguages", "CompareVersions",
 		"GetDataElementLabels", "GetMessageClassTexts", "GetObjectTextsInLanguage",
 		"GetRevisionSource", "GetRevisions", "GetTextPool",
 		"WriteMessageClassTexts",
@@ -129,7 +113,7 @@ func TestNothingLiveIsUnreachableAnyMore(t *testing.T) {
 			t.Errorf("%s is no longer registered; the eleven were measured against a surface that has moved", n)
 		}
 	}
-	if len(knownUnreachable) != 10 {
-		t.Fatalf("the list holds %d, and the measurement said eleven less the unregistered WriteDataElementLabels", len(knownUnreachable))
+	if len(knownUnreachable) != 9 {
+		t.Fatalf("the list holds %d, and the measurement said eleven less the unregistered WriteDataElementLabels and the removed AnalyzeABAPCode", len(knownUnreachable))
 	}
 }

@@ -33,7 +33,7 @@ where there is no gateway.
   State         locals(), getVariable("LV_X"), setVariable("LV_X", "42"),
                 expand(id), getStack(), frame(stackUri)
   Recording     record(maxStops, withValues) -- one table per stop
-  Everything else: searchObject, getSource, runUnitTests, query, lint, ...
+  Everything else: searchObject, getSource, runUnitTests, query, parse, ...
 
 See examples/lua/ for a script that captures a unit and then changes its inputs.
 

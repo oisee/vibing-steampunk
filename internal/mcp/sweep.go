@@ -425,7 +425,6 @@ func (s *Server) AnalyzeTypes() []string {
 		toAny(s.traceAnalysisTypes()),
 		toAny(s.sqlTraceAnalysisTypes()),
 		toAny(s.contextAnalysisTypes()),
-		toAny(s.lintTypes()),
 	} {
 		for k := range table {
 			seen[k] = true
@@ -667,19 +666,13 @@ func (s *Server) advertisedCapabilities() []string {
 	// complete, which is the shape this whole command exists to refuse.
 	//
 	// Taken from the routers' own tables, so the list cannot drift from what is
-	// dispatched. The lint router was the exception and was named here by hand,
-	// which is how `analyze type=lint` came to be advertised by this function,
-	// matched by hand in the router, and absent from AnalyzeTypes() all at
-	// once. It has a table now. The durable fix is still one registry every
-	// router registers into.
+	// dispatched. The durable fix is still one registry every router
+	// registers into.
 	for t := range s.i18nTypes() {
 		seen["action=i18n op="+t] = true
 	}
 	for t := range s.revisionTypes() {
 		seen["action=revisions op="+t] = true
-	}
-	for t := range s.lintTypes() {
-		seen["action="+t] = true
 	}
 	out := make([]string, 0, len(seen))
 	for c := range seen {

@@ -30,7 +30,7 @@ func helpGoldenOutputs(t *testing.T) map[string]string {
 	out := map[string]string{}
 	topics := []string{
 		"read", "edit", "create", "delete", "search", "query", "test", "info",
-		"rfc", "i18n", "revisions", "history", "lint", "grep", "debug",
+		"rfc", "i18n", "revisions", "history", "grep", "debug",
 		"analyze", "system", "tips", "best_practices", "workflows", "best",
 		"", "help", "unknown-topic", "  READ  ", "Tips", "\tDelete\n",
 	}

@@ -214,7 +214,6 @@ Force Replay (Phase 5.5) - THE KILLER FEATURE:
 
 Query & Analysis:
   query(sql, [maxRows])           Query SAP tables (returns table of rows)
-  lint(source)                    Run ABAP lint (returns table of issues)
   parse(source)                   Parse ABAP into statements (returns table)
   context(type, name, [maxDeps])  Get source with dependency context
   systemInfo()                    Get SAP system information

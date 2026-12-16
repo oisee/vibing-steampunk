@@ -72,37 +72,6 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
-      "description": "Analyze ABAP source code for quality, performance, security, and robustness issues using the native Go abaplint engine. Provide source directly or specify object_type + object_name to fetch from SAP. Returns findings with severity, category, line numbers, and fix suggestions.",
-      "inputSchema": {
-        "properties": {
-          "object_name": {
-            "description": "ABAP object name (e.g., ZTEST, ZCL_MY_CLASS) — fetches source from SAP",
-            "type": "string"
-          },
-          "object_type": {
-            "description": "ADT object type (e.g., PROG, CLAS, FUGR) — required when using object_name",
-            "type": "string"
-          },
-          "source": {
-            "description": "ABAP source code to analyze directly (alternative to object_name)",
-            "type": "string"
-          }
-        },
-        "required": [],
-        "type": "object"
-      },
-      "name": "AnalyzeABAPCode"
-    },
-    "handler": "github.com/oisee/vibing-steampunk/internal/mcp.(*Server).handleAnalyzeABAPCode-fm"
-  },
-  {
-    "tool": {
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
       "description": "Counts over one object's references: how many, of what kind, in which direction. Same two sources as GetCallGraph, so the same caveats apply — and the depth is always 1, because neither source is recursive.",
       "inputSchema": {
         "properties": {
@@ -2419,11 +2388,11 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
-      "description": "SAP ABAP development: read/edit/create/test/analyze/debug objects on a live SAP system.\n\ncommon target types: CLAS, PROG, INTF, FUNC, FUGR, DDLS, DDLX, TABL, DEVC, BDEF, SRVD\nactions: read, edit, create, delete, search, query, grep, test, analyze, debug, system, rfc, i18n, revisions, lint, info, help\nSAP() with no arguments — which build, whether the session is authenticated, which system, and what to call next\nsome actions (analyze, test, debug, system, help) use params only — no target needed.\n\nSAP(action=\"read\", target=\"CLAS ZCL_TEST\")  — source + dependency context\nSAP(action=\"read\", target=\"CLAS ZCL_TEST\", params={\"method\": \"GET_DATA\"})  — one method + context\nSAP(action=\"edit\", target=\"CLAS ZCL_TEST\", params={\"source\": \"...\"})  — auto lock/activate\nSAP(action=\"edit\", target=\"CLAS ZCL_TEST\", params={\"method\": \"X\", \"source\": \"METHOD x.\\nENDMETHOD.\"})\nSAP(action=\"search\", target=\"ZCL_*\")\nSAP(action=\"analyze\", params={\"type\": \"check_boundaries\", \"package\": \"$ZDEV\"})\nSAP(action=\"rfc\", params={\"op\":\"info\"}) — classic RFC to the same system (gateway, not ADT)\nSAP(action=\"rfc\", target=\"Z_DOUBLE\", params={\"op\":\"call\",\"args\":{\"N\":21}}) — call any RFC-enabled FM\nSAP(action=\"rfc\", target=\"STFC_CONNECTION\") — describe an FM interface (JSON Schema)\n  rfc ops: info, ping, describe, call, search, read_table, run (report as background job: spool, job log), job; the server's own gateway only (param user picks the logon)\nSAP(action=\"help\") — full docs; SAP(action=\"help\", target=\"tips\") — best practices",
+      "description": "SAP ABAP development: read/edit/create/test/analyze/debug objects on a live SAP system.\n\ncommon target types: CLAS, PROG, INTF, FUNC, FUGR, DDLS, DDLX, TABL, DEVC, BDEF, SRVD\nactions: read, edit, create, delete, search, query, grep, test, analyze, debug, system, rfc, i18n, revisions, info, help\nSAP() with no arguments — which build, whether the session is authenticated, which system, and what to call next\nsome actions (analyze, test, debug, system, help) use params only — no target needed.\n\nSAP(action=\"read\", target=\"CLAS ZCL_TEST\")  — source + dependency context\nSAP(action=\"read\", target=\"CLAS ZCL_TEST\", params={\"method\": \"GET_DATA\"})  — one method + context\nSAP(action=\"edit\", target=\"CLAS ZCL_TEST\", params={\"source\": \"...\"})  — auto lock/activate\nSAP(action=\"edit\", target=\"CLAS ZCL_TEST\", params={\"method\": \"X\", \"source\": \"METHOD x.\\nENDMETHOD.\"})\nSAP(action=\"search\", target=\"ZCL_*\")\nSAP(action=\"analyze\", params={\"type\": \"check_boundaries\", \"package\": \"$ZDEV\"})\nSAP(action=\"rfc\", params={\"op\":\"info\"}) — classic RFC to the same system (gateway, not ADT)\nSAP(action=\"rfc\", target=\"Z_DOUBLE\", params={\"op\":\"call\",\"args\":{\"N\":21}}) — call any RFC-enabled FM\nSAP(action=\"rfc\", target=\"STFC_CONNECTION\") — describe an FM interface (JSON Schema)\n  rfc ops: info, ping, describe, call, search, read_table, run (report as background job: spool, job log), job; the server's own gateway only (param user picks the logon)\nSAP(action=\"help\") — full docs; SAP(action=\"help\", target=\"tips\") — best practices",
       "inputSchema": {
         "properties": {
           "action": {
-            "description": "Action to perform: read, edit, create, delete, search, query, grep, test, analyze, debug, system, rfc, i18n, revisions, lint, info, help. Call SAP() with no arguments for build, connection and system, plus what to call next.",
+            "description": "Action to perform: read, edit, create, delete, search, query, grep, test, analyze, debug, system, rfc, i18n, revisions, info, help. Call SAP() with no arguments for build, connection and system, plus what to call next.",
             "type": "string"
           },
           "params": {

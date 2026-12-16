@@ -12,7 +12,7 @@ import (
 // absent from the list, so a caller was told the feature did not exist, while
 // "system" and "analyze" were listed without their target or type and so looked
 // broken when they were merely under-specified.
-const validActionsLine = "Valid actions: read, edit, create, delete, search, query, grep, test, analyze, debug, system, rfc, i18n, revisions, lint, info, help\n"
+const validActionsLine = "Valid actions: read, edit, create, delete, search, query, grep, test, analyze, debug, system, rfc, i18n, revisions, info, help\n"
 
 // actionsNeedingTarget are the actions the dispatcher can only route once it
 // knows what they are aimed at.

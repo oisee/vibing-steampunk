@@ -30,7 +30,6 @@ var helpTopicFiles = map[string]string{
 	"i18n":           "i18n",
 	"revisions":      "revisions",
 	"history":        "revisions",
-	"lint":           "lint",
 	"grep":           "grep",
 	"debug":          "debug",
 	"analyze":        "analyze",
