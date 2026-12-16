@@ -167,6 +167,24 @@ func TestTraceRequestSafetyAndValidation(t *testing.T) {
 		t.Fatal("ReadOnly safety gate must block before any HTTP request is sent")
 	}
 
+	// Package allowlist (--allowed-packages) must refuse trace create/delete before any HTTP call.
+	pkgRestricted := NewClient(srv.URL, "TESTUSER", "pw", WithAllowedPackages("$TMP"))
+	if _, err := pkgRestricted.CreateTraceParameters(context.Background(), DefaultCallTreeTraceParameters("x")); err == nil {
+		t.Fatal("expected CreateTraceParameters to fail under AllowedPackages")
+	}
+	if _, err := pkgRestricted.CreateTraceRequest(context.Background(), TraceRequestOptions{}); err == nil {
+		t.Fatal("expected CreateTraceRequest to fail under AllowedPackages")
+	}
+	if err := pkgRestricted.DeleteTraceRequest(context.Background(), "8,20261216104203"); err == nil {
+		t.Fatal("expected DeleteTraceRequest to fail under AllowedPackages")
+	}
+	if err := pkgRestricted.DeleteTrace(context.Background(), "TRACE1"); err == nil {
+		t.Fatal("expected DeleteTrace to fail under AllowedPackages")
+	}
+	if called {
+		t.Fatal("AllowedPackages gate must block trace mutations before any HTTP request is sent")
+	}
+
 	rw := NewClient(srv.URL, "TESTUSER", "pw")
 	if _, err := rw.CreateTraceRequest(context.Background(), TraceRequestOptions{ObjectType: "../bad"}); err == nil {
 		t.Fatal("expected invalid object_type error")
@@ -187,16 +205,55 @@ func TestSelectCreatedTraceRequest(t *testing.T) {
 		{ID: "9,20261216105000", Published: "2026-12-16T10:50:00Z", ParametersID: "P_NEW"},
 		{ID: "8,20261216104203", Published: "2026-12-16T10:42:03Z", ParametersID: "P_OLD"},
 	}
-	// Newest-first feed must pick the newer published entry, not blindly reqs[len-1].
-	if got := selectCreatedTraceRequest(reqs, "", ""); got.ID != "9,20261216105000" {
-		t.Errorf("by Published: got %q, want 9,20261216105000", got.ID)
-	}
+
 	// Location header wins when present.
-	if got := selectCreatedTraceRequest(reqs, "/sap/bc/adt/runtime/traces/abaptraces/requests/8%2c20261216104203", "P_NEW"); got.ID != "8,20261216104203" {
-		t.Errorf("by Location: got %q, want 8,20261216104203", got.ID)
+	got, err := selectCreatedTraceRequest(reqs, "/sap/bc/adt/runtime/traces/abaptraces/requests/8%2c20261216104203", "P_NEW")
+	if err != nil || got.ID != "8,20261216104203" {
+		t.Errorf("by Location: got (%q, %v), want (8,20261216104203, nil)", got.ID, err)
 	}
-	// ParametersID suffix match wins over Published.
-	if got := selectCreatedTraceRequest(reqs, "", "/sap/bc/adt/runtime/traces/abaptraces/parameters/P_OLD"); got.ID != "8,20261216104203" {
-		t.Errorf("by ParametersID: got %q, want 8,20261216104203", got.ID)
+
+	// Location pointing to an absent ID fails closed rather than guessing.
+	if _, err := selectCreatedTraceRequest(reqs, "/sap/bc/adt/runtime/traces/abaptraces/requests/7%2c20261216100000", "P_NEW"); err == nil {
+		t.Error("expected error when Location ID is absent from feed")
+	}
+
+	// Unique ParametersID suffix match succeeds even without Location.
+	got, err = selectCreatedTraceRequest(reqs, "", "/sap/bc/adt/runtime/traces/abaptraces/parameters/P_OLD")
+	if err != nil || got.ID != "8,20261216104203" {
+		t.Errorf("by ParametersID: got (%q, %v), want (8,20261216104203, nil)", got.ID, err)
+	}
+
+	// Single-entry feed without Location or ParametersID is unambiguous.
+	got, err = selectCreatedTraceRequest(reqs[:1], "", "")
+	if err != nil || got.ID != "9,20261216105000" {
+		t.Errorf("single entry: got (%q, %v), want (9,20261216105000, nil)", got.ID, err)
+	}
+
+	// Multi-entry feed without Location and without matching ParametersID must error (no timestamp guessing).
+	if _, err := selectCreatedTraceRequest(reqs, "", ""); err == nil {
+		t.Error("expected error on multi-entry feed with missing Location and no ParametersID match")
+	}
+
+	// Timestamp tie: two concurrent requests sharing the exact same Published timestamp.
+	tied := []TraceRequestInfo{
+		{ID: "10,20261216105000", Published: "2026-12-16T10:50:00Z", ParametersID: "P_OTHER"},
+		{ID: "11,20261216105000", Published: "2026-12-16T10:50:00Z", ParametersID: "P_MINE"},
+	}
+	// Tied timestamps with no Location and no ParametersID must fail closed instead of returning someone else's request.
+	if _, err := selectCreatedTraceRequest(tied, "", ""); err == nil {
+		t.Error("expected error on tied timestamps with missing Location and no ParametersID")
+	}
+	// Tied timestamps resolved unambiguously via ParametersID.
+	got, err = selectCreatedTraceRequest(tied, "", "/sap/bc/adt/runtime/traces/abaptraces/parameters/P_MINE")
+	if err != nil || got.ID != "11,20261216105000" {
+		t.Errorf("tied resolved by ParametersID: got (%q, %v), want (11,20261216105000, nil)", got.ID, err)
+	}
+	// Tied timestamps where two entries also share ParametersID must still fail closed.
+	dupParam := []TraceRequestInfo{
+		{ID: "10,20261216105000", Published: "2026-12-16T10:50:00Z", ParametersID: "P_SHARED"},
+		{ID: "11,20261216105000", Published: "2026-12-16T10:50:00Z", ParametersID: "P_SHARED"},
+	}
+	if _, err := selectCreatedTraceRequest(dupParam, "", "/sap/bc/adt/runtime/traces/abaptraces/parameters/P_SHARED"); err == nil {
+		t.Error("expected error when multiple tied entries match the same ParametersID")
 	}
 }

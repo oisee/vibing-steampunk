@@ -22,6 +22,11 @@ const (
 	// are blocked when AllowedPackages is configured until app→package
 	// resolution lands.
 	SurfaceUI5
+
+	// SurfaceTrace is the ABAP Profiler (SAT) trace surface. Trace requests
+	// and recorded trace files have no package resolution, so mutations on
+	// this surface are blocked when AllowedPackages is configured.
+	SurfaceTrace
 )
 
 // MutationContext describes a single mutation operation for policy evaluation.
@@ -141,6 +146,14 @@ func (c *Client) checkMutationPackage(ctx context.Context, m MutationContext) er
 	// directly.
 	if m.Package != "" {
 		return c.checkPackageSafety(m.Package)
+	}
+
+	// Trace requests and recorded trace files have no package ownership, so
+	// refuse mutations whenever a package allowlist is configured.
+	if m.Surface == SurfaceTrace {
+		return fmt.Errorf(
+			"operation '%s' on trace surface is blocked: trace requests have no package resolution, cannot verify package against SAP_ALLOWED_PACKAGES",
+			m.OpName)
 	}
 
 	// Otherwise resolve the package from the existing object.

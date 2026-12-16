@@ -18,3 +18,8 @@ package; a transportable object needs "transport" and --allow-transportable-edit
 UI5 (BSP) repository:
   SAP(action="delete", target="UI5_FILE", params={"app_name": "ZDEMO_APP", "file_path": "/webapp/demo.js"})
   SAP(action="delete", target="UI5_APP", params={"app_name": "ZDEMO_APP"})
+
+Profiler traces (SAT):
+  SAP(action="delete", target="TRACE_REQUEST", params={"request_id": "8,20261216104203"})
+  SAP(action="delete", target="TRACE", params={"trace_id": "..."})
+      Refused under --read-only or --allowed-packages.

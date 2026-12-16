@@ -126,7 +126,11 @@ func NormalizeTraceRequestID(s string) (string, error) {
 // CreateTraceParameters registers a SAT trace parameter set via ADT and returns
 // its Location URI / parametersId for use in CreateTraceRequest.
 func (c *Client) CreateTraceParameters(ctx context.Context, p TraceParameters) (string, error) {
-	if err := c.checkSafety(OpCreate, "CreateTraceParameters"); err != nil {
+	if err := c.checkMutation(ctx, MutationContext{
+		Op:      OpCreate,
+		OpName:  "CreateTraceParameters",
+		Surface: SurfaceTrace,
+	}); err != nil {
 		return "", err
 	}
 	body := renderTraceParametersXML(p)
@@ -150,7 +154,11 @@ func (c *Client) CreateTraceParameters(ctx context.Context, p TraceParameters) (
 // is provided (or neither Parameters nor ParametersID is set), it registers a
 // trace parameter set first so non-aggregated call trees can be captured.
 func (c *Client) CreateTraceRequest(ctx context.Context, opts TraceRequestOptions) (*TraceRequestInfo, error) {
-	if err := c.checkSafety(OpCreate, "CreateTraceRequest"); err != nil {
+	if err := c.checkMutation(ctx, MutationContext{
+		Op:      OpCreate,
+		OpName:  "CreateTraceRequest",
+		Surface: SurfaceTrace,
+	}); err != nil {
 		return nil, err
 	}
 
@@ -256,13 +264,16 @@ func (c *Client) CreateTraceRequest(ctx context.Context, opts TraceRequestOption
 		return nil, fmt.Errorf("SAP accepted the trace request but returned no request entry")
 	}
 
-	// SAP returns the feed of armed requests for this user. Select the newly created
-	// entry deterministically instead of blindly assuming feed order:
-	//   1. Match Location response header (if SAP returned one)
-	//   2. Match registered parametersId (if echoed)
-	//   3. Pick the entry with the newest published timestamp
-	//   4. Fall back to the last entry in the feed
-	created := selectCreatedTraceRequest(reqs, resp.Headers.Get("Location"), paramsID)
+	// SAP returns the feed of armed requests for this user. Identify the newly
+	// created entry without guessing from timestamps:
+	//   1. Exact Location response header match
+	//   2. Unique registered parametersId match (if echoed)
+	//   3. Unambiguous single-entry feed (no other armed requests exist)
+	// Otherwise fail closed rather than returning someone else's request.
+	created, err := selectCreatedTraceRequest(reqs, resp.Headers.Get("Location"), paramsID)
+	if err != nil {
+		return nil, err
+	}
 	if created.ObjectName == "" {
 		created.ObjectName = objName
 	}
@@ -320,7 +331,11 @@ func (c *Client) ListTraceRequestsRaw(ctx context.Context, user string) ([]byte,
 
 // DeleteTraceRequest disarms an armed SAT trace request.
 func (c *Client) DeleteTraceRequest(ctx context.Context, requestID string) error {
-	if err := c.checkSafety(OpDelete, "DeleteTraceRequest"); err != nil {
+	if err := c.checkMutation(ctx, MutationContext{
+		Op:      OpDelete,
+		OpName:  "DeleteTraceRequest",
+		Surface: SurfaceTrace,
+	}); err != nil {
 		return err
 	}
 	id, err := NormalizeTraceRequestID(requestID)
@@ -340,7 +355,11 @@ func (c *Client) DeleteTraceRequest(ctx context.Context, requestID string) error
 
 // DeleteTrace deletes a recorded SAT trace file from SAP.
 func (c *Client) DeleteTrace(ctx context.Context, traceID string) error {
-	if err := c.checkSafety(OpDelete, "DeleteTrace"); err != nil {
+	if err := c.checkMutation(ctx, MutationContext{
+		Op:      OpDelete,
+		OpName:  "DeleteTrace",
+		Surface: SurfaceTrace,
+	}); err != nil {
 		return err
 	}
 	id, err := NormalizeTraceID(traceID)
@@ -550,28 +569,35 @@ func parseTraceRequestsFeed(data []byte) ([]TraceRequestInfo, error) {
 	return out, nil
 }
 
-func selectCreatedTraceRequest(reqs []TraceRequestInfo, locationHeader, paramsID string) TraceRequestInfo {
-	if locID, err := NormalizeTraceRequestID(locationHeader); err == nil && locID != "" {
+func selectCreatedTraceRequest(reqs []TraceRequestInfo, locationHeader, paramsID string) (TraceRequestInfo, error) {
+	if loc := strings.TrimSpace(locationHeader); loc != "" {
+		locID, err := NormalizeTraceRequestID(loc)
+		if err != nil {
+			return TraceRequestInfo{}, fmt.Errorf("invalid Location header %q on created trace request: %w", loc, err)
+		}
 		for _, r := range reqs {
 			if r.ID == locID {
-				return r
+				return r, nil
 			}
 		}
+		return TraceRequestInfo{}, fmt.Errorf("SAP returned Location %q (id %q), which was not present in the trace requests feed", loc, locID)
 	}
 	if pid := strings.TrimSpace(paramsID); pid != "" {
+		var matches []TraceRequestInfo
 		for _, r := range reqs {
 			if r.ParametersID != "" && (r.ParametersID == pid || strings.HasSuffix(pid, "/"+r.ParametersID)) {
-				return r
+				matches = append(matches, r)
 			}
 		}
-	}
-	bestIdx := len(reqs) - 1
-	bestPub := reqs[bestIdx].Published
-	for i := range reqs {
-		if reqs[i].Published != "" && reqs[i].Published > bestPub {
-			bestPub = reqs[i].Published
-			bestIdx = i
+		if len(matches) == 1 {
+			return matches[0], nil
+		}
+		if len(matches) > 1 {
+			return TraceRequestInfo{}, fmt.Errorf("ambiguous trace request feed: %d entries matched parametersId %q and no Location header was returned", len(matches), pid)
 		}
 	}
-	return reqs[bestIdx]
+	if len(reqs) == 1 {
+		return reqs[0], nil
+	}
+	return TraceRequestInfo{}, fmt.Errorf("cannot identify created trace request among %d feed entries: response had no Location header and no unique parametersId match", len(reqs))
 }

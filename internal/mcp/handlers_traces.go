@@ -22,16 +22,41 @@ func (s *Server) traceAnalysisTypes() map[string]server.ToolHandlerFunc {
 	}
 }
 
-// routeTracesAction routes "analyze" with trace-related types.
+// routeTracesAction routes trace operations in hyperfocused mode:
+//   - analyze with trace types (list_traces, get_trace, list_trace_requests)
+//   - create with target="TRACE_REQUEST"
+//   - delete with target="TRACE_REQUEST" or target="TRACE"
 func (s *Server) routeTracesAction(ctx context.Context, action, objectType, objectName string, params map[string]any) (*mcp.CallToolResult, bool, error) {
-	if action != "analyze" {
-		return nil, false, nil
+	switch {
+	case action == "analyze":
+		handler, known := s.traceAnalysisTypes()[getStringParam(params, "type")]
+		if !known {
+			return nil, false, nil
+		}
+		return s.callHandler(ctx, handler, params)
+	case action == "create" && objectType == "TRACE_REQUEST":
+		return s.callHandler(ctx, s.handleCreateTraceRequest, params)
+	case action == "delete" && objectType == "TRACE_REQUEST":
+		if objectName != "" && getStringParam(params, "request_id") == "" {
+			params = withParam(params, "request_id", objectName)
+		}
+		return s.callHandler(ctx, s.handleDeleteTraceRequest, params)
+	case action == "delete" && objectType == "TRACE":
+		if objectName != "" && getStringParam(params, "trace_id") == "" {
+			params = withParam(params, "trace_id", objectName)
+		}
+		return s.callHandler(ctx, s.handleDeleteTrace, params)
 	}
-	handler, known := s.traceAnalysisTypes()[getStringParam(params, "type")]
-	if !known {
-		return nil, false, nil
+	return nil, false, nil
+}
+
+func withParam(params map[string]any, key, value string) map[string]any {
+	out := make(map[string]any, len(params)+1)
+	for k, v := range params {
+		out[k] = v
 	}
-	return s.callHandler(ctx, handler, params)
+	out[key] = value
+	return out
 }
 
 // --- ABAP Profiler / Traces Handlers ---

@@ -159,10 +159,13 @@ Profiler traces:
   SAP(action="analyze", params={"type": "list_trace_requests"})
   SAP(action="analyze", params={"type": "get_trace", "trace_id": "..."})
   SAP(action="analyze", params={"type": "get_trace", "trace_id": "...", "tool_type": "dbAccesses", "top": 20})
+  SAP(action="create", target="TRACE_REQUEST", params={"object_type": "url", "object_name": "/sap/opu/odata/sap/ZDEMO_SRV", "process_type": "http"})
+  SAP(action="delete", target="TRACE_REQUEST", params={"request_id": "8,20261216104203"})
+  SAP(action="delete", target="TRACE", params={"trace_id": "..."})
       list_traces shows each trace's state, aggregation, size and runtime; complete=false
       (e.g. "Size violation") means ADT cannot evaluate it. list_trace_requests shows armed
-      SAT trace requests awaiting execution (CreateTraceRequest / DeleteTraceRequest manage
-      them). get_trace takes the id, its ADT path
+      SAT trace requests awaiting execution; create/delete TRACE_REQUEST and delete TRACE
+      manage them (refused under --read-only or --allowed-packages). get_trace takes the id, its ADT path
       or an adt:// link. tool_type: hitlist (default), statements (call tree, non-aggregated
       traces only), dbAccesses. Entries are sorted by own time (sort_by: net|gross|calls|none)
       and cut to top (default 50, 0 for all). raw=true returns ADT's XML, capped at 256 KB.

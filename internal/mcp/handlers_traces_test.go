@@ -134,4 +134,62 @@ func TestTraceRequestHandlers_LifecycleAndReadOnly(t *testing.T) {
 	if err != nil || delTraceRes.IsError {
 		t.Fatalf("DeleteTrace failed: err=%v res=%+v", err, delTraceRes)
 	}
+
+	// 3. AllowedPackages must refuse create/delete trace operations before hitting SAP,
+	// while still allowing list_trace_requests.
+	requests = nil
+	pkgSrv := NewServer(&Config{
+		BaseURL: sap.URL, Username: "TESTUSER", Password: "pw", Client: "080", Language: "EN",
+		Mode: "focused", AllowedPackages: []string{"$TMP"},
+	})
+	for name, call := range map[string]func() (*mcp.CallToolResult, error){
+		"CreateTraceRequest": func() (*mcp.CallToolResult, error) {
+			return pkgSrv.handleCreateTraceRequest(context.Background(), newTraceToolReq(map[string]any{"object_name": "ZCL_X"}))
+		},
+		"DeleteTraceRequest": func() (*mcp.CallToolResult, error) {
+			return pkgSrv.handleDeleteTraceRequest(context.Background(), newTraceToolReq(map[string]any{"request_id": "8,20261216104203"}))
+		},
+		"DeleteTrace": func() (*mcp.CallToolResult, error) {
+			return pkgSrv.handleDeleteTrace(context.Background(), newTraceToolReq(map[string]any{"trace_id": "6B952F02C3D211F1B8A20242AC110011"}))
+		},
+	} {
+		res, err := call()
+		if err != nil {
+			t.Fatalf("%s under AllowedPackages returned transport err: %v", name, err)
+		}
+		if !res.IsError {
+			t.Fatalf("%s under AllowedPackages must return IsError=true", name)
+		}
+	}
+	if len(requests) != 0 {
+		t.Fatalf("AllowedPackages blocked calls leaked HTTP requests: %v", requests)
+	}
+
+	// 4. Hyperfocused mode (default) routes create TRACE_REQUEST, delete TRACE_REQUEST, and delete TRACE via SAP().
+	hfSrv := NewServer(&Config{
+		BaseURL: sap.URL, Username: "TESTUSER", Password: "pw", Client: "080", Language: "EN",
+		Mode: "hyperfocused",
+	})
+	hfCreate, err := hfSrv.handleUniversalTool(context.Background(), newTraceToolReq(map[string]any{
+		"action": "create",
+		"target": "TRACE_REQUEST",
+		"params": map[string]any{"object_type": "url", "object_name": "/sap/opu/odata/sap/ZDEMO_SRV", "process_type": "http"},
+	}))
+	if err != nil || hfCreate.IsError {
+		t.Fatalf("hyperfocused create TRACE_REQUEST failed: err=%v res=%+v", err, hfCreate)
+	}
+	hfDelReq, err := hfSrv.handleUniversalTool(context.Background(), newTraceToolReq(map[string]any{
+		"action": "delete",
+		"target": "TRACE_REQUEST 8,20261216104203",
+	}))
+	if err != nil || hfDelReq.IsError {
+		t.Fatalf("hyperfocused delete TRACE_REQUEST failed: err=%v res=%+v", err, hfDelReq)
+	}
+	hfDelTrace, err := hfSrv.handleUniversalTool(context.Background(), newTraceToolReq(map[string]any{
+		"action": "delete",
+		"target": "TRACE 6B952F02C3D211F1B8A20242AC110011",
+	}))
+	if err != nil || hfDelTrace.IsError {
+		t.Fatalf("hyperfocused delete TRACE failed: err=%v res=%+v", err, hfDelTrace)
+	}
 }
