@@ -2,7 +2,7 @@
 # Usage: vsp workflow run examples/workflows/quality-gate.yaml --var PACKAGE='$ZADT_VSP'
 
 name: quality-gate
-description: Pre-transport quality checks — syntax, tests, lint
+description: Pre-transport quality checks — syntax, tests
 
 variables:
   PACKAGE: "$TMP"

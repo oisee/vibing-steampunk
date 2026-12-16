@@ -68,7 +68,7 @@ pkg/
   sapcompress/        SAP LZH and LZC decoders
   temse/  itf/        TemSe spool → lines; SAPscript ITF → Markdown
   ctxcomp/            Context compression (dep resolution for read)
-  abaplint/           ABAP lexer + parser + lint rules
+  abaplint/           ABAP lexer + statement parser
   dsl/  cache/  scripting/   Fluent API and YAML workflows; caches; Lua
   (the ABAP transpilers, ex-`vsp compile`, moved to github.com/oisee/abapiti)
 src/ + embedded/abap/ ZADT_VSP ABAP sources (embedded/ is generated from src/; CI fails on drift)
@@ -81,7 +81,6 @@ src/ + embedded/abap/ ZADT_VSP ABAP sources (embedded/ is generated from src/; C
 | Change help text | `internal/mcp/help/<topic>.txt`, then regenerate the help golden |
 | Touch SSO auth | `pkg/adt/sso*.go`, `cmd/vsp-sso/`, `cmd/vsp/sso.go` |
 | Add graph feature | `pkg/graph/`, `pkg/graph/adtsource/` |
-| Add lint rule | `pkg/abaplint/rules.go` |
 | Add integration test | `pkg/adt/integration_test.go` (honour `VSP_TEST_PACKAGE` / `VSP_TEST_TIMEOUT`) |
 | Change ZADT_VSP | `src/`, then regenerate `embedded/abap/`; keep the guard tests in `embedded/abap/*_test.go` pinning every refusal |
 

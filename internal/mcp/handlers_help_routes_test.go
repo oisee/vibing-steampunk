@@ -56,7 +56,7 @@ var sapCallRe = regexp.MustCompile(`SAP\(action="`)
 
 // sapCallsIn returns every SAP(action=..., ...) call in text, wherever it
 // stands in its line. A call with nothing but an action is a topic heading
-// -- SAP(action="lint") - Static analysis -- and is skipped.
+// -- SAP(action="grep") - Search source code -- and is skipped.
 func sapCallsIn(text string) []sapExample {
 	var out []sapExample
 	for _, line := range strings.Split(text, "\n") {
@@ -264,7 +264,6 @@ func TestEveryRouteIsInHelp(t *testing.T) {
 		"analyze type": s.AnalyzeTypes(),
 		"i18n op":      keys(s.i18nTypes()),
 		"revisions op": keys(s.revisionTypes()),
-		"action":       keys(s.lintTypes()),
 	} {
 		for _, k := range table {
 			routed[strings.ToLower(k)] = name

@@ -57,7 +57,6 @@ func (e *LuaEngine) registerADTBindings() {
 
 	// Query & Analysis (new in v2.32)
 	e.L.SetGlobal("query", e.L.NewFunction(e.luaQuery))
-	e.L.SetGlobal("lint", e.L.NewFunction(e.luaLint))
 	e.L.SetGlobal("parse", e.L.NewFunction(e.luaParse))
 	e.L.SetGlobal("context", e.L.NewFunction(e.luaContext))
 	e.L.SetGlobal("systemInfo", e.L.NewFunction(e.luaSystemInfo))
@@ -1085,32 +1084,6 @@ func (e *LuaEngine) luaQuery(L *lua.LState) int {
 			L.SetField(rowTbl, col.Name, lua.LString(val))
 		}
 		L.RawSetInt(tbl, i+1, rowTbl)
-	}
-
-	L.Push(tbl)
-	return 1
-}
-
-// lint(source) → table of issues
-func (e *LuaEngine) luaLint(L *lua.LState) int {
-	source := L.ToString(1)
-	if source == "" {
-		L.Push(lua.LNil)
-		return 1
-	}
-
-	linter := abaplint.NewLinter()
-	issues := linter.Run("lua", source)
-
-	tbl := L.NewTable()
-	for i, iss := range issues {
-		row := L.NewTable()
-		L.SetField(row, "key", lua.LString(iss.Key))
-		L.SetField(row, "message", lua.LString(iss.Message))
-		L.SetField(row, "row", lua.LNumber(iss.Row))
-		L.SetField(row, "col", lua.LNumber(iss.Col))
-		L.SetField(row, "severity", lua.LString(iss.Severity))
-		L.RawSetInt(tbl, i+1, row)
 	}
 
 	L.Push(tbl)

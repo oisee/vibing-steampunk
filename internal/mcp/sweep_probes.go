@@ -31,7 +31,6 @@ func SweepProbes() []Probe {
 	out = append(out, contextProbes()...)
 	out = append(out, i18nProbes()...)
 	out = append(out, revisionProbes()...)
-	out = append(out, lintProbes()...)
 	return out
 }
 
@@ -131,32 +130,6 @@ func revisionProbes() []Probe {
 				"version1_uri": "{version_uri}", "version2_uri": "{version_uri2}",
 			},
 			Oracle: oracleAlwaysSome("both URIs came from this system's own version feed, and they are two different versions"),
-		},
-	}
-}
-
-// lintProbes cover the offline analyser, twice, because it is advertised twice.
-//
-// No system is involved and no target is resolved: the input is a fixed source
-// with two violations of rules that are on by default, so the expected answer
-// is known exactly rather than merely non-empty. That makes this the one probe
-// in the table whose oracle is the input itself.
-func lintProbes() []Probe {
-	const dirty = "REPORT zdemo_probe.\nDATA foo TYPE i.\nMOVE 1 TO foo.\nIF foo EQ 1.\nENDIF.\n"
-	return []Probe{
-		{
-			ID: "lint.action", Capability: "action=lint",
-			Why:         "static analysis of supplied source, with no server involved",
-			Action:      "lint",
-			Params:      map[string]any{"source": dirty},
-			MustContain: "obsolete_statement",
-		},
-		{
-			ID: "lint.analyze", Capability: "analyze type=lint",
-			Why:         "the same analyser under the name somebody looks for it by",
-			Action:      "analyze",
-			Params:      map[string]any{"type": "lint", "source": dirty},
-			MustContain: "obsolete_statement",
 		},
 	}
 }

@@ -13,7 +13,6 @@ import (
 
 	"encoding/json"
 
-	"github.com/oisee/vibing-steampunk/pkg/abaplint"
 	"github.com/oisee/vibing-steampunk/pkg/adt"
 	"github.com/oisee/vibing-steampunk/pkg/graph"
 	"github.com/oisee/vibing-steampunk/pkg/graph/adtsource"
@@ -71,26 +70,6 @@ Examples:
 var systemCmd = &cobra.Command{
 	Use:   "system",
 	Short: "System information and management",
-}
-
-// --- lint command ---
-
-var lintCmd = &cobra.Command{
-	Use:   "lint <type> <name>",
-	Short: "Run ABAP lint checks",
-	Long: `Run local ABAP lint checks on source code.
-Fully offline — no SAP connection required for local files.
-When connected to SAP, fetches source automatically.
-
-Rules: line_length, empty_statement, obsolete_statement,
-  max_one_statement, preferred_compare_operator, naming conventions.
-
-Examples:
-  vsp lint CLAS ZCL_MY_CLASS
-  vsp lint PROG ZTEST_REPORT
-  vsp lint --file myclass.clas.abap
-  vsp lint --stdin < source.abap`,
-	RunE: runLint,
 }
 
 // --- execute command ---
@@ -350,11 +329,6 @@ func init() {
 	grepCmd.Flags().Int("max", 100, "Maximum results")
 	_ = grepCmd.MarkFlagRequired("package")
 
-	// Lint flags
-	lintCmd.Flags().String("file", "", "Lint a local file instead of fetching from SAP")
-	lintCmd.Flags().Bool("stdin", false, "Read source from stdin")
-	lintCmd.Flags().Int("max-length", 120, "Maximum line length")
-
 	// Execute flags
 	executeCmd.Flags().String("file", "", "Read ABAP code from file")
 	executeCmd.Flags().Bool("stdin", false, "Read ABAP code from stdin")
@@ -369,7 +343,6 @@ func init() {
 	rootCmd.AddCommand(queryCmd)
 	rootCmd.AddCommand(grepCmd)
 	rootCmd.AddCommand(systemCmd)
-	rootCmd.AddCommand(lintCmd)
 	rootCmd.AddCommand(executeCmd)
 }
 
@@ -534,97 +507,6 @@ func runSystemInfo(cmd *cobra.Command, args []string) error {
 		fmt.Printf("\nZADT_VSP:  installed\n")
 	}
 
-	return nil
-}
-
-func runLint(cmd *cobra.Command, args []string) error {
-	file, _ := cmd.Flags().GetString("file")
-	stdin, _ := cmd.Flags().GetBool("stdin")
-	maxLen, _ := cmd.Flags().GetInt("max-length")
-
-	var source string
-	var filename string
-
-	if stdin {
-		// Read from stdin
-		data, err := readStdin()
-		if err != nil {
-			return fmt.Errorf("failed to read stdin: %w", err)
-		}
-		source = string(data)
-		filename = "stdin.abap"
-	} else if file != "" {
-		// Read from file
-		data, err := os.ReadFile(file)
-		if err != nil {
-			return fmt.Errorf("failed to read file: %w", err)
-		}
-		source = string(data)
-		filename = file
-	} else {
-		// Fetch from SAP
-		if len(args) < 2 {
-			return fmt.Errorf("usage: vsp lint <type> <name>, or use --file/--stdin")
-		}
-		params, err := resolveSystemParams(cmd)
-		if err != nil {
-			return err
-		}
-		client, err := getClient(params)
-		if err != nil {
-			return err
-		}
-		ctx := context.Background()
-		src, err := client.GetSource(ctx, args[0], args[1], nil)
-		if err != nil {
-			return fmt.Errorf("failed to fetch source: %w", err)
-		}
-		source = src
-		filename = args[1]
-	}
-
-	// Run linter
-	linter := &abaplint.Linter{Rules: []abaplint.Rule{
-		&abaplint.LineLengthRule{MaxLength: maxLen},
-		&abaplint.EmptyStatementRule{},
-		&abaplint.ObsoleteStatementRule{
-			Compute: true, Add: true, Subtract: true,
-			Multiply: true, Divide: true, Move: true, Refresh: true,
-		},
-		&abaplint.MaxOneStatementRule{},
-		&abaplint.PreferredCompareOperatorRule{
-			BadOperators: []string{"EQ", "><", "NE", "GE", "GT", "LT", "LE"},
-		},
-		&abaplint.ColonMissingSpaceRule{},
-		&abaplint.LocalVariableNamesRule{
-			ExpectedData:     `^[Ll][VvSsTtRrCc]_\w+$`,
-			ExpectedConstant: `^[Ll][Cc]_\w+$`,
-			ExpectedFS:       `^<[Ll][VvSsTtRr]_\w+>$`,
-		},
-	}}
-
-	issues := linter.Run(filename, source)
-
-	if len(issues) == 0 {
-		fmt.Fprintf(os.Stderr, "No issues found in %s\n", filename)
-		return nil
-	}
-
-	for _, iss := range issues {
-		severity := "W"
-		if iss.Severity == "Error" {
-			severity = "E"
-		}
-		fmt.Printf("%s:%d:%d: %s [%s] %s\n", filename, iss.Row, iss.Col, severity, iss.Key, iss.Message)
-	}
-	fmt.Fprintf(os.Stderr, "\n%d issues found\n", len(issues))
-
-	// Return error if there are Error-level issues
-	for _, iss := range issues {
-		if iss.Severity == "Error" {
-			return fmt.Errorf("%d issues found", len(issues))
-		}
-	}
 	return nil
 }
 

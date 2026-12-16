@@ -57,7 +57,6 @@ var readOnlyClasses = map[string]surfaceClass{
 	"tool AMDPGetBreakpoints":       clsRead,
 	"tool AMDPGetVariables":         clsRead,
 	"tool AMDPDebuggerStop":         clsRead, // ends this server's own AMDP session
-	"tool AnalyzeABAPCode":          clsRead,
 	"tool AnalyzeCallGraph":         clsRead,
 	"tool CheckBoundaries":          clsRead,
 	"tool CodeCompletion":           clsRead,
@@ -339,7 +338,6 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP analyze type=impact":              clsRead,
 	"SAP analyze type=job_list":            clsRead,
 	"SAP analyze type=job_log":             clsRead,
-	"SAP analyze type=lint":                clsRead,
 	"SAP analyze type=list_dumps":          clsRead,
 	"SAP analyze type=list_sql_traces":     clsRead,
 	"SAP analyze type=list_traces":         clsRead,
@@ -355,7 +353,6 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP analyze type=usage_examples":      clsRead,
 	"SAP analyze type=variants":            clsRead,
 	"SAP analyze type=where_used_config":   clsRead,
-	"SAP lint":                             clsRead,
 
 	// --- SAP(): debug ---
 	"SAP debug AMDP_ADT_START":       knownGap(kindExecute, gapAMDP),

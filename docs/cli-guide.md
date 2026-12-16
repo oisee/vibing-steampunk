@@ -161,21 +161,9 @@ vsp test --package '$TMP'
 # ATC checks (ABAP Test Cockpit)
 vsp atc CLAS ZCL_MY_CLASS
 vsp atc PROG ZTEST --variant MY_VARIANT
-
-# ABAP Lint — offline, no SAP needed!
-vsp lint CLAS ZCL_MY_CLASS              # fetch from SAP, lint locally
-vsp lint --file myclass.clas.abap       # local file
-echo "DATA x." | vsp lint --stdin       # piped input
-vsp lint --file src.abap --max-length 100
 ```
 
-**Lint rules (8):** `line_length`, `empty_statement`, `obsolete_statement`, `max_one_statement`, `preferred_compare_operator`, `colon_missing_space`, `double_space`, `local_variable_names`.
-
-Output format: `file:row:col: severity [rule] message` — compatible with gcc, editors, and CI parsers.
-
-Oracle-verified: 100% match against TypeScript abaplint on 4 rules, 29 files.
-
-**Requirements:** `lint` works fully offline. `test`/`atc` need standard ADT.
+**Requirements:** `test`/`atc` need standard ADT.
 
 ### Parse
 
@@ -207,9 +195,6 @@ lua> rows = query("SELECT MANDT, MTEXT FROM T000")
 lua> for _, r in ipairs(rows) do print(r.MANDT, r.MTEXT) end
 
 lua> source = getSource("CLAS", "ZCL_VSP_UTILS")
-lua> issues = lint(source)
-lua> print(#issues .. " lint issues")
-
 lua> stmts = parse(source)
 lua> for _, s in ipairs(stmts) do print(s.type, s.text) end
 
@@ -222,7 +207,7 @@ lua> print(info.systemId, info.sapRelease)
 
 **Run scripts:**
 ```bash
-# Package audit — lint + parse + structure analysis
+# Package audit — parse + structure analysis
 vsp -s dev lua examples/scripts/package-audit.lua
 
 # Table explorer — interactive SQL queries
@@ -243,7 +228,7 @@ vsp -s dev lua examples/scripts/record-debug-session.lua
 | Category | Functions |
 |----------|-----------|
 | **Search & Source** | `searchObject(query, [type])`, `grepObjects(pattern, [type])`, `getSource(type, name)`, `writeSource(type, name, src)`, `editSource(type, name, old, new)` |
-| **Query & Analysis** | `query(sql, [maxRows])`, `lint(source)`, `parse(source)`, `context(type, name, [maxDeps])`, `systemInfo()` |
+| **Query & Analysis** | `query(sql, [maxRows])`, `parse(source)`, `context(type, name, [maxDeps])`, `systemInfo()` |
 | **Debugging** | `setBreakpoint(prog, line)`, `listen([timeout])`, `attach(id)`, `detach()`, `stepOver()`, `stepInto()`, `stepReturn()`, `continue_()`, `getStack()`, `getVariables([scope])`, `setVariable(name, value)` |
 | **Breakpoint Types** | `setStatementBP(stmt)`, `setExceptionBP(ex)`, `setMessageBP(class, num)`, `setBadiBP(name)`, `setEnhancementBP(spot)`, `setWatchpoint(var)`, `setMethodBP(class, method)` |
 | **Recording** | `startRecording()`, `stopRecording()`, `getRecording()`, `saveRecording([path])`, `loadRecording(id)`, `listRecordings()`, `compareRecordings(id1, id2)` |
@@ -252,7 +237,7 @@ vsp -s dev lua examples/scripts/record-debug-session.lua
 | **Call Graph** | `getCallGraph(uri)`, `getCallersOf(uri, depth)`, `getCalleesOf(uri, depth)` |
 | **Utilities** | `print(...)`, `sleep(seconds)`, `json.encode(value)`, `json.decode(str)` |
 
-**Requirements:** Standard ADT for SAP functions. `lint()`, `parse()`, `json.*` work offline within scripts.
+**Requirements:** Standard ADT for SAP functions. `parse()`, `json.*` work offline within scripts.
 
 ### YAML Workflows
 
@@ -403,7 +388,6 @@ rate limit but is not required.
 | `transport` | ✅ | — | — |
 | `lua` (REPL + scripts) | ✅ | — | — |
 | `workflow` (YAML) | ✅ | — | — |
-| `lint` | — | — | ✅ |
 | `parse` | — | — | ✅ |
 | `execute` | ✅ | optional | — |
 | `export` | — | ✅ | — |
@@ -421,7 +405,7 @@ rate limit but is not required.
 
 vsp is designed to work with what's available:
 
-1. **No SAP connection?** → `lint`, `parse` work fully offline
+1. **No SAP connection?** → `parse` works fully offline
 2. **Standard ADT only?** → `source`, `search`, `query`, `grep`, `graph`, `deps`, `lua`, `workflow`, `test`, `atc`, `deploy` all work
 3. **ZADT_VSP installed?** → `export`, `execute` (via WebSocket), `debug` (via RFC) become available
 4. **Missing component?** → Clear error messages tell you what to install and how
@@ -475,9 +459,6 @@ Passwords via env vars: `VSP_DEV_PASSWORD`, `VSP_PROD_PASSWORD`.
 ```bash
 # CI/CD: test all custom code
 vsp -s dev test --package '$ZCUSTOM' || exit 1
-
-# Lint local files before commit (git pre-commit hook)
-find src/ -name "*.abap" -exec vsp lint --file {} \;
 
 # Export for backup
 vsp -s prod export '$ZPRODUCTION' -o "backup-$(date +%F).zip"

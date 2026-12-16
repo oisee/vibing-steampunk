@@ -1,5 +1,5 @@
 -- package-audit.lua
--- Audit a package: lint all objects, check dependencies, report quality
+-- Audit a package: list its classes and report their code structure
 --
 -- Usage: vsp -s dev lua examples/scripts/package-audit.lua
 
@@ -16,29 +16,7 @@ for _, c in ipairs(classes) do
 end
 print()
 
--- 2. Lint each class
-print("=== Lint Results ===")
-local total_issues = 0
-for _, cls in ipairs(classes) do
-    local source = getSource("CLAS", cls.name)
-    if source then
-        local issues = lint(source)
-        if issues and #issues > 0 then
-            print(cls.name .. ": " .. #issues .. " issues")
-            for _, iss in ipairs(issues) do
-                print("  r" .. iss.row .. " [" .. iss.key .. "] " .. iss.message)
-            end
-            total_issues = total_issues + #issues
-        else
-            print(cls.name .. ": clean")
-        end
-    end
-end
-print()
-print("Total issues: " .. total_issues)
-
--- 3. Parse statistics
-print()
+-- 2. Parse statistics
 print("=== Code Structure ===")
 for _, cls in ipairs(classes) do
     local source = getSource("CLAS", cls.name)
@@ -58,7 +36,7 @@ for _, cls in ipairs(classes) do
     end
 end
 
--- 4. System info
+-- 3. System info
 print()
 print("=== System ===")
 local info = systemInfo()

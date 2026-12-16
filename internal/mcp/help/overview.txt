@@ -16,7 +16,6 @@ Actions:
   rfc      - Classic RFC to the same system, no gateway library
   i18n     - Translation texts, language comparison
   revisions- Version history, one version's source, two versions compared
-  lint     - Static analysis of ABAP source, offline
   info     - Build, connection, system, and what to call next. Also SAP() with
              no arguments at all.
   help     - This help. Use SAP(action="help", target="<action>") for details.

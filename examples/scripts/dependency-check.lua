@@ -75,18 +75,3 @@ if refs then
         print("⚠ Has " .. #custom .. " custom dependencies — check transport order")
     end
 end
-
--- Lint the source
-print()
-print("Lint check:")
-if source then
-    local issues = lint(source)
-    if issues and #issues > 0 then
-        print("  " .. #issues .. " issues found")
-        for _, iss in ipairs(issues) do
-            print("  " .. iss.severity:sub(1,1) .. " [" .. iss.key .. "] " .. iss.message)
-        end
-    else
-        print("  ✓ Clean")
-    end
-end

@@ -19,7 +19,7 @@ func (s *Server) registerUniversalTool() {
 		mcp.WithDescription(`SAP ABAP development: read/edit/create/test/analyze/debug objects on a live SAP system.
 
 common target types: CLAS, PROG, INTF, FUNC, FUGR, DDLS, DDLX, TABL, DEVC, BDEF, SRVD
-actions: read, edit, create, delete, search, query, grep, test, analyze, debug, system, rfc, i18n, revisions, lint, info, help
+actions: read, edit, create, delete, search, query, grep, test, analyze, debug, system, rfc, i18n, revisions, info, help
 SAP() with no arguments — which build, whether the session is authenticated, which system, and what to call next
 some actions (analyze, test, debug, system, help) use params only — no target needed.
 
@@ -36,7 +36,7 @@ SAP(action="rfc", target="STFC_CONNECTION") — describe an FM interface (JSON S
 SAP(action="help") — full docs; SAP(action="help", target="tips") — best practices`),
 		mcp.WithString("action",
 			mcp.Required(),
-			mcp.Description("Action to perform: read, edit, create, delete, search, query, grep, test, analyze, debug, system, rfc, i18n, revisions, lint, info, help. Call SAP() with no arguments for build, connection and system, plus what to call next."),
+			mcp.Description("Action to perform: read, edit, create, delete, search, query, grep, test, analyze, debug, system, rfc, i18n, revisions, info, help. Call SAP() with no arguments for build, connection and system, plus what to call next."),
 		),
 		mcp.WithString("target",
 			mcp.Description("Target object as 'TYPE NAME' (e.g. 'CLAS ZCL_TEST', 'PROG ZREPORT'). Some actions don't need a target."),
@@ -111,13 +111,6 @@ func (s *Server) handleUniversalTool(ctx context.Context, request mcp.CallToolRe
 		s.routeDumpsAction,
 		s.routeTracesAction,
 		s.routeSQLTraceAction,
-		// Before the analysis router, and this is the whole reason
-		// `analyze type=lint` did not work: routeAnalysisAction claims every
-		// action="analyze" and answers "no router claims this type" for one it
-		// does not know, so a router placed after it never sees the call. The
-		// lint router declines everything that is not lint, so sitting earlier
-		// costs the others nothing.
-		s.routeLintAction,
 		s.routeAnalysisAction,
 		s.routeContextAction,
 		s.routeServiceBindingAction,

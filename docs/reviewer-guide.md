@@ -26,7 +26,7 @@ Single binary, zero dependencies beyond Go 1.23+.
 - Two modes: MCP Server (AI agents) + CLI (terminal DevOps)
 - 28 CLI commands, 81–122 MCP tools
 - Enterprise safety flags (`--read-only`, `--allowed-packages`, `--disallowed-ops`)
-- Subcommands: search, source, query, grep, graph, deps, lint, compile, parse, test, atc, deploy, export, system, install...
+- Subcommands: search, source, query, grep, graph, deps, compile, parse, test, atc, deploy, export, system, install...
 
 **Questions:**
 - Does the help make clear this is both an MCP server AND a CLI tool?
@@ -54,9 +54,6 @@ go test -v -run TestLexer_OracleDifferential ./pkg/abaplint/
 # Statement parser — 100% match on 3,254 statements
 go test -v -run TestStatementMatcher_OracleDifferential ./pkg/abaplint/
 
-# ABAP linter — 100% match on 4 oracle-verified rules
-go test -v -run TestLinter_OracleDifferential ./pkg/abaplint/
-
 # Cache, DSL, scripting
 go test -v ./pkg/cache/ ./pkg/dsl/ ./pkg/scripting/
 
@@ -66,29 +63,9 @@ go test -race ./...
 
 ---
 
-## Task 3: ABAP Linter — Fully Offline
+## Task 3: ABAP Linter — Removed
 
-No SAP, no Node.js, no network. Just pipe ABAP:
-
-```bash
-echo 'REPORT ztest.
-DATA bad_name TYPE i.
-.
-COMPUTE bad_name = 42.
-IF bad_name EQ 10. WRITE bad_name. ENDIF.' | ./vsp lint --stdin
-```
-
-Expected: finds `empty_statement`, `obsolete_statement`, `preferred_compare_operator`, `max_one_statement`.
-
-**Lint a real file:**
-```bash
-./vsp lint --file embedded/abap/zcl_vsp_utils.clas.abap
-```
-
-**What to spotlight:**
-- gcc-style output (`file:row:col: severity [rule] message`)
-- 8 rules: line_length, empty_statement, obsolete_statement, max_one_statement, preferred_compare_operator, colon_missing_space, double_space, local_variable_names
-- Oracle-verified against TypeScript abaplint (100% match)
+The native lint rules and the `lint` command were removed: they were a partial port of abaplint. A real abaplint is planned through the OSD sidecar. The lexer and statement parser stay (Task 4).
 
 ---
 
@@ -218,13 +195,12 @@ vsp includes a Lua scripting engine (50+ SAP bindings) and a YAML workflow engin
 # lua> for _, o in ipairs(objs) do print(o.name) end
 # lua> rows = query("SELECT MANDT, MTEXT FROM T000")
 # lua> source = getSource("CLAS", "ZCL_VSP_UTILS")
-# lua> issues = lint(source)
 # lua> stmts = parse(source)
 ```
 
 **Run example scripts:**
 ```bash
-# Package audit — lint + parse all classes
+# Package audit — parse all classes
 ./vsp -s dev lua examples/scripts/package-audit.lua
 
 # Table explorer — interactive SQL queries
@@ -247,9 +223,9 @@ vsp includes a Lua scripting engine (50+ SAP bindings) and a YAML workflow engin
 ```
 
 **What to spotlight:**
-- Lua has full SAP access: search, query, grep, source, debug, lint, parse
+- Lua has full SAP access: search, query, grep, source, debug, parse
 - `query()` returns Lua tables — native data processing
-- `lint()` and `parse()` work on any string — no SAP needed
+- `parse()` works on any string — no SAP needed
 - YAML workflows with variable substitution, step chaining, error handling
 - Debugger scripting: set breakpoints, step, inspect, record, replay
 
@@ -258,7 +234,7 @@ vsp includes a Lua scripting engine (50+ SAP bindings) and a YAML workflow engin
 | Category | Functions |
 |----------|-----------|
 | Search & Source | `searchObject`, `grepObjects`, `getSource`, `writeSource`, `editSource` |
-| Query & Analysis | `query`, `lint`, `parse`, `context`, `systemInfo` |
+| Query & Analysis | `query`, `parse`, `context`, `systemInfo` |
 | Debugging | `setBreakpoint`, `listen`, `attach`, `stepOver/Into/Return`, `getStack`, `getVariables` |
 | Breakpoints | line, statement, exception, message, BAdi, enhancement, watchpoint, method |
 | Recording | `startRecording`, `stopRecording`, `saveRecording`, `loadRecording` |
@@ -303,7 +279,6 @@ go mod graph | wc -l          # dependency count
 | `pkg/adt/client.go` | ADT HTTP client | ~1800 |
 | `pkg/adt/safety.go` | Enterprise safety | ~200 |
 | `pkg/abaplint/lexer.go` | ABAP lexer (abaplint port) | ~340 |
-| `pkg/abaplint/rules.go` | 8 lint rules | ~320 |
 | `pkg/scripting/bindings.go` | 50+ Lua→SAP bindings | ~1600 |
 | `pkg/dsl/workflow.go` | YAML workflow engine | ~600 |
 | `cmd/vsp/devops.go` | CLI command handlers | ~1100 |
@@ -316,7 +291,6 @@ go mod graph | wc -l          # dependency count
 |------|---------|:----:|
 | Build | `go build -o vsp ./cmd/vsp` | — |
 | Unit tests | `go test ./...` | — |
-| Lint ABAP | `./vsp lint --file x.abap` | — |
 | Parse ABAP | `./vsp parse --stdin` | — |
 | Config | `./vsp config init/show` | — |
 | System info | `./vsp system info` | ✅ |
@@ -341,4 +315,4 @@ go mod graph | wc -l          # dependency count
 ## Found Something?
 
 - Open an issue: https://github.com/oisee/vibing-steampunk/issues
-- PRs welcome — especially for: test coverage, error messages, documentation, new lint rules, MCP agent configs
+- PRs welcome — especially for: test coverage, error messages, documentation, MCP agent configs

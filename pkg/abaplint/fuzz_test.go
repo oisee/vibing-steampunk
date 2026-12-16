@@ -173,19 +173,3 @@ func trailingChainPrefix(tokens []Token) map[tokenKey]bool {
 	}
 	return prefix
 }
-
-// FuzzLinter runs every rule over arbitrary source: a lint pass over a file
-// the user is editing must not take the server down.
-func FuzzLinter(f *testing.F) {
-	for _, s := range abapSeeds(f) {
-		f.Add(s)
-	}
-	linter := NewLinter()
-	f.Fuzz(func(t *testing.T, src string) {
-		for _, is := range linter.Run("fuzz.prog.abap", src) {
-			if is.Key == "" {
-				t.Fatalf("issue without a rule key: %+v", is)
-			}
-		}
-	})
-}

@@ -6,8 +6,8 @@ package mcp
 // universal SAP() tool could reach 126. Of the twenty-one it could not, ten are
 // gCTS — `registerGCTSTools` is defined and called from nowhere, so they are
 // registered by no mode and have been dead since they landed. The live
-// remainder is **eleven**: seven translation tools, three revision-history
-// tools, and the ABAP lint.
+// remainder was **eleven**: seven translation tools, three revision-history
+// tools, and the ABAP lint (since removed with the native lint rules).
 //
 // Eleven is therefore the entire cost of retiring focused and expert modes, and
 // this file is that cost paid. Nothing new is built here — every handler
@@ -106,41 +106,6 @@ func (s *Server) routeRevisionsAction(ctx context.Context, action, objectType, o
 			`SAP(action="revisions", params={"op": "list", "object_type": "CLAS", "object_name": "ZCL_DEMO"})`), true, nil
 	}
 	return s.callHandler(ctx, handler, params)
-}
-
-// routeLintAction routes action="lint" to the offline ABAP analyser.
-//
-// It is also reachable as analyze type=lint, because a caller looking for
-// static analysis reaches for "analyze" first and finding nothing there is how
-// a capability comes to look missing.
-func (s *Server) routeLintAction(ctx context.Context, action, objectType, objectName string, params map[string]any) (*mcp.CallToolResult, bool, error) {
-	types := s.lintTypes()
-	if action == "analyze" {
-		handler, ok := types[firstParam(params, "type")]
-		if !ok {
-			return nil, false, nil
-		}
-		return s.callHandler(ctx, handler, params)
-	}
-	handler, ok := types[action]
-	if !ok {
-		return nil, false, nil
-	}
-	return s.callHandler(ctx, handler, params)
-}
-
-// lintTypes is the lint router's table.
-//
-// It exists so that three things read from one place instead of three: the
-// router, the advertised analyze-type list, and the reach check. Before it,
-// `analyze type=lint` was written by hand into the advertised set, matched by
-// hand in the router, and absent from AnalyzeTypes() — so the sweep reported it
-// unreachable while the call worked, and the tool listed a surface its own
-// documentation contradicted.
-func (s *Server) lintTypes() map[string]server.ToolHandlerFunc {
-	return map[string]server.ToolHandlerFunc{
-		"lint": s.handleAnalyzeABAPCode,
-	}
 }
 
 // i18nOps lists the operations, sorted, for the message a wrong one earns.
