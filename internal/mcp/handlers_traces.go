@@ -122,10 +122,10 @@ func (s *Server) handleCreateTraceRequest(ctx context.Context, request mcp.CallT
 		params.RFCTracing = rfc
 	}
 	if sz, ok := getFloatParam(args, "max_size_mb"); ok && sz > 0 {
-		params.MaxSizeMB = int(sz)
+		params.MaxSizeMB = clampInt(int(sz), 1, 1000)
 	}
 	if mins, ok := getFloatParam(args, "max_minutes"); ok && mins > 0 {
-		params.MaxMinutes = int(mins)
+		params.MaxMinutes = clampInt(int(mins), 1, 1440)
 	}
 
 	opts := adt.TraceRequestOptions{
@@ -139,10 +139,10 @@ func (s *Server) handleCreateTraceRequest(ctx context.Context, request mcp.CallT
 		Parameters:  &params,
 	}
 	if runs, ok := getFloatParam(args, "max_runs"); ok && runs > 0 {
-		opts.MaxRuns = int(runs)
+		opts.MaxRuns = clampInt(int(runs), 1, 100)
 	}
 	if expMins, ok := getFloatParam(args, "expires_minutes"); ok && expMins > 0 {
-		opts.Expires = time.Now().UTC().Add(time.Duration(expMins) * time.Minute)
+		opts.Expires = time.Now().UTC().Add(time.Duration(clampInt(int(expMins), 1, 10080)) * time.Minute)
 	}
 
 	created, err := s.adtClient.CreateTraceRequest(ctx, opts)
@@ -197,4 +197,14 @@ func (s *Server) handleDeleteTrace(ctx context.Context, request mcp.CallToolRequ
 		return newToolResultError(fmt.Sprintf("Failed to delete trace: %v", err)), nil
 	}
 	return mcp.NewToolResultText(fmt.Sprintf("Deleted trace %s", traceID)), nil
+}
+
+func clampInt(v, minVal, maxVal int) int {
+	if v < minVal {
+		return minVal
+	}
+	if v > maxVal {
+		return maxVal
+	}
+	return v
 }

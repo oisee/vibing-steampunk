@@ -256,8 +256,13 @@ func (c *Client) CreateTraceRequest(ctx context.Context, opts TraceRequestOption
 		return nil, fmt.Errorf("SAP accepted the trace request but returned no request entry")
 	}
 
-	// SAP returns the feed of armed requests for this user; the newly created one is last.
-	created := reqs[len(reqs)-1]
+	// SAP returns the feed of armed requests for this user. Select the newly created
+	// entry deterministically instead of blindly assuming feed order:
+	//   1. Match Location response header (if SAP returned one)
+	//   2. Match registered parametersId (if echoed)
+	//   3. Pick the entry with the newest published timestamp
+	//   4. Fall back to the last entry in the feed
+	created := selectCreatedTraceRequest(reqs, resp.Headers.Get("Location"), paramsID)
 	if created.ObjectName == "" {
 		created.ObjectName = objName
 	}
@@ -543,4 +548,30 @@ func parseTraceRequestsFeed(data []byte) ([]TraceRequestInfo, error) {
 		out = append(out, entry.toRequestInfo())
 	}
 	return out, nil
+}
+
+func selectCreatedTraceRequest(reqs []TraceRequestInfo, locationHeader, paramsID string) TraceRequestInfo {
+	if locID, err := NormalizeTraceRequestID(locationHeader); err == nil && locID != "" {
+		for _, r := range reqs {
+			if r.ID == locID {
+				return r
+			}
+		}
+	}
+	if pid := strings.TrimSpace(paramsID); pid != "" {
+		for _, r := range reqs {
+			if r.ParametersID != "" && (r.ParametersID == pid || strings.HasSuffix(pid, "/"+r.ParametersID)) {
+				return r
+			}
+		}
+	}
+	bestIdx := len(reqs) - 1
+	bestPub := reqs[bestIdx].Published
+	for i := range reqs {
+		if reqs[i].Published != "" && reqs[i].Published > bestPub {
+			bestPub = reqs[i].Published
+			bestIdx = i
+		}
+	}
+	return reqs[bestIdx]
 }

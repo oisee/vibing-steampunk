@@ -181,3 +181,22 @@ func TestTraceRequestSafetyAndValidation(t *testing.T) {
 		t.Fatal("expected NormalizeTraceRequestID to reject percent-encoded slash")
 	}
 }
+
+func TestSelectCreatedTraceRequest(t *testing.T) {
+	reqs := []TraceRequestInfo{
+		{ID: "9,20261216105000", Published: "2026-12-16T10:50:00Z", ParametersID: "P_NEW"},
+		{ID: "8,20261216104203", Published: "2026-12-16T10:42:03Z", ParametersID: "P_OLD"},
+	}
+	// Newest-first feed must pick the newer published entry, not blindly reqs[len-1].
+	if got := selectCreatedTraceRequest(reqs, "", ""); got.ID != "9,20261216105000" {
+		t.Errorf("by Published: got %q, want 9,20261216105000", got.ID)
+	}
+	// Location header wins when present.
+	if got := selectCreatedTraceRequest(reqs, "/sap/bc/adt/runtime/traces/abaptraces/requests/8%2c20261216104203", "P_NEW"); got.ID != "8,20261216104203" {
+		t.Errorf("by Location: got %q, want 8,20261216104203", got.ID)
+	}
+	// ParametersID suffix match wins over Published.
+	if got := selectCreatedTraceRequest(reqs, "", "/sap/bc/adt/runtime/traces/abaptraces/parameters/P_OLD"); got.ID != "8,20261216104203" {
+		t.Errorf("by ParametersID: got %q, want 8,20261216104203", got.ID)
+	}
+}
