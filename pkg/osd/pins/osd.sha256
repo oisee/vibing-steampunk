@@ -1,0 +1,10 @@
+# Expected sha256 of every open-steamgate asset `vsp osd up` may run:
+# "<sha256>  <tag>/<asset>". This is the sidecar's own pin, independent of
+# CI's .github/ci/osd.sha256. A download must match this AND the release's
+# .sha256 before vsp copies it to an exec path. To move the pin, download
+# every osd-* asset of the new tag, hash each yourself, check it against its
+# release .sha256, write the lines below and update osd.version.
+82983a44eba5da0a0a029f42984adda733cadcde1a51aba64520395ee39e81b5  vscode-stable-v0.7.3140/osd-linux-x64
+4445f0ff9844fb7dfa9ba5d37bcb35e747e0cb7e01fc894de8f4c8402b0bb384  vscode-stable-v0.7.3140/osd-linux-arm64
+3d2de4656499411465587e1079a68ff8641dcbf19751ac9a487503cea48b4c2d  vscode-stable-v0.7.3140/osd-darwin-arm64
+8237099cfe23964d912b985887ab19009b23cb7839a2ac3193f82fb2e395959e  vscode-stable-v0.7.3140/osd-windows-x64.exe
