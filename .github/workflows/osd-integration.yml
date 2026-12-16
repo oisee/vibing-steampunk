@@ -14,9 +14,9 @@ name: OSD integration (advisory)
 #   osd   the Bun build with the ADT facade. Pinned in .github/ci/osd.version.
 #   osgo  the Go build, started with -home/-port, ready on GET /health.
 #         Pinned in .github/ci/osgo.version (an empty pin skips the row).
-#         OData only for now (the ADT facade moves to ABAP compiled to Go,
-#         ADR 0007), so it runs as a smoke check and turns into the full suite
-#         on its own the day HEAD /sap/bc/adt/core/discovery answers 200.
+#         Started with -adt, which mounts /sap/bc/adt (off by default). On
+#         0.7.3140 that ADT is read-only (creates answer 501), so the full
+#         suite runs and maps the boundary; without ADT it stays a smoke check.
 #
 # Fork-safe: no secrets, read-only contents permission, and the only token is
 # the workflow's own GITHUB_TOKEN (for `gh release download` of a public
