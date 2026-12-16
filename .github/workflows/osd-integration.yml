@@ -58,7 +58,7 @@ jobs:
           # The pinned OSD: every event.
           - target: osd
             tag: ''
-          # OSGo: smoke until its ADT answers; skips while osgo.version is empty.
+          # OSGo: full suite with -adt (read-only ADT on 0.7.3140); skips while osgo.version is empty.
           - target: osgo
             tag: ''
           # The newest vscode-v0.* tag, nightly only: tells us early when a

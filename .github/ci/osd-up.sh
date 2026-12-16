@@ -113,7 +113,8 @@ fi
 if [ "$binary" = osd ]; then
   start=(up)
 else
-  start=(-home "$work/osgo-home" -port "$port")
+  # -adt mounts /sap/bc/adt (off by default: discovery answers 404 without it).
+  start=(-home "$work/osgo-home" -port "$port" -adt)
 fi
 (cd "$work/cwd" && exec "$bin" "${start[@]}") > "$work/osd.log" 2>&1 &
 pid=$!
