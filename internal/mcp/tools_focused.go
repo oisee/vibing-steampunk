@@ -85,9 +85,13 @@ func focusedToolSet() map[string]bool {
 		"ListDumps": true, // List runtime errors (consistent with List* pattern)
 		"GetDump":   true, // Get dump details
 
-		// ABAP Profiler / Traces (2)
-		"ListTraces": true, // List trace files
-		"GetTrace":   true, // Get trace analysis
+		// ABAP Profiler / Traces (6)
+		"ListTraces":         true, // List trace files
+		"GetTrace":           true, // Get trace analysis
+		"CreateTraceRequest": true, // Arm SAT trace request (non-aggregated call tree)
+		"ListTraceRequests":  true, // List armed SAT trace requests
+		"DeleteTraceRequest": true, // Disarm SAT trace request
+		"DeleteTrace":        true, // Delete recorded SAT trace file
 
 		// SQL Trace / ST05 (2)
 		"GetSQLTraceState": true, // Check if SQL trace is active

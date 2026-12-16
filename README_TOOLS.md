@@ -292,12 +292,16 @@ The same ground the CLI covers with `vsp dumps`, `vsp applog` and `vsp cluster`.
 
 ---
 
-## ABAP Profiler / Traces (2 tools) - ATRA
+## ABAP Profiler / Traces (6 tools) - ATRA
 
 | Tool | Description | Mode |
 |------|-------------|------|
 | `ListTraces` | List ABAP runtime traces (profiler results) | Focused |
 | `GetTrace` | Get trace analysis (hitlist, statements, dbAccesses) | Focused |
+| `CreateTraceRequest` | Arm a SAT runtime trace request (default non-aggregated for full call trees) | Focused |
+| `ListTraceRequests` | List armed SAT trace requests awaiting execution | Focused |
+| `DeleteTraceRequest` | Disarm an armed SAT trace request by ID | Focused |
+| `DeleteTrace` | Delete a recorded SAT trace file by ID | Focused |
 
 **Analysis Types:**
 - `hitlist` - Hot spots by execution time
