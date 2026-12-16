@@ -4,11 +4,15 @@
 #   gh release download <tag> -R oisee/open-steamgate -p 'osd-*' -p 'osgo-*' -D dl
 #   then hash every binary in dl (not the .sha256 files), check each against
 #   its release .sha256, and write the lines below with the new tag.
-af564e999f0c8c4791c5456a0a23c8dd0e6e8d725c9fc75f750fe9d9265ba253  vscode-v0.6.1511/osd-darwin-arm64
-61572584f969c56b85c18749deb95f74481554a66d5cf75c87a518db57d393e9  vscode-v0.6.1511/osd-linux-arm64
-7f147460cf845d2b741920acf233066c6d8492e668cdcd5a9f2dcf7da34dc5de  vscode-v0.6.1511/osd-linux-x64
-7cb01f5f39bd6dbf6878b55a15421c255e4f3e9ba02d644600d99cfedabf3aaa  vscode-v0.6.1511/osd-windows-x64.exe
-1cf7b5eedb59255cb1f94969d7513e6656e9482ed8a5f61bb39baf3556f98dee  vscode-v0.6.1511/osgo-darwin-arm64
-fbab59361483e4c74b10b78da94ccc3923af96c0fbed8dc005526db8d697f7a7  vscode-v0.6.1511/osgo-linux-arm64
-7b855bc0cc6a093724dbdccc3ed1362bb3dd2793a5559b053bdab2095c9a54aa  vscode-v0.6.1511/osgo-linux-x64
-189b1171f48cf38c6eabd5f1480a4400ca2a132ac330d24ead55d5a66c620d0f  vscode-v0.6.1511/osgo-windows-x64.exe
+3d2de4656499411465587e1079a68ff8641dcbf19751ac9a487503cea48b4c2d  vscode-stable-v0.7.3140/osd-darwin-arm64
+1e5a68f6dae57210dd0eacf1ddd240e99cc0e87d4dfc7563d263f23ddfcc1e05  vscode-stable-v0.7.3140/osd-darwin-x64
+4445f0ff9844fb7dfa9ba5d37bcb35e747e0cb7e01fc894de8f4c8402b0bb384  vscode-stable-v0.7.3140/osd-linux-arm64
+82983a44eba5da0a0a029f42984adda733cadcde1a51aba64520395ee39e81b5  vscode-stable-v0.7.3140/osd-linux-x64
+312b2382738d6e503df058e9a7ea03dacc6fc87cd500d0ee38ee245be4544d88  vscode-stable-v0.7.3140/osd-windows-arm64.exe
+8237099cfe23964d912b985887ab19009b23cb7839a2ac3193f82fb2e395959e  vscode-stable-v0.7.3140/osd-windows-x64.exe
+7327125a710a84adf6da88c0e03fdeaa9632fcd3a5939e532cace8b5b5ceaca8  vscode-stable-v0.7.3140/osgo-darwin-arm64
+5f05d901cc8d29e494b2079501cf478db6749f82d972b27f3d34c3aa040243ba  vscode-stable-v0.7.3140/osgo-darwin-x64
+9226090aa213ae84244578b64acad94d56859f5e4f0a1659678028a850cfbb15  vscode-stable-v0.7.3140/osgo-linux-arm64
+fc97fbcc5b3117fe17dcc0bdadd9ee9159a497125998451d0ed26e35403d1c56  vscode-stable-v0.7.3140/osgo-linux-x64
+d5b1fdcbd5218cfdc5579a4f9ef88d81e595cfeb9a1e0a1610c6a748cc999f7e  vscode-stable-v0.7.3140/osgo-windows-arm64.exe
+7dfc643154324dfd02a722293c3e2dcce63916ee3650da32b0f0f2f98b3cb4ae  vscode-stable-v0.7.3140/osgo-windows-x64.exe

@@ -14,9 +14,9 @@ name: OSD integration (advisory)
 #   osd   the Bun build with the ADT facade. Pinned in .github/ci/osd.version.
 #   osgo  the Go build, started with -home/-port, ready on GET /health.
 #         Pinned in .github/ci/osgo.version (an empty pin skips the row).
-#         OData only for now (the ADT facade moves to ABAP compiled to Go,
-#         ADR 0007), so it runs as a smoke check and turns into the full suite
-#         on its own the day HEAD /sap/bc/adt/core/discovery answers 200.
+#         Started with -adt, which mounts /sap/bc/adt (off by default). On
+#         0.7.3140 that ADT is read-only (creates answer 501), so the full
+#         suite runs and maps the boundary; without ADT it stays a smoke check.
 #
 # Fork-safe: no secrets, read-only contents permission, and the only token is
 # the workflow's own GITHUB_TOKEN (for `gh release download` of a public
@@ -58,10 +58,11 @@ jobs:
           # The pinned OSD: every event.
           - target: osd
             tag: ''
-          # OSGo: smoke until its ADT answers; skips while osgo.version is empty.
+          # OSGo: full suite with -adt (read-only ADT on 0.7.3140); skips while osgo.version is empty.
           - target: osgo
             tag: ''
-          # The newest vscode-v0.* tag, nightly only: tells us early when a
+          # The newest vscode-v0.* or vscode-stable-v0.* tag (releases moved to
+          # the stable series at 0.7.3131), nightly only: tells us early when a
           # new OSD release moves the matrix, without moving the pin.
           - target: osd
             tag: latest
@@ -108,7 +109,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(gh release list -R oisee/open-steamgate --limit 50 --json tagName,isDraft \
-            --jq 'map(select((.isDraft | not) and (.tagName | startswith("vscode-v0.")))) | .[0].tagName // ""')
+            --jq 'map(select((.isDraft | not) and ((.tagName | startswith("vscode-v0.")) or (.tagName | startswith("vscode-stable-v0."))))) | .[0].tagName // ""')
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "latest ${{ matrix.target }} tag: ${tag:-none}"
 
