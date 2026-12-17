@@ -410,7 +410,7 @@ func (c *Client) GetTableContents(ctx context.Context, tableName string, maxRows
 		return nil, fmt.Errorf("getting table contents: %w", err)
 	}
 
-	return parseTableContents(resp.Body)
+	return parseTableContents(resp.Body, maxRows)
 }
 
 // RunQuery executes a freestyle SQL query against the SAP database.
@@ -469,7 +469,7 @@ func (c *Client) runQueryRawOnce(ctx context.Context, sqlQuery string, maxRows i
 		return nil, fmt.Errorf("running query: %w", err)
 	}
 
-	return parseTableContents(resp.Body)
+	return parseTableContents(resp.Body, maxRows)
 }
 
 // wrapSQL keeps every line of a statement under the data preview's limit.
@@ -551,7 +551,7 @@ func splitAtCommas(word string) []string {
 }
 
 // parseTableContents parses the XML response for table contents.
-func parseTableContents(data []byte) (*TableContentsResult, error) {
+func parseTableContents(data []byte, rowLimit int) (*TableContentsResult, error) {
 	// The ADT table data response is complex XML
 	// We'll parse it into a generic structure
 	type tableData struct {
@@ -592,6 +592,10 @@ func parseTableContents(data []byte) (*TableContentsResult, error) {
 		if len(col.DataSet.Data) > maxRows {
 			maxRows = len(col.DataSet.Data)
 		}
+	}
+
+	if rowLimit > 0 && rowLimit < UnlimitedRows {
+		maxRows = min(maxRows, rowLimit)
 	}
 
 	// Build rows
