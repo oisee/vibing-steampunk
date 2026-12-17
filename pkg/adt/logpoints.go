@@ -364,6 +364,11 @@ func (c *Client) CreateLogpoint(ctx context.Context, opts *CreateLogpointOptions
 		return nil, fmt.Errorf("options are required")
 	}
 
+	// The list-only fallback of the resolver builds #start=1 for an object
+	// without a line; a logpoint must not silently land on line 1.
+	if opts.SourceURI == "" && opts.ObjectName != "" && opts.Line <= 0 {
+		return nil, fmt.Errorf("line must be a positive source line, got %d", opts.Line)
+	}
 	sourceURI, err := resolveLogpointSourceURIFromOptions(opts.SourceURI, opts.ObjectType, opts.ObjectName, opts.Include, opts.Parent, opts.Line)
 	if err != nil {
 		return nil, err
@@ -371,8 +376,10 @@ func (c *Client) CreateLogpoint(ctx context.Context, opts *CreateLogpointOptions
 	if sourceURI == "" {
 		return nil, fmt.Errorf("source_uri (or object_type + object_name + line) is required")
 	}
-	if !strings.Contains(sourceURI, "#start=") {
+	if line, ok := logpointStartLine(sourceURI); !ok {
 		return nil, fmt.Errorf("source URI %q carries no line: append #start=<line> or pass line", sourceURI)
+	} else if line <= 0 {
+		return nil, fmt.Errorf("source URI %q has line %d: the line must be positive", sourceURI, line)
 	}
 
 	body := BuildLogpointPayload(sourceURI, opts)
@@ -581,7 +588,7 @@ func BuildLogpointPayload(sourceURI string, opts *CreateLogpointOptions) string 
 	sb.WriteString(`<logpoints:logpoint xmlns:logpoints="http://www.sap.com/adt/categories/dynamiclogpoints"`)
 	sb.WriteString(` xmlns:adtcore="http://www.sap.com/adt/core">`)
 
-	fmt.Fprintf(&sb, `<location><includePosition adtcore:uri="%s"/></location>`, escapeXMLAttr(sourceURI))
+	fmt.Fprintf(&sb, `<location><includePosition adtcore:uri="%s"/></location>`, escapeXML(sourceURI))
 
 	sb.WriteString(`<definition`)
 	writeLogpointAttr(&sb, "description", opts.Description)
@@ -618,7 +625,7 @@ func writeLogpointAttr(sb *strings.Builder, name, value string) {
 	if value == "" {
 		return
 	}
-	fmt.Fprintf(sb, ` %s="%s"`, name, escapeXMLAttr(value))
+	fmt.Fprintf(sb, ` %s="%s"`, name, escapeXML(value))
 }
 
 func writeLogpointNameList(sb *strings.Builder, wrapper, item string, names []string) {
@@ -627,7 +634,7 @@ func writeLogpointNameList(sb *strings.Builder, wrapper, item string, names []st
 	}
 	fmt.Fprintf(sb, "<%s>", wrapper)
 	for _, n := range names {
-		fmt.Fprintf(sb, `<%s name="%s"/>`, item, escapeXMLAttr(n))
+		fmt.Fprintf(sb, `<%s name="%s"/>`, item, escapeXML(n))
 	}
 	fmt.Fprintf(sb, "</%s>", wrapper)
 }
@@ -705,6 +712,24 @@ func resolveLogpointSourceURIFromOptions(sourceURI, objectType, objectName, incl
 		return ResolveLogpointSourceURI(objectType, objectName, include, parent, 1)
 	}
 	return ResolveLogpointSourceURI(objectType, objectName, include, parent, line)
+}
+
+// logpointStartLine reads the line of the #start=<line>[,<column>] fragment
+// of a source URI. ok is false when the URI carries no #start fragment.
+func logpointStartLine(sourceURI string) (line int, ok bool) {
+	idx := strings.Index(sourceURI, "#start=")
+	if idx < 0 {
+		return 0, false
+	}
+	v := sourceURI[idx+len("#start="):]
+	if end := strings.IndexAny(v, ",;&"); end >= 0 {
+		v = v[:end]
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, true
+	}
+	return n, true
 }
 
 // ParseLogpointURI splits an ADT logpoint URI into its key parts.
@@ -1034,8 +1059,10 @@ func RenderLogpointValue(innerXML string) (value, abapType string, truncated boo
 	}
 
 	dec := xml.NewDecoder(strings.NewReader(trimmed))
-	rendered, kind, trunc, err := renderLogpointNodes(dec, 0)
-	if err != nil || rendered == "" {
+	rendered, kind, trunc, nodes, err := renderLogpointNodes(dec, 0)
+	// An empty rendering is a valid value (an initial string, a blank
+	// character field); only input without any value node is returned raw.
+	if err != nil || nodes == 0 {
 		return trimmed, "", false
 	}
 	return rendered, kind, trunc
@@ -1046,10 +1073,10 @@ const logpointValueMaxDepth = 32
 
 // renderLogpointNodes renders the sibling nodes up to the next closing element.
 // It returns the joined rendering, the ABAP type of a single elementary node,
-// and whether any node was marked truncated.
-func renderLogpointNodes(dec *xml.Decoder, depth int) (string, string, bool, error) {
+// whether any node was marked truncated, and how many value nodes it rendered.
+func renderLogpointNodes(dec *xml.Decoder, depth int) (string, string, bool, int, error) {
 	if depth > logpointValueMaxDepth {
-		return "", "", false, fmt.Errorf("logpoint value nested deeper than %d levels", logpointValueMaxDepth)
+		return "", "", false, 0, fmt.Errorf("logpoint value nested deeper than %d levels", logpointValueMaxDepth)
 	}
 
 	var parts []string
@@ -1062,7 +1089,7 @@ func renderLogpointNodes(dec *xml.Decoder, depth int) (string, string, bool, err
 			if errors.Is(err, io.EOF) {
 				break
 			}
-			return "", "", false, err
+			return "", "", false, 0, err
 		}
 
 		start, ok := tok.(xml.StartElement)
@@ -1075,7 +1102,7 @@ func renderLogpointNodes(dec *xml.Decoder, depth int) (string, string, bool, err
 
 		part, kind, trunc, err := renderLogpointElement(dec, start, depth)
 		if err != nil {
-			return "", "", false, err
+			return "", "", false, 0, err
 		}
 		truncated = truncated || trunc
 		if kind != "" {
@@ -1087,7 +1114,7 @@ func renderLogpointNodes(dec *xml.Decoder, depth int) (string, string, bool, err
 	if len(parts) != 1 {
 		abapType = ""
 	}
-	return strings.Join(parts, ", "), abapType, truncated, nil
+	return strings.Join(parts, ", "), abapType, truncated, len(parts), nil
 }
 
 // renderLogpointElement renders one value node and consumes it completely.
@@ -1118,7 +1145,7 @@ func renderLogpointElement(dec *xml.Decoder, start xml.StartElement, depth int) 
 		return rendered, abapType, truncated, nil
 
 	case "s", "t":
-		inner, _, innerTruncated, err := renderLogpointNodes(dec, depth+1)
+		inner, _, innerTruncated, _, err := renderLogpointNodes(dec, depth+1)
 		if err != nil {
 			return "", "", false, err
 		}
@@ -1132,7 +1159,7 @@ func renderLogpointElement(dec *xml.Decoder, start xml.StartElement, depth int) 
 	default:
 		// "value" (the writer's own root) and "c" (a component wrapper) are
 		// pass-through containers; anything unexpected is treated the same way.
-		inner, kind, innerTruncated, err := renderLogpointNodes(dec, depth+1)
+		inner, kind, innerTruncated, _, err := renderLogpointNodes(dec, depth+1)
 		if err != nil {
 			return "", "", false, err
 		}

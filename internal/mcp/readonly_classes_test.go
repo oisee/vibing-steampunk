@@ -505,6 +505,9 @@ var toolArgOverrides = map[string]map[string]any{
 	"TraceExecution":         {"run_tests": true},
 	"UnlockObject":           {"lock_handle": "FAKELOCKHANDLE"},
 	"RecoverFailedCreate":    {"object_type": "PROG/P"},
+	// A parsable logpoint key and collect=true, so the probe reaches the
+	// collection POST (TestReadOnlyInvariant asserts it is sent).
+	"GetLogpointLogs": {"logpoint_uri": synthLogpointURI, "collect": true},
 }
 
 // --- SAP() actions routed by switch statements ---------------------------

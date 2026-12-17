@@ -261,6 +261,12 @@ func TestRenderLogpointValue(t *testing.T) {
 			// Anything unparsable is handed back untouched rather than dropped.
 			name: "not xml", in: "just text", wantValue: "just text",
 		},
+		// An initial string or a blank character field is a recorded value,
+		// not unparsable input: it renders empty and keeps its type.
+		{name: "empty string", in: `<e v="" y="g"/>`, wantValue: "", wantType: "g"},
+		{name: "space-only character field", in: `<e v="   " y="C"/>`, wantValue: "", wantType: "C"},
+		{name: "empty value in the writer root", in: `<value><e v="" y="g"/></value>`, wantValue: "", wantType: "g"},
+		{name: "empty component in a structure", in: `<s><c><e v="" y="C"/></c><c><e v="1" y="I"/></c></s>`, wantValue: "[, 1]"},
 	}
 
 	for _, tt := range tests {
@@ -586,6 +592,39 @@ func TestClientCreateLogpoint_MockTransport(t *testing.T) {
 	}
 	if tok := post.Header.Get("X-CSRF-Token"); tok != "tok" {
 		t.Errorf("X-CSRF-Token = %q, want %q", tok, "tok")
+	}
+}
+
+func TestClientCreateLogpoint_RejectsNonPositiveLine(t *testing.T) {
+	tests := []struct {
+		name string
+		opts CreateLogpointOptions
+	}{
+		{name: "object without line", opts: CreateLogpointOptions{ObjectType: "PROG", ObjectName: "ZTEST"}},
+		{name: "object with line 0", opts: CreateLogpointOptions{ObjectType: "PROG", ObjectName: "ZTEST", Line: 0}},
+		{name: "object with negative line", opts: CreateLogpointOptions{ObjectType: "PROG", ObjectName: "ZTEST", Line: -3}},
+		{name: "source URI with #start=0", opts: CreateLogpointOptions{SourceURI: "/sap/bc/adt/programs/programs/ztest/source/main#start=0"}},
+		{name: "source URI with negative #start", opts: CreateLogpointOptions{SourceURI: "/sap/bc/adt/programs/programs/ztest/source/main#start=-2,1"}},
+		{name: "source URI without #start", opts: CreateLogpointOptions{SourceURI: "/sap/bc/adt/programs/programs/ztest/source/main"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mock := &mockHTTPClient{}
+			cfg := NewConfig("https://sap.example.com:44300", "user", "pass")
+			cfg.Safety = UnrestrictedSafetyConfig()
+			client := NewClientWithTransport(cfg, NewTransportWithClient(cfg, mock))
+
+			opts := tt.opts
+			if _, err := client.CreateLogpoint(context.Background(), &opts); err == nil {
+				t.Fatal("CreateLogpoint succeeded, want an error for a missing or non-positive line")
+			}
+			for _, req := range mock.requests {
+				if req.Method == http.MethodPost {
+					t.Errorf("sent %s %s, want no request", req.Method, req.URL.Path)
+				}
+			}
+		})
 	}
 }
 
