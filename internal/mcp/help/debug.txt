@@ -7,6 +7,14 @@ Breakpoints:
   SAP(action="debug", target="GET_BREAKPOINTS")
   SAP(action="debug", target="DELETE_BREAKPOINT", params={"breakpoint_id": "123"})
 
+Dynamic logpoints (log values without a code change; no ZADT_VSP):
+  SAP(action="debug", target="LIST_LOGPOINTS", params={"object_type": "PROG", "object_name": "ZTEST"})
+  SAP(action="debug", target="SET_LOGPOINT", params={"object_type": "PROG", "object_name": "ZTEST", "line": 42, "fields": "SY-UNAME LV_COUNT"})
+  SAP(action="debug", target="GET_LOGPOINT_LOGS", params={"logpoint_uri": "..."})
+  SAP(action="debug", target="DELETE_LOGPOINT", params={"logpoint_uri": "..."})
+  The logpoint takes effect at the next program load: re-activate the program,
+  then run it in another session. --read-only refuses SET and DELETE.
+
 Session:
   SAP(action="debug", target="LISTEN", params={"timeout": 60})
   SAP(action="debug", target="ATTACH", params={"debuggee_id": "..."})

@@ -245,6 +245,7 @@ var readPOSTs = []readPOST{
 	{regexp.MustCompile(`^/sap/bc/adt/abapsource/typehierarchy`), "type hierarchy for a position in the source in the body"},
 	{regexp.MustCompile(`^/sap/bc/adt/cts/transportchecks`), "transport check: asks which request an object would go to, creates none"},
 	{regexp.MustCompile(`^/sap/bc/adt/[^?]*\?(.*&)?_action=UNLOCK(&|$)`), "releases a lock this session holds; READ locks stay allowed under --read-only, so their release must too"},
+	{regexp.MustCompile(`^/sap/bc/adt/dlp/logs/servers(\?|$)`), "moves logpoint hits already recorded in the kernel buffer to the database, as RTM_PERIODIC_JOB does hourly; creates, changes and deletes no logpoint, object or data"},
 	{regexp.MustCompile(`^/sap/bc/adt/debugger/listeners`), "waits for a debuggee of this user; registers no breakpoint and changes no program"},
 	{regexp.MustCompile(`^/sap/bc/adt/debugger\?(.*&)?method=(attach|detach|getStack|getVariables|getChildVariables)(&|$)`), "debugger protocol verbs that take, read or release a stopped debuggee; stepping and variable writes are not on this list"},
 }
@@ -277,8 +278,9 @@ func isWrite(r sentRequest) bool {
 // --- synthetic arguments ----------------------------------------------------
 
 const (
-	synthObjectURL = "/sap/bc/adt/programs/programs/zdemo_report"
-	synthClassURL  = "/sap/bc/adt/oo/classes/zcl_demo"
+	synthObjectURL   = "/sap/bc/adt/programs/programs/zdemo_report"
+	synthClassURL    = "/sap/bc/adt/oo/classes/zcl_demo"
+	synthLogpointURI = "/sap/bc/adt/dlp/logpoints/ZDEMO_REPORT/ZDEMO_REPORT/10/%25_AAGDEMO"
 )
 
 // synthValue gives a plausible value for a parameter by its name, in the
@@ -604,6 +606,7 @@ func routeTable(s *Server) map[string]routeFunc {
 		"routeFileIOAction":         s.routeFileIOAction,
 		"routeDebuggerAction":       s.routeDebuggerAction,
 		"routeDebuggerLegacyAction": s.routeDebuggerLegacyAction,
+		"routeLogpointAction":       s.routeLogpointAction,
 		"routeAMDPADTAction":        s.routeAMDPADTAction,
 		"routeAMDPAction":           s.routeAMDPAction,
 		"routeUI5Action":            s.routeUI5Action,
@@ -1003,8 +1006,40 @@ func TestReadOnlyInvariant(t *testing.T) {
 	unrouted := uncoveredRouteLiterals(t, lits, order, cases, env.attributeCases(t, order, cases, tools))
 
 	assertReadOnlyInvariant(t, outcomes, unrouted)
+	assertLogpointCollectReached(t, outcomes)
 
 	t.Run("allowed-packages Z* on a $TMP object", testPackageGate)
+}
+
+// assertLogpointCollectReached checks that the GetLogpointLogs probes really
+// send the collection POST, the one readPOSTs entry that moves data: without
+// it the allowlist entry would be classified but never exercised.
+func assertLogpointCollectReached(t *testing.T, outcomes []probeOutcome) {
+	t.Helper()
+	want := map[string]bool{"tool GetLogpointLogs": true, "SAP debug GET_LOGPOINT_LOGS": true}
+	seen := map[string]bool{}
+	for _, o := range outcomes {
+		if !want[o.Name] {
+			continue
+		}
+		seen[o.Name] = true
+		sent := false
+		for _, r := range o.Requests {
+			if r.Method == http.MethodPost && r.Path == "/sap/bc/adt/dlp/logs/servers" {
+				sent = true
+				break
+			}
+		}
+		if !sent {
+			t.Errorf("%s (%s world): sent no POST /sap/bc/adt/dlp/logs/servers under --read-only; answer: %s",
+				o.Name, o.World, firstLine(o.Text))
+		}
+	}
+	for name := range want {
+		if !seen[name] {
+			t.Errorf("%s was not probed", name)
+		}
+	}
 }
 
 // assertReadOnlyInvariant checks the outcomes and prints the one-line summary
