@@ -421,6 +421,11 @@ func (c *Client) GetTableContents(ctx context.Context, tableName string, maxRows
 // comes back as a *QueryError: SAP's message without the XML around it, and
 // hints such as the columns the table does have.
 func (c *Client) RunQuery(ctx context.Context, sqlQuery string, maxRows int) (*TableContentsResult, error) {
+	return c.runQuery(ctx, sqlQuery, maxRows, false)
+}
+
+// singleLine is for pre-sized statements sent to legacy data preview servers.
+func (c *Client) runQuery(ctx context.Context, sqlQuery string, maxRows int, singleLine bool) (*TableContentsResult, error) {
 	// Safety check - free SQL can be dangerous
 	if err := c.checkSafety(OpFreeSQL, "RunQuery"); err != nil {
 		return nil, err
@@ -429,7 +434,11 @@ func (c *Client) RunQuery(ctx context.Context, sqlQuery string, maxRows int) (*T
 		return nil, fmt.Errorf("SQL query is required")
 	}
 	sent, notes := normalizeOpenSQL(sqlQuery)
-	res, err := c.runQueryRaw(ctx, sent, maxRows)
+	body := sent
+	if !singleLine {
+		body = wrapSQL(sent)
+	}
+	res, err := c.requestQuery(ctx, body, maxRows, false)
 	if err != nil {
 		return nil, c.explainQueryError(ctx, sent, notes, err)
 	}
@@ -446,6 +455,10 @@ func (c *Client) runQueryRaw(ctx context.Context, sqlQuery string, maxRows int) 
 // a 401, or a 403 that is not a CSRF failure, comes straight back instead of
 // being refreshed and sent again, so one refused logon stays one.
 func (c *Client) runQueryRawOnce(ctx context.Context, sqlQuery string, maxRows int, noRetry bool) (*TableContentsResult, error) {
+	return c.requestQuery(ctx, wrapSQL(sqlQuery), maxRows, noRetry)
+}
+
+func (c *Client) requestQuery(ctx context.Context, sqlQuery string, maxRows int, noRetry bool) (*TableContentsResult, error) {
 	if sqlQuery == "" {
 		return nil, fmt.Errorf("SQL query is required")
 	}
@@ -460,7 +473,7 @@ func (c *Client) runQueryRawOnce(ctx context.Context, sqlQuery string, maxRows i
 		Method:      http.MethodPost,
 		Query:       params,
 		Accept:      "application/*",
-		Body:        []byte(wrapSQL(sqlQuery)),
+		Body:        []byte(sqlQuery),
 		ContentType: "text/plain",
 
 		noBasicAuthRetry: noRetry,

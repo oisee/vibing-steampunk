@@ -3,6 +3,7 @@ package adt
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -69,7 +70,15 @@ type SpoolFilter struct {
 	Limit   int
 }
 
-// SpoolRequests lists spool requests, newest first.
+const (
+	spoolRequestSelect     = "SELECT rqident, rqclient, rqowner, rqcretime, rqtitle, rq0name, rq1name, rq2name, rqdoctype, rqdest, rqcopies, rqpjreq, rqo1name FROM tsp01"
+	spoolJobCandidateLimit = 5000
+	// Legacy data preview can limit the entire SQL body to about 255 characters.
+	spoolSQLBudget = 250
+)
+
+// SpoolRequests lists spool requests, newest first. A job filter can return
+// an error if the candidate lookup reaches its row budget.
 func (c *Client) SpoolRequests(ctx context.Context, filter SpoolFilter) ([]SpoolRequest, error) {
 	limit := filter.Limit
 	if limit <= 0 {
@@ -95,37 +104,36 @@ func (c *Client) SpoolRequests(ctx context.Context, filter SpoolFilter) ([]Spool
 		terms = append(terms, "rqcretime <= '"+filter.To.Format("20060102150405")+"99'")
 	}
 	var byJob map[int]SpoolJobRef
+	var rows []map[string]interface{}
+	var err error
 	if job := strings.ToUpper(strings.TrimSpace(filter.Job)); job != "" {
-		refs, err := c.spoolJobRefs(ctx, "jobname = '"+sqlQuote(job)+"' AND listident <> '0000000000'", 5000)
+		var count int
+		byJob, count, err = c.spoolJobRefs(ctx, "jobname = '"+sqlQuote(job)+"' AND listident <> '0000000000'", spoolJobCandidateLimit, true)
 		if err != nil {
 			return nil, err
 		}
-		if len(refs) == 0 {
-			return nil, nil
+		// Duplicate spool numbers can hide truncation in the reference map.
+		if count >= spoolJobCandidateLimit {
+			return nil, fmt.Errorf("job spool selection is incomplete: TBTCP reached the %d-row candidate limit for job %q", spoolJobCandidateLimit, job)
 		}
-		byJob = refs
-		ids := make([]string, 0, len(refs))
-		for n := range refs {
-			ids = append(ids, strconv.Itoa(n))
+		rows, err = c.jobSpoolRows(ctx, byJob, terms, limit)
+	} else {
+		query := spoolRequestSelect
+		if len(terms) > 0 {
+			query += " WHERE " + strings.Join(terms, " AND ")
 		}
-		sort.Strings(ids)
-		terms = append(terms, "rqident IN (\n"+strings.Join(ids, ",\n")+" )")
+		query += " ORDER BY rqcretime DESCENDING"
+		var res *TableContentsResult
+		res, err = c.RunQuery(ctx, query, limit)
+		if res != nil {
+			rows = res.Rows
+		}
 	}
-
-	query := "SELECT rqident, rqclient, rqowner, rqcretime, rqtitle, rq0name, rq1name, rq2name, rqdoctype, rqdest, rqcopies, rqpjreq, rqo1name FROM tsp01"
-	if len(terms) > 0 {
-		query += " WHERE " + strings.Join(terms, " AND ")
-	}
-	query += " ORDER BY rqcretime DESCENDING"
-	res, err := c.RunQuery(ctx, query, limit)
 	if err != nil {
 		return nil, fmt.Errorf("reading spool requests: %w", err)
 	}
-	if res == nil {
-		return nil, nil
-	}
 	var out []SpoolRequest
-	for _, row := range res.Rows {
+	for _, row := range rows {
 		r := SpoolRequest{
 			Client: cell(row, "RQCLIENT"), Owner: cell(row, "RQOWNER"), Title: cell(row, "RQTITLE"),
 			DocType: cell(row, "RQDOCTYPE"), Device: cell(row, "RQDEST"), TemSe: cell(row, "RQO1NAME"),
@@ -153,12 +161,12 @@ func (c *Client) SpoolRequests(ctx context.Context, filter SpoolFilter) ([]Spool
 		}
 		ids = append(ids, strconv.Itoa(r.Number))
 	}
-	headers, err := c.temseHeaders(ctx, names)
+	headers, err := c.temseHeaders(ctx, names, byJob != nil)
 	if err != nil {
 		return nil, err
 	}
 	if byJob == nil {
-		if byJob, err = c.spoolJobRefs(ctx, "listident IN (\n"+strings.Join(padSpoolIDs(ids), ",\n")+" )", len(ids)*2); err != nil {
+		if byJob, _, err = c.spoolJobRefs(ctx, "listident IN (\n"+strings.Join(padSpoolIDs(ids), ",\n")+" )", len(ids)*2, false); err != nil {
 			return nil, err
 		}
 	}
@@ -174,6 +182,114 @@ func (c *Client) SpoolRequests(ctx context.Context, filter SpoolFilter) ([]Spool
 	return out, nil
 }
 
+// jobSpoolRows reads every matching key. Each candidate spool number is unique
+// in TSP01, so a batch can use its key count as the row limit. A small projection
+// leaves room for all predicates even on legacy data preview servers.
+func (c *Client) jobSpoolRows(ctx context.Context, refs map[int]SpoolJobRef, terms []string, limit int) ([]map[string]interface{}, error) {
+	numbers := make([]int, 0, len(refs))
+	for number := range refs {
+		numbers = append(numbers, number)
+	}
+	slices.Sort(numbers)
+	ids := make([]string, len(numbers))
+	for i, number := range numbers {
+		ids[i] = strconv.Itoa(number)
+	}
+	where := "SELECT rqident, rqcretime FROM tsp01 WHERE "
+	if len(terms) > 0 {
+		where += strings.Join(terms, " AND ") + " AND "
+	}
+	rows, err := c.readSpoolBatches(ctx, where+"rqident IN ( ", ids, 1)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+
+	type spoolKey struct {
+		id    int
+		stamp string
+	}
+	keys := make([]spoolKey, 0, len(rows))
+	for _, row := range rows {
+		id, err := strconv.Atoi(cell(row, "RQIDENT"))
+		if _, ok := refs[id]; err != nil || !ok {
+			return nil, fmt.Errorf("invalid spool key in TSP01 selection")
+		}
+		keys = append(keys, spoolKey{id, cell(row, "RQCRETIME")})
+	}
+	// RQCRETIME has fixed-width date, time and fractional fields. Keep all
+	// digits for ordering even though SpoolRequest.Created shows seconds.
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].stamp != keys[j].stamp {
+			return keys[i].stamp > keys[j].stamp
+		}
+		return keys[i].id > keys[j].id
+	})
+	keys = keys[:min(limit, len(keys))]
+	ids = ids[:0]
+	for _, key := range keys {
+		ids = append(ids, strconv.Itoa(key.id))
+	}
+	details, err := c.readSpoolBatches(ctx, spoolRequestSelect+" WHERE rqident IN ( ", ids, 1)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int]map[string]interface{}, len(details))
+	for _, row := range details {
+		id, _ := strconv.Atoi(cell(row, "RQIDENT"))
+		byID[id] = row
+	}
+	out := make([]map[string]interface{}, 0, len(keys))
+	for _, key := range keys {
+		row := byID[key.id]
+		if row == nil || cell(row, "RQCRETIME") != key.stamp {
+			return nil, fmt.Errorf("spool request %d changed or disappeared during selection; retry the listing", key.id)
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+// readSpoolBatches takes SQL literals already escaped by the caller. Size the
+// full statement, since shortening only the IN list cannot fix long filters.
+func (c *Client) readSpoolBatches(ctx context.Context, prefix string, values []string, rowsPerValue int) ([]map[string]interface{}, error) {
+	const suffix = " )"
+	if len(values) == 0 {
+		return nil, nil
+	}
+	room := spoolSQLBudget - len(prefix) - len(suffix)
+	for _, value := range values {
+		if !fitsSpoolSQL(prefix + value + suffix) {
+			return nil, spoolSQLSizeError()
+		}
+	}
+	var rows []map[string]interface{}
+	for len(values) > 0 {
+		n, size := 1, len(values[0])
+		for n < len(values) && size+2+len(values[n]) <= room {
+			size += 2 + len(values[n])
+			n++
+		}
+		query := prefix + strings.Join(values[:n], ", ") + suffix
+		res, err := c.runQuery(ctx, query, n*rowsPerValue, true)
+		if err != nil {
+			return nil, err
+		}
+		if res != nil {
+			rows = append(rows, res.Rows...)
+		}
+		values = values[n:]
+	}
+	return rows, nil
+}
+
+func fitsSpoolSQL(query string) bool {
+	return len(query) <= spoolSQLBudget && !strings.ContainsAny(query, "\r\n")
+}
+
+func spoolSQLSizeError() error {
+	return fmt.Errorf("spool query exceeds the %d-byte single-line data preview budget; shorten the filters", spoolSQLBudget)
+}
+
 func padSpoolIDs(ids []string) []string {
 	out := make([]string, len(ids))
 	for i, id := range ids {
@@ -183,14 +299,18 @@ func padSpoolIDs(ids []string) []string {
 }
 
 // spoolJobRefs reads TBTCP rows and keys them by spool number.
-func (c *Client) spoolJobRefs(ctx context.Context, where string, limit int) (map[int]SpoolJobRef, error) {
-	res, err := c.RunQuery(ctx, "SELECT jobname, jobcount, stepcount, progname, variant, authcknam, listident FROM tbtcp WHERE "+where, limit)
+func (c *Client) spoolJobRefs(ctx context.Context, where string, limit int, singleLine bool) (map[int]SpoolJobRef, int, error) {
+	query := "SELECT jobname, jobcount, stepcount, progname, variant, authcknam, listident FROM tbtcp WHERE " + where
+	if singleLine && !fitsSpoolSQL(query) {
+		return nil, 0, spoolSQLSizeError()
+	}
+	res, err := c.runQuery(ctx, query, limit, singleLine)
 	if err != nil {
-		return nil, fmt.Errorf("reading job steps: %w", err)
+		return nil, 0, fmt.Errorf("reading job steps: %w", err)
 	}
 	out := map[int]SpoolJobRef{}
 	if res == nil {
-		return out, nil
+		return out, 0, nil
 	}
 	for _, row := range res.Rows {
 		n, _ := strconv.Atoi(cell(row, "LISTIDENT"))
@@ -201,7 +321,7 @@ func (c *Client) spoolJobRefs(ctx context.Context, where string, limit int) (map
 		out[n] = SpoolJobRef{Name: cell(row, "JOBNAME"), Count: cell(row, "JOBCOUNT"), Step: step,
 			Program: cell(row, "PROGNAME"), Variant: cell(row, "VARIANT"), User: cell(row, "AUTHCKNAM")}
 	}
-	return out, nil
+	return out, len(res.Rows), nil
 }
 
 // TemSeHeader is what TST01 says about an object.
@@ -218,19 +338,27 @@ type TemSeHeader struct {
 	Creator    string `json:"creator,omitempty"`
 }
 
-func (c *Client) temseHeaders(ctx context.Context, quotedNames []string) (map[string]TemSeHeader, error) {
+func (c *Client) temseHeaders(ctx context.Context, quotedNames []string, singleLine bool) (map[string]TemSeHeader, error) {
 	out := map[string]TemSeHeader{}
 	if len(quotedNames) == 0 {
 		return out, nil
 	}
-	res, err := c.RunQuery(ctx, "SELECT dname, dtype, drectyp, dcharcod, dstotyp, drows, dsize, dlinelen, dnoparts, dcreater FROM tst01 WHERE dname IN (\n"+strings.Join(quotedNames, ",\n")+" )", len(quotedNames)*2)
+	const prefix = "SELECT dname, dtype, drectyp, dcharcod, dstotyp, drows, dsize, dlinelen, dnoparts, dcreater FROM tst01 WHERE dname IN ( "
+	var rows []map[string]interface{}
+	var err error
+	if singleLine {
+		rows, err = c.readSpoolBatches(ctx, prefix, quotedNames, 2)
+	} else {
+		var res *TableContentsResult
+		res, err = c.RunQuery(ctx, strings.TrimSuffix(prefix, " ")+"\n"+strings.Join(quotedNames, ",\n")+" )", len(quotedNames)*2)
+		if res != nil {
+			rows = res.Rows
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("reading TemSe headers: %w", err)
 	}
-	if res == nil {
-		return out, nil
-	}
-	for _, row := range res.Rows {
+	for _, row := range rows {
 		h := TemSeHeader{Name: cell(row, "DNAME"), Type: cell(row, "DTYPE"), RecordType: cell(row, "DRECTYP"),
 			Codepage: cell(row, "DCHARCOD"), Storage: cell(row, "DSTOTYP"), Creator: cell(row, "DCREATER")}
 		h.Rows, _ = strconv.Atoi(cell(row, "DROWS"))
@@ -244,7 +372,7 @@ func (c *Client) temseHeaders(ctx context.Context, quotedNames []string) (map[st
 
 // TemSeObject reads one TemSe object's header and content from TST01/TST03.
 func (c *Client) TemSeObject(ctx context.Context, name string) (*TemSeHeader, []byte, error) {
-	headers, err := c.temseHeaders(ctx, []string{"'" + sqlQuote(name) + "'"})
+	headers, err := c.temseHeaders(ctx, []string{"'" + sqlQuote(name) + "'"}, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -315,7 +443,7 @@ func (c *Client) Spool(ctx context.Context, number int) (*SpoolContent, error) {
 	for _, k := range []string{"RQ0NAME", "RQ1NAME", "RQ2NAME"} {
 		req.Suffixes = append(req.Suffixes, cell(row, k))
 	}
-	if refs, err := c.spoolJobRefs(ctx, "listident = '"+fmt.Sprintf("%010d", number)+"'", 2); err == nil {
+	if refs, _, err := c.spoolJobRefs(ctx, "listident = '"+fmt.Sprintf("%010d", number)+"'", 2, false); err == nil {
 		if ref, ok := refs[number]; ok {
 			req.Job = &ref
 		}
