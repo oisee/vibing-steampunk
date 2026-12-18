@@ -14,8 +14,8 @@ import (
 )
 
 // handleImportStatus reports the tp steps TPALOG holds for requests in this
-// server's own system, and the worst return code of each: whether a request
-// has been imported here, and how it went, without STMS.
+// server's own system, and the worst return code among the returned steps for
+// each request.
 //
 //	SAP(action="system", params={"type": "import_status", "transport": "TR-EXAMPLE"})
 //	SAP(action="system", params={"type": "import_status", "transport": ["TR-A", "TR-B"], "since": "20260101"})

@@ -2,6 +2,7 @@ package saprfc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -19,7 +20,7 @@ func (f fakeExports) Get(string) any                     { return nil }
 func (f fakeExports) Table(name string) []map[string]any { return f.tables[name] }
 
 // fakeTPALOG answers RFC_READ_TABLE on TPALOG with rows given as
-// "TRKORR|TRCLI|TRSTEP|RETCODE|TRTIME", and records what it was asked.
+// "TRKORR|TRCLI|TRSTEP|RETCODE|TRTIME|TARSYSTEM", and records what it was asked.
 type fakeTPALOG struct {
 	rows  []string
 	calls []string
@@ -66,7 +67,7 @@ func TestImportLogs_StepsByRequestOldestFirst(t *testing.T) {
 	if strings.Join(steps, "") != "LIG" || logs[0].MaxRC != "0004" {
 		t.Errorf("XYZK900001 = %+v, want steps L, I, G and rc 0004", logs[0])
 	}
-	// Not imported here: an empty list, not a missing one.
+	// No visible records: an empty list, not a missing one.
 	if logs[1].Steps == nil || len(logs[1].Steps) != 0 || logs[1].MaxRC != "" {
 		t.Errorf("XYZK900002 = %+v, want no steps", logs[1])
 	}
@@ -86,6 +87,35 @@ func TestImportLogs_StepsSinceAGivenTime(t *testing.T) {
 		if len(logs[0].Steps) != 2 || logs[0].MaxRC != "0008" {
 			t.Errorf("since %s: %+v, want the two steps of the 2nd and rc 0008", since, logs[0])
 		}
+	}
+}
+
+func TestImportLogs_ClassifiesStepsInJSON(t *testing.T) {
+	f := &fakeTPALOG{rows: []string{
+		"TR-EXAMPLE|100|F|0004|20260102100004|QAS.200",
+		"TR-EXAMPLE|100|E|0000|20260102100001|QAS.200",
+		"TR-EXAMPLE|100|e|0008|20260102100002|QAS.200",
+		"TR-EXAMPLE|100|f|0000|20260102100003|QAS.200",
+		"TR-EXAMPLE|100| |0000|20260102100005|QAS.200",
+		"TR-EXAMPLE|100|E|0012|20260101100000|QAS.200",
+	}}
+	logs, err := importLogs(context.Background(), f.call, []string{"TR-EXAMPLE", "TR-EMPTY"}, "20260102100001")
+	if err != nil {
+		t.Fatalf("importLogs: %v", err)
+	}
+	got, err := json.Marshal(logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"request":"TR-EXAMPLE","steps":[` +
+		`{"client":"100","step":"E","stepKind":"EXPORT","retcode":"0000","time":"20260102100001","target":"QAS.200"},` +
+		`{"client":"100","step":"e","stepKind":"EXPORT","retcode":"0008","time":"20260102100002","target":"QAS.200"},` +
+		`{"client":"100","step":"f","stepKind":"EXPORT","retcode":"0000","time":"20260102100003","target":"QAS.200"},` +
+		`{"client":"100","step":"F","stepKind":"UNCLASSIFIED","retcode":"0004","time":"20260102100004","target":"QAS.200"},` +
+		`{"client":"100","step":"","stepKind":"EMPTY","retcode":"0000","time":"20260102100005","target":"QAS.200"}` +
+		`],"maxRc":"0008"},{"request":"TR-EMPTY","steps":[]}]`
+	if string(got) != want {
+		t.Errorf("import log JSON = %s, want %s", got, want)
 	}
 }
 
