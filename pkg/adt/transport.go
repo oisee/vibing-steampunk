@@ -633,64 +633,60 @@ func (c *Client) GetTransport(ctx context.Context, number string) (*TransportDet
 		return nil, fmt.Errorf("getting transport %s: %w", number, err)
 	}
 
-	return parseTransportDetail(resp.Body)
+	return parseTransportDetail(resp.Body, number)
 }
 
-func parseTransportDetail(data []byte) (*TransportDetails, error) {
-	// Strip namespace prefixes
-	xmlStr := string(data)
-	xmlStr = strings.ReplaceAll(xmlStr, "tm:", "")
+type transportDetailMismatch struct {
+	requested string
+	returned  string
+}
 
-	type abapObject struct {
-		PgmID    string `xml:"pgmid,attr"`
-		Type     string `xml:"type,attr"`
-		Name     string `xml:"name,attr"`
-		WBType   string `xml:"wbtype,attr"`
-		ObjInfo  string `xml:"obj_info,attr"`
-		Position string `xml:"position,attr"`
-	}
-	type task struct {
-		Number      string       `xml:"number,attr"`
-		Parent      string       `xml:"parent,attr"`
-		Owner       string       `xml:"owner,attr"`
-		Desc        string       `xml:"desc,attr"`
-		Type        string       `xml:"type,attr"`
-		Status      string       `xml:"status,attr"`
-		StatusText  string       `xml:"status_text,attr"`
-		LastChanged string       `xml:"lastchanged_timestamp,attr"`
-		Objects     []abapObject `xml:"abap_object"`
-	}
-	type request struct {
-		Number      string       `xml:"number,attr"`
-		Owner       string       `xml:"owner,attr"`
-		Desc        string       `xml:"desc,attr"`
-		Type        string       `xml:"type,attr"`
-		Status      string       `xml:"status,attr"`
-		StatusText  string       `xml:"status_text,attr"`
-		Target      string       `xml:"target,attr"`
-		TargetDesc  string       `xml:"target_desc,attr"`
-		Client      string       `xml:"source_client,attr"`
-		LastChanged string       `xml:"lastchanged_timestamp,attr"`
-		Objects     []abapObject `xml:"abap_object"`
-		AllObjects  struct {
-			Objects []abapObject `xml:"abap_object"`
-		} `xml:"all_objects"`
-		Tasks []task `xml:"task"`
-	}
-	type root struct {
-		Request *request `xml:"request"`
-	}
+func (e *transportDetailMismatch) Error() string {
+	return fmt.Sprintf("transport detail response for %s contained request %s", e.requested, e.returned)
+}
 
-	var resp root
-	if err := xml.Unmarshal([]byte(xmlStr), &resp); err != nil {
+func parseTransportDetail(data []byte, number string) (*TransportDetails, error) {
+	var root ctsNode
+	if err := xml.Unmarshal(data, &root); err != nil {
 		return nil, fmt.Errorf("parsing transport: %w", err)
 	}
 
-	if resp.Request == nil {
-		return nil, fmt.Errorf("transport not found in response")
+	var nested []ctsRequest
+	var directNumber string
+	directCount := 0
+	organizerTree := false
+	for _, child := range root.Nodes {
+		switch strings.ToLower(child.XMLName.Local) {
+		case "request":
+			directCount++
+			directNumber = child.attr("number")
+			if strings.EqualFold(directNumber, number) {
+				return transportDetails(newCTSRequest(child, ctsScope{})), nil
+			}
+			continue
+		case "workbench", "customizing", "target", "modifiable", "released":
+			organizerTree = true
+		}
+		collectCTSRequests(child, ctsScope{}, &nested)
 	}
 
-	req := resp.Request
+	for _, req := range nested {
+		if strings.EqualFold(req.Number, number) {
+			req.fillFromStructure()
+			return transportDetails(req), nil
+		}
+	}
+
+	if organizerTree || len(nested) > 0 {
+		return nil, fmt.Errorf("transport organizer tree did not contain transport request %s", number)
+	}
+	if directCount == 1 && directNumber != "" {
+		return nil, &transportDetailMismatch{requested: number, returned: directNumber}
+	}
+	return nil, fmt.Errorf("transport %s not found in response", number)
+}
+
+func transportDetails(req ctsRequest) *TransportDetails {
 	t := &TransportDetails{
 		TransportSummary: TransportSummary{
 			Number:      req.Number,
@@ -706,37 +702,14 @@ func parseTransportDetail(data []byte) (*TransportDetails, error) {
 		},
 	}
 
-	// Convert objects
-	objects := req.Objects
-	if len(req.AllObjects.Objects) > 0 {
-		objects = req.AllObjects.Objects
+	if len(req.AllObjects) > 0 {
+		t.Objects = transportObjects(req.AllObjects)
+		t.RequestObjects = transportObjects(req.Objects)
+	} else {
+		t.Objects = transportObjects(req.Objects)
 	}
-	for _, obj := range objects {
-		pos := 0
-		if obj.Position != "" {
-			fmt.Sscanf(obj.Position, "%d", &pos)
-		}
-		t.Objects = append(t.Objects, TransportObjectV2{
-			PgmID:    obj.PgmID,
-			Type:     obj.Type,
-			Name:     obj.Name,
-			WBType:   obj.WBType,
-			Info:     obj.ObjInfo,
-			Position: pos,
-		})
-	}
-
-	if len(req.AllObjects.Objects) > 0 {
-		for _, obj := range req.Objects {
-			t.RequestObjects = append(t.RequestObjects, TransportObjectV2{
-				PgmID: obj.PgmID, Type: obj.Type, Name: obj.Name, WBType: obj.WBType, Info: obj.ObjInfo,
-			})
-		}
-	}
-
-	// Convert tasks
 	for _, task := range req.Tasks {
-		tt := TransportTaskV2{
+		t.Tasks = append(t.Tasks, TransportTaskV2{
 			Number:      task.Number,
 			Parent:      task.Parent,
 			Owner:       task.Owner,
@@ -744,25 +717,30 @@ func parseTransportDetail(data []byte) (*TransportDetails, error) {
 			Type:        task.Type,
 			Status:      task.Status,
 			StatusText:  task.StatusText,
-		}
-		for _, obj := range task.Objects {
-			pos := 0
-			if obj.Position != "" {
-				fmt.Sscanf(obj.Position, "%d", &pos)
-			}
-			tt.Objects = append(tt.Objects, TransportObjectV2{
-				PgmID:    obj.PgmID,
-				Type:     obj.Type,
-				Name:     obj.Name,
-				WBType:   obj.WBType,
-				Info:     obj.ObjInfo,
-				Position: pos,
-			})
-		}
-		t.Tasks = append(t.Tasks, tt)
+			Objects:     transportObjects(task.Objects),
+		})
 	}
 
-	return t, nil
+	return t
+}
+
+func transportObjects(objects []ctsObject) []TransportObjectV2 {
+	var out []TransportObjectV2
+	for _, obj := range objects {
+		pos := 0
+		if obj.Position != "" {
+			fmt.Sscanf(obj.Position, "%d", &pos)
+		}
+		out = append(out, TransportObjectV2{
+			PgmID:    obj.PgmID,
+			Type:     obj.Type,
+			Name:     obj.Name,
+			WBType:   obj.WBType,
+			Info:     obj.Info,
+			Position: pos,
+		})
+	}
+	return out
 }
 
 // CreateTransportV2 creates a new transport request with options

@@ -89,8 +89,9 @@ type ctsRequest struct {
 	Project   string
 	ProjectID string
 
-	Tasks   []ctsRequest
-	Objects []ctsObject
+	Tasks      []ctsRequest
+	Objects    []ctsObject
+	AllObjects []ctsObject // aggregate object list from tm:all_objects
 }
 
 // ctsScope carries the levels a request was nested in down the walk.
@@ -189,7 +190,11 @@ func newCTSRequest(n ctsNode, sc ctsScope) ctsRequest {
 				case "task":
 					r.Tasks = append(r.Tasks, newCTSRequest(g, sc))
 				case "abap_object":
-					r.Objects = append(r.Objects, newCTSObject(g))
+					if strings.EqualFold(c.XMLName.Local, "all_objects") && strings.EqualFold(n.XMLName.Local, "request") {
+						r.AllObjects = append(r.AllObjects, newCTSObject(g))
+					} else {
+						r.Objects = append(r.Objects, newCTSObject(g))
+					}
 				}
 			}
 		}
