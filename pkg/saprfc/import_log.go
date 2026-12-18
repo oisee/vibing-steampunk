@@ -12,24 +12,26 @@ import (
 
 // TPALOG is the system's own record of what tp did with a request there: one
 // row per step (import, activation, main import, generation, ...) and client,
-// with the step's return code and time. It answers "has this request been
-// imported here, and how did it go" without STMS, and it changes nothing.
+// with the step's return code and time. Reading it provides evidence of tp
+// activity without STMS and changes nothing.
 
 // ImportStep is one tp step, as TPALOG records it. Time is TRTIME, a UTC
 // time stamp (YYYYMMDDhhmmss). Target is TARSYSTEM, the system (or
 // SID.client) the step ran for; in the source system TPALOG also holds the
-// export-side steps (E, e, f), so a step is not by itself an import.
+// export-side steps. Step keeps the case of TRSTEP. StepKind is EXPORT for
+// E, e and f, EMPTY for a blank code, and UNCLASSIFIED for any other code.
 type ImportStep struct {
-	Client  string `json:"client"`
-	Step    string `json:"step"`
-	RetCode string `json:"retcode"`
-	Time    string `json:"time"`
-	Target  string `json:"target,omitempty"`
+	Client   string `json:"client"`
+	Step     string `json:"step"`
+	StepKind string `json:"stepKind"`
+	RetCode  string `json:"retcode"`
+	Time     string `json:"time"`
+	Target   string `json:"target,omitempty"`
 }
 
 // ImportLog is what TPALOG holds for one request: its tp steps, oldest first,
-// and the worst return code among them. No steps means tp has not touched the
-// request in this system.
+// and the worst return code among the returned steps. An empty steps list
+// means the read returned no rows for the request in the requested time range.
 type ImportLog struct {
 	Request string       `json:"request"`
 	Steps   []ImportStep `json:"steps"`
@@ -101,8 +103,22 @@ func importLogs(ctx context.Context, call callFn, requests []string, since strin
 	}
 	byReq := map[string][]ImportStep{}
 	for _, row := range rows {
-		byReq[row["TRKORR"]] = append(byReq[row["TRKORR"]],
-			ImportStep{Client: row["TRCLI"], Step: row["TRSTEP"], RetCode: row["RETCODE"], Time: row["TRTIME"], Target: row["TARSYSTEM"]})
+		step := row["TRSTEP"]
+		kind := "UNCLASSIFIED"
+		switch step {
+		case "E", "e", "f":
+			kind = "EXPORT"
+		case "":
+			kind = "EMPTY"
+		}
+		byReq[row["TRKORR"]] = append(byReq[row["TRKORR"]], ImportStep{
+			Client:   row["TRCLI"],
+			Step:     step,
+			StepKind: kind,
+			RetCode:  row["RETCODE"],
+			Time:     row["TRTIME"],
+			Target:   row["TARSYSTEM"],
+		})
 	}
 
 	out := make([]ImportLog, 0, len(reqs))
