@@ -2,6 +2,7 @@ package adt
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -340,11 +341,9 @@ func removeRecordedTwice(ctx context.Context, bridge organizerBridge, task strin
 // a request goes, found nothing. The request is then read under its own number.
 func (c *Client) transportTree(ctx context.Context, number string) (*TransportDetails, error) {
 	details, err := c.GetTransport(ctx, number)
-	if err != nil {
-		return nil, err
+	var mismatch *transportDetailMismatch
+	if errors.As(err, &mismatch) {
+		return c.GetTransport(ctx, mismatch.returned)
 	}
-	if details.Number != "" && !strings.EqualFold(details.Number, strings.TrimSpace(number)) {
-		return c.GetTransport(ctx, details.Number)
-	}
-	return details, nil
+	return details, err
 }
