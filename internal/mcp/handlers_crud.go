@@ -56,6 +56,19 @@ func (s *Server) routeCRUDAction(ctx context.Context, action, objectType, object
 			return s.callHandler(ctx, s.handleCreateDataElement, withName(params, objectName))
 		case "STRUCT", "APPEND":
 			return s.callHandler(ctx, s.handleCreateStructure, withName(params, objectName))
+		default:
+			// create <TYPE> <NAME>, as read, edit and delete take it (#357).
+			// It goes through handleCreateObject, the same handler as create
+			// OBJECT, so every gate CreateObject applies (read-only, allowed
+			// packages, transports) applies to the resolved object too. A
+			// type with no entry here falls through to the other routes.
+			args, ok, errText := createByNameArgs(objectType, objectName, params)
+			if errText != "" {
+				return newToolResultError(errText), true, nil
+			}
+			if ok {
+				return s.callHandler(ctx, s.handleCreateObject, args)
+			}
 		}
 	}
 
@@ -670,6 +683,69 @@ var deleteNameTypes = []string{
 
 // deleteNameTypesLine is deleteNameTypes as help prints it.
 var deleteNameTypesLine = strings.Join(deleteNameTypes, ", ")
+
+// createNameTypes maps the short type of create <TYPE> <NAME> to the ADT
+// object type create OBJECT takes in params.object_type. Only types the
+// generic create handler can build are listed. TABL, DEVC, DOMA, DTEL and
+// STRUCT keep their own create routes, which already take the name from the
+// target where they need it.
+var createNameTypes = map[string]adt.CreatableObjectType{
+	"PROG": adt.ObjectTypeProgram,
+	"INCL": adt.ObjectTypeInclude,
+	"CLAS": adt.ObjectTypeClass,
+	"INTF": adt.ObjectTypeInterface,
+	"FUGR": adt.ObjectTypeFunctionGroup,
+	"FUNC": adt.ObjectTypeFunctionMod,
+	"MSAG": adt.ObjectTypeMessageClass,
+	"DDLS": adt.ObjectTypeDDLS,
+	"DDLX": adt.ObjectTypeDDLX,
+	"BDEF": adt.ObjectTypeBDEF,
+	"SRVD": adt.ObjectTypeSRVD,
+	"SRVB": adt.ObjectTypeSRVB,
+}
+
+// createNameTypesLine is createNameTypes' keys as help prints them, in a
+// fixed order.
+var createNameTypesLine = "PROG, INCL, CLAS, INTF, FUGR, FUNC, MSAG, DDLS, DDLX, BDEF, SRVD, SRVB"
+
+// createByNameArgs turns create <TYPE> <NAME> into the params create OBJECT
+// takes. ok is false when objectType is not a create-by-name type, so the
+// caller falls through to its other routes. errText is set when the type is
+// one but the call cannot go ahead.
+//
+// The target's type decides params.object_type, so "CLAS X" can only ever
+// create a class. A name already in params wins over the one in the target,
+// as withName does for the other routes. "package" and "parent" are taken
+// as aliases of package_name and parent_name, the spelling the DOMA, DTEL and
+// STRUCT create routes use.
+func createByNameArgs(objectType, objectName string, params map[string]any) (args map[string]any, ok bool, errText string) {
+	adtType, known := createNameTypes[objectType]
+	if !known || objectName == "" {
+		return nil, false, ""
+	}
+	// Same rule as delete by name: one object name, nothing that could
+	// address something else once it reaches a URL.
+	if !validDeleteName(objectName) {
+		return nil, false, fmt.Sprintf("invalid object name %q for create %s", objectName, objectType)
+	}
+
+	args = copyParams(params)
+	args["object_type"] = string(adtType)
+	if getStringParam(args, "name") == "" {
+		args["name"] = objectName
+	}
+	if getStringParam(args, "package_name") == "" {
+		if p := getStringParam(args, "package"); p != "" {
+			args["package_name"] = p
+		}
+	}
+	if getStringParam(args, "parent_name") == "" {
+		if p := getStringParam(args, "parent"); p != "" {
+			args["parent_name"] = p
+		}
+	}
+	return args, true, ""
+}
 
 // deletableByName reports whether delete <TYPE> <NAME> knows objectType.
 func deletableByName(objectType string) bool {

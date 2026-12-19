@@ -47,6 +47,7 @@ func helpText(name string) string {
 		panic("help topic file missing: " + err.Error())
 	}
 	text := strings.TrimSuffix(string(raw), "\n")
+	text = strings.ReplaceAll(text, "{{createNameTypesLine}}", createNameTypesLine)
 	return strings.ReplaceAll(text, "{{deleteNameTypesLine}}", deleteNameTypesLine)
 }
 
