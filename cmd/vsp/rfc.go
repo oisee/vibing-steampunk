@@ -555,10 +555,9 @@ func rfcDestinationFor(cmd *cobra.Command) (saprfc.Params, error) {
 	}
 	in.HostFlag, _ = cmd.Flags().GetString("rfc-host")
 	in.SAProuterFlag, _ = cmd.Flags().GetString("saprouter")
-	// SAP_SAPROUTER stands in for the flag, as SAP_USER does for --rfc-user.
-	if in.SAProuterFlag == "" {
-		in.SAProuterFlag = os.Getenv("SAP_SAPROUTER")
-	}
+	// SAP_SAPROUTER sits between the flag and .vsp.json; unlike the flag it may
+	// carry a route password (/W/), as the environment holds SAP_PASSWORD too.
+	in.SAProuterEnv = os.Getenv("SAP_SAPROUTER")
 	in.SysnrFlag, _ = cmd.Flags().GetString("sysnr")
 	in.PortFlag, _ = cmd.Flags().GetInt("port")
 	in.UserFlag, _ = cmd.Flags().GetString("rfc-user")
@@ -604,8 +603,8 @@ func readAllStdin() ([]byte, error) {
 }
 
 func init() {
-	rfcCmd.PersistentFlags().String("rfc-host", "", "RFC gateway host (default: host from the system URL); a SAProuter route /H/router/H/host is accepted")
-	rfcCmd.PersistentFlags().String("saprouter", "", "SAProuter route to the system, e.g. /H/router/H/ (default: SAP_SAPROUTER, then saprouter in .vsp.json)")
+	rfcCmd.PersistentFlags().String("rfc-host", "", "RFC gateway host (default: host from the system URL); a SAProuter route /H/router/H/host is accepted, without a /W/ password")
+	rfcCmd.PersistentFlags().String("saprouter", "", "SAProuter route to the system, e.g. /H/router/H/ (default: SAP_SAPROUTER, then saprouter in .vsp.json); a route password (/W/) only in .vsp.json or SAP_SAPROUTER")
 	rfcCmd.PersistentFlags().String("sysnr", "", "SAP system number, 00..99 (default: derived from the URL port)")
 	rfcCmd.PersistentFlags().Int("port", 0, "RFC gateway port (default: 3300 + system number)")
 	rfcCmd.PersistentFlags().String("rfc-user", "", "RFC logon user (default: rfc_user / SAP_USER / the system's user)")

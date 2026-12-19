@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -76,7 +77,11 @@ type Input struct {
 	RFCPassword string
 	SAProuter   string
 
-	// Per-command overrides (flags).
+	// SAProuterEnv is SAP_SAPROUTER: below the flag, above .vsp.json.
+	SAProuterEnv string
+
+	// Per-command overrides (flags). They are command-line arguments, so they
+	// never carry a route password (/W/): the process list would show it.
 	HostFlag      string
 	SysnrFlag     string
 	PortFlag      int
@@ -93,6 +98,22 @@ type Input struct {
 
 // Resolve turns an Input into RFC destination parameters.
 func Resolve(in Input) (Params, error) {
+	// A route is checked where it came from: a command-line flag may not carry
+	// a password, .vsp.json and SAP_SAPROUTER may (like other passwords there).
+	for _, r := range []struct {
+		value, source string
+		password      bool
+	}{
+		{in.HostFlag, "--rfc-host", false},
+		{in.SAProuterFlag, "--saprouter", false},
+		{in.SAProuterEnv, "SAP_SAPROUTER", true},
+		{in.RFCHost, "rfc_host", true},
+		{in.SAProuter, "saprouter", true},
+	} {
+		if err := checkRoute(r.value, r.source, r.password); err != nil {
+			return Params{}, err
+		}
+	}
 	host := firstNonEmpty(in.HostFlag, in.RFCHost)
 	sysnr := firstNonEmpty(in.SysnrFlag, in.RFCSysnr)
 
@@ -100,14 +121,14 @@ func Resolve(in Input) (Params, error) {
 	// ("/H/router/H/host"). It may come whole in rfc_host, or as saprouter
 	// beside a plain rfc_host; either way the route prefix goes to the
 	// transport and only the last hop's host is dialled through it.
-	router := firstNonEmpty(in.SAProuterFlag, in.SAProuter)
+	router := firstNonEmpty(in.SAProuterFlag, in.SAProuterEnv, in.SAProuter)
 	routedHost, routedPort, hostRouter, err := splitRoute(host)
 	if err != nil {
 		return Params{}, err
 	}
 	if hostRouter != "" {
 		if router != "" && normalizeRouter(router) != hostRouter {
-			return Params{}, fmt.Errorf("rfc_host carries the route %q and saprouter names %q; give the route once", hostRouter, router)
+			return Params{}, fmt.Errorf("rfc_host carries the route %q and saprouter names %q; give the route once", RedactRoute(hostRouter), RedactRoute(router))
 		}
 		host, router = routedHost, hostRouter
 	}
@@ -236,21 +257,62 @@ func openRFC(ctx context.Context, p Params, timeout time.Duration) (*rfc.Client,
 	})
 }
 
+// checkRoute refuses what SAP would refuse only at dial time, and what must not
+// reach a command line: a route's tokens are H, S and W, uppercase as SAP
+// requires ("H, S, and W must be uppercase"); the pre-4.0A password token /P/
+// is not accepted anywhere; a /W/ password only where passwords belong
+// (.vsp.json, SAP_SAPROUTER), never in a flag. The route itself is never quoted
+// in the error: it may carry a password.
+func checkRoute(route, source string, allowPassword bool) error {
+	r := strings.TrimSpace(route)
+	if !strings.HasPrefix(r, "/") {
+		return nil // a plain host
+	}
+	parts := strings.Split(r, "/")
+	for i := 1; i < len(parts); i += 2 {
+		token := parts[i]
+		switch {
+		case token == "":
+			if i == len(parts)-1 {
+				return nil // a trailing slash: "/H/router/H/"
+			}
+			return fmt.Errorf("%s: invalid SAProuter route: an empty token", source)
+		case token == "H" || token == "S":
+		case token == "W":
+			if !allowPassword {
+				return fmt.Errorf("%s: a SAProuter route with a password (/W/) is not accepted on the command line, where the process list shows it; put the route in .vsp.json (saprouter or rfc_host) or in SAP_SAPROUTER", source)
+			}
+		case strings.EqualFold(token, "P"):
+			return fmt.Errorf("%s: the route password token /P/ (before SAProuter 4.0A) is not accepted; use /W/ in .vsp.json or SAP_SAPROUTER", source)
+		case strings.EqualFold(token, "H") || strings.EqualFold(token, "S") || strings.EqualFold(token, "W"):
+			return fmt.Errorf("%s: SAProuter route tokens must be uppercase (H, S, W), as SAP requires; found /%s/", source, token)
+		default:
+			return fmt.Errorf("%s: invalid SAProuter route: unknown token /%s/ (expected H, S or W)", source, token)
+		}
+	}
+	return nil
+}
+
+// routePassword matches a route password, for redaction: /W/ up to the next /.
+var routePassword = regexp.MustCompile(`(?i)/W/[^/]*`)
+
+// RedactRoute hides route passwords (/W/...) in a route or host for display:
+// every vsp message that shows a route goes through it.
+func RedactRoute(s string) string {
+	return routePassword.ReplaceAllString(s, "/W/***")
+}
+
 // splitRoute takes an RFC host that may be a SAProuter route
 // ("/H/router/H/host", "/H/router/S/3299/H/host/S/3300") apart: the prefix up to
 // and including the last /H/ is the route through the routers, what follows is
 // the gateway host, and a /S/ after it its port. A plain host comes back as it
-// is, with no route. Passwords on route hops (/P/) are refused: a route string
-// ends up in logs and configuration files.
+// is, with no route. The route was checked by checkRoute: tokens are uppercase.
 func splitRoute(host string) (target string, port int, router string, err error) {
 	h := strings.TrimSpace(host)
-	if !strings.HasPrefix(strings.ToUpper(h), "/H/") {
+	if !strings.HasPrefix(h, "/H/") {
 		return h, 0, "", nil
 	}
-	if strings.Contains(strings.ToUpper(h), "/P/") {
-		return "", 0, "", fmt.Errorf("SAProuter route with a password (/P/) is not accepted in rfc_host; use a route without it")
-	}
-	i := strings.LastIndex(strings.ToUpper(h), "/H/")
+	i := strings.LastIndex(h, "/H/")
 	if i == 0 {
 		// "/H/host" alone: a route with no router in it is just the host.
 		return splitHostPort(h[3:])
@@ -268,14 +330,13 @@ func splitHostPort(s string) (string, int, string, error) {
 }
 
 func splitHostPortErr(s string) (string, int, error) {
-	upper := strings.ToUpper(s)
-	j := strings.Index(upper, "/S/")
+	j := strings.Index(s, "/S/")
 	if j < 0 {
 		return s, 0, nil
 	}
 	p, err := strconv.Atoi(s[j+3:])
 	if err != nil || p <= 0 || p > 65535 {
-		return "", 0, fmt.Errorf("invalid port %q in SAProuter route", s[j+3:])
+		return "", 0, fmt.Errorf("invalid port %q in SAProuter route", RedactRoute(s[j+3:]))
 	}
 	return s[:j], p, nil
 }
@@ -287,7 +348,7 @@ func normalizeRouter(r string) string {
 	if r == "" {
 		return ""
 	}
-	if !strings.HasSuffix(strings.ToUpper(r), "/H/") {
+	if !strings.HasSuffix(r, "/H/") {
 		r = strings.TrimSuffix(r, "/") + "/H/"
 	}
 	return r

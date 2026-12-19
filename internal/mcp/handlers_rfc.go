@@ -353,7 +353,7 @@ func (s *Server) rfcDestination(params map[string]any) (saprfc.Params, error) {
 	// SAP_SAPROUTER belongs to the system SAP_URL names, like SAP_USER: another
 	// server must not dial through this one's router.
 	if sameSystem(os.Getenv("SAP_URL"), os.Getenv("SAP_CLIENT"), s.config.BaseURL, s.config.Client) {
-		in.SAProuterFlag = os.Getenv("SAP_SAPROUTER")
+		in.SAProuterEnv = os.Getenv("SAP_SAPROUTER")
 	}
 	// Per-system RFC settings of this server's own .vsp.json system. Taking the
 	// default system's instead sent every other server to the default system's
@@ -446,7 +446,7 @@ func checkRFCOverride(in saprfc.Input) error {
 	return fmt.Errorf("rfc destination override %s/%s port %d is blocked: it differs from this server's own gateway %s/%s port %d, "+
 		"and the configured RFC credentials are not sent to another destination "+
 		"(configure that system in .vsp.json and use a server connected to it)",
-		wantHost, wantSysnr, wantPort, ownHost, ownSysnr, ownPort)
+		saprfc.RedactRoute(wantHost), wantSysnr, wantPort, saprfc.RedactRoute(ownHost), ownSysnr, ownPort)
 }
 
 func firstNonEmptyStr(vals ...string) string {
