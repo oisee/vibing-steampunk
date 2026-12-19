@@ -1,5 +1,10 @@
 SAP(action="create") - Create new objects
 
+By type and name:
+  SAP(action="create", target="CLAS ZCL_NEW", params={"description": "New class", "package_name": "$TMP"})
+  SAP(action="create", target="FUNC ZVSP_DEMO_FM", params={"parent_name": "ZVSP_DEMO", "description": "Demo", "package": "$TMP"})
+  Types: {{createNameTypesLine}}   ("package" and "parent" also work for package_name and parent_name)
+
 Create object:
   SAP(action="create", target="OBJECT", params={"object_type": "CLAS/OC", "name": "ZCL_NEW", "description": "New class", "package_name": "$TMP"})
   SAP(action="create", target="OBJECT", params={"object_type": "FUGR/F", "name": "ZVSP_DEMO", "description": "Demo group", "package_name": "$TMP"})
