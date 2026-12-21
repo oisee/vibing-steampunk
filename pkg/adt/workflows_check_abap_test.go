@@ -219,8 +219,9 @@ func TestCheckABAPChecksInATemporaryProgramAndRemovesIt(t *testing.T) {
 		t.Fatalf("CheckABAP: %v", err)
 	}
 	// Create, check, delete — and nothing else: no source PUT, no
-	// activation, no unit test run.
-	if got, want := srv.sequence(), "create,checkrun,lock,delete"; got != want {
+	// activation, no unit test run. The UNLOCK after the DELETE releases the
+	// ENQUEUE that the DELETE leaves.
+	if got, want := srv.sequence(), "create,checkrun,lock,delete,unlock"; got != want {
 		t.Fatalf("requests = %s, want %s", got, want)
 	}
 	// The check saw the snippet inside the very wrapper ExecuteABAP uses.
@@ -241,7 +242,7 @@ func TestCheckABAPRemovesTheProgramWhenTheCheckFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("a failed check run was reported as a check")
 	}
-	if got, want := srv.sequence(), "create,checkrun,lock,delete"; got != want {
+	if got, want := srv.sequence(), "create,checkrun,lock,delete,unlock"; got != want {
 		t.Fatalf("requests = %s, want %s: the temporary program must go even when the check fails", got, want)
 	}
 	if result == nil || !result.CleanedUp {
@@ -257,7 +258,7 @@ func TestCheckABAPRemovesTheProgramAfterCancellation(t *testing.T) {
 	if ctx.Err() == nil {
 		t.Fatal("test setup did not cancel the context during the check")
 	}
-	if !strings.HasSuffix(srv.sequence(), "lock,delete") || result == nil || !result.CleanedUp {
+	if !strings.HasSuffix(srv.sequence(), "lock,delete,unlock") || result == nil || !result.CleanedUp {
 		t.Fatalf("requests = %s, result = %+v: cleanup must outlive the caller's cancellation", srv.sequence(), result)
 	}
 }
@@ -436,7 +437,7 @@ func TestCheckABAPRefusesANotProcessedRun(t *testing.T) {
 	if result == nil || result.OK || !result.CleanedUp {
 		t.Fatalf("result = %+v, want not OK and cleaned up", result)
 	}
-	if got, want := srv.sequence(), "create,checkrun,lock,delete"; got != want {
+	if got, want := srv.sequence(), "create,checkrun,lock,delete,unlock"; got != want {
 		t.Fatalf("requests = %s, want %s", got, want)
 	}
 }
