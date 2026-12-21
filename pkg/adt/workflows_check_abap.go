@@ -41,8 +41,9 @@ type CheckABAPResult struct {
 	Findings []CheckABAPFinding `json:"findings"`
 	// ProgramName is the temporary program the snippet was checked in.
 	ProgramName string `json:"programName"`
-	// CleanedUp means the DELETE of the temporary program succeeded. It is
-	// false, with Warnings saying why, when the program may still be in $TMP.
+	// CleanedUp means the DELETE of the temporary program succeeded and the
+	// lock taken for it was released. It is false, with Warnings saying why,
+	// when the program may still be in $TMP or still locked.
 	CleanedUp bool     `json:"cleanedUp"`
 	Warnings  []string `json:"warnings,omitempty"`
 }

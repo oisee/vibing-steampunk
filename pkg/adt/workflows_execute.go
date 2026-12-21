@@ -372,25 +372,35 @@ func (c *Client) ExecuteABAP(ctx context.Context, code string, opts *ExecuteABAP
 }
 
 // deleteTemporaryProgram removes a program a workflow created for itself, and
-// returns what went wrong; no warnings means the DELETE succeeded.
+// returns what went wrong; no warnings means the DELETE succeeded and the
+// lock taken for it was released.
 //
 // DELETE is attempted once. A failed request is an unknown result, not
 // permission to retry a potentially completed mutation, and a successful one
 // is not followed by a read to verify the object is gone.
 //
+// A successful DELETE is followed by an UNLOCK, as in deleteGated: the DELETE
+// consumes the handle but not the ENQUEUE behind it. Without the UNLOCK the
+// lock outlives the program in SM12, held by the user's own session, and a
+// later create of the same name fails with "is currently editing".
+//
 // Every warning names the program, because a warning means it may still be in
-// $TMP and the name is what the user needs to find and delete it.
+// $TMP or locked, and the name is what the user needs to find it.
 func (c *Client) deleteTemporaryProgram(ctx context.Context, objectURL, programName string) []string {
 	lock, err := c.LockObject(ctx, objectURL, "MODIFY")
 	if err != nil {
 		return []string{fmt.Sprintf("could not lock the temporary program for cleanup, so %s is still in $TMP: %v", programName, err)}
 	}
-	if err := c.DeleteObject(ctx, objectURL, lock.LockHandle, ""); err != nil {
+	lockGone, err := c.deleteObject(ctx, objectURL, lock.LockHandle, "")
+	if err != nil {
 		warnings := []string{fmt.Sprintf("temporary-program DELETE outcome is unknown and was not retried, so %s may still be in $TMP: %v", programName, err)}
 		if unlockErr := c.releaseLockAfterFailure(ctx, objectURL, lock.LockHandle); unlockErr != nil {
 			warnings = append(warnings, strandedLockAdvice(objectURL, unlockErr))
 		}
 		return warnings
+	}
+	if unlockErr := c.releaseLockAfterDelete(ctx, objectURL, lock.LockHandle, lockGone); unlockErr != nil {
+		return []string{fmt.Sprintf("%s was deleted, but the lock taken for the DELETE may not have been released: %s", programName, lockAdviceAfterDelete(objectURL, unlockErr))}
 	}
 	return nil
 }
