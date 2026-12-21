@@ -123,6 +123,86 @@ func (s *Server) registerDiagnosticsTools(shouldRegister func(string) bool) {
 		), s.handleGetTrace)
 	}
 
+	if shouldRegister("CreateTraceRequest") {
+		s.mcpServer.AddTool(mcp.NewTool("CreateTraceRequest",
+			mcp.WithDescription("Arm an ABAP runtime trace (SAT) request via ADT. Defaults to aggregate=false (non-aggregated) so GetTrace tool_type='statements' can read the full chronological call tree alongside dbAccesses. Filter by object_name/object_type (e.g. object_type='url' with '/sap/opu/odata/...' or 'functionmodule'/'report'/'transaction') to avoid catching vsp's own ADT calls."),
+			mcp.WithString("object_name",
+				mcp.Description("Target object name (e.g. ZCL_FOO, Z_MY_FM, IW32) or URL prefix when object_type='url' (e.g. /sap/opu/odata/sap/...)"),
+			),
+			mcp.WithString("object_type",
+				mcp.Description("Object filter type: 'any' (default), 'report', 'functionmodule', 'transaction', 'url'"),
+			),
+			mcp.WithString("process_type",
+				mcp.Description("Process filter type: 'any' (default), 'dialog', 'batch', 'rfc', 'http'"),
+			),
+			mcp.WithString("user",
+				mcp.Description("SAP username to trace (defaults to the connected ADT user)"),
+			),
+			mcp.WithString("client",
+				mcp.Description("SAP client number (defaults to the connected ADT client)"),
+			),
+			mcp.WithString("server",
+				mcp.Description("Application server ('null' or omitted = current server, '*' = all servers)"),
+			),
+			mcp.WithString("description",
+				mcp.Description("Trace description label shown in SAT / ListTraces"),
+			),
+			mcp.WithNumber("max_runs",
+				mcp.Description("Maximum executions to record before disarming (default: 1)"),
+			),
+			mcp.WithNumber("expires_minutes",
+				mcp.Description("Minutes until the armed request expires automatically (default: 30)"),
+			),
+			mcp.WithBoolean("aggregate",
+				mcp.Description("Aggregate trace entries into hit list only (default: false — false records full call tree for tool_type='statements')"),
+			),
+			mcp.WithBoolean("db_events",
+				mcp.Description("Record database/OpenSQL events (default: true)"),
+			),
+			mcp.WithBoolean("rfc_tracing",
+				mcp.Description("Record RFC calls (default: true)"),
+			),
+			mcp.WithNumber("max_size_mb",
+				mcp.Description("Maximum trace file size in MB (default: 30)"),
+			),
+			mcp.WithNumber("max_minutes",
+				mcp.Description("Maximum recording duration in minutes (default: 30)"),
+			),
+		), s.handleCreateTraceRequest)
+	}
+
+	if shouldRegister("ListTraceRequests") {
+		s.mcpServer.AddTool(mcp.NewTool("ListTraceRequests",
+			mcp.WithDescription("List currently armed ABAP runtime trace (SAT) requests awaiting execution."),
+			mcp.WithString("user",
+				mcp.Description("Filter by admin username (supports '*' wildcards)"),
+			),
+			mcp.WithBoolean("raw",
+				mcp.Description("Return ADT's Atom XML unparsed, capped at 256 KB"),
+			),
+		), s.handleListTraceRequests)
+	}
+
+	if shouldRegister("DeleteTraceRequest") {
+		s.mcpServer.AddTool(mcp.NewTool("DeleteTraceRequest",
+			mcp.WithDescription("Disarm an armed ABAP runtime trace (SAT) request by ID."),
+			mcp.WithString("request_id",
+				mcp.Required(),
+				mcp.Description("Trace request ID from CreateTraceRequest or ListTraceRequests (or its full ADT URI)"),
+			),
+		), s.handleDeleteTraceRequest)
+	}
+
+	if shouldRegister("DeleteTrace") {
+		s.mcpServer.AddTool(mcp.NewTool("DeleteTrace",
+			mcp.WithDescription("Delete a recorded ABAP runtime trace (SAT) file by ID."),
+			mcp.WithString("trace_id",
+				mcp.Required(),
+				mcp.Description("Trace ID from ListTraces, its ADT path, or an adt:// link"),
+			),
+		), s.handleDeleteTrace)
+	}
+
 	// --- SQL Trace (ST05) ---
 	if shouldRegister("GetSQLTraceState") {
 		s.mcpServer.AddTool(mcp.NewTool("GetSQLTraceState",

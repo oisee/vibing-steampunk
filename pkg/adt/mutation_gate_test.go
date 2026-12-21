@@ -170,3 +170,23 @@ func TestClient_UI5DeleteApp_BlockedUnderAllowedPackages(t *testing.T) {
 		t.Fatal("expected UI5DeleteApp to be blocked under AllowedPackages policy")
 	}
 }
+
+func TestClient_TraceMutations_BlockedUnderAllowedPackages(t *testing.T) {
+	cfg := NewConfig("https://sap.example.com:44300", "user", "pass", WithAllowedPackages("$TMP"))
+	client := NewClientWithTransport(cfg, NewTransportWithClient(cfg, &mockTransportClient{
+		responses: map[string]*http.Response{"discovery": newTestResponse("OK")},
+	}))
+
+	if _, err := client.CreateTraceParameters(context.Background(), DefaultCallTreeTraceParameters("x")); err == nil {
+		t.Fatal("expected CreateTraceParameters to be blocked under AllowedPackages policy")
+	}
+	if _, err := client.CreateTraceRequest(context.Background(), TraceRequestOptions{}); err == nil {
+		t.Fatal("expected CreateTraceRequest to be blocked under AllowedPackages policy")
+	}
+	if err := client.DeleteTraceRequest(context.Background(), "8,20261216104203"); err == nil {
+		t.Fatal("expected DeleteTraceRequest to be blocked under AllowedPackages policy")
+	}
+	if err := client.DeleteTrace(context.Background(), "6B952F02C3D211F1B8A20242AC110011"); err == nil {
+		t.Fatal("expected DeleteTrace to be blocked under AllowedPackages policy")
+	}
+}

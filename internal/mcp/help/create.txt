@@ -48,3 +48,7 @@ Class test include:
 High-level create (with source):
   SAP(action="create", target="PROGRAM", params={"program_name": "ZTEST", "description": "Test", "package_name": "$TMP", "source": "REPORT ztest."})
   SAP(action="create", target="CLASS_WITH_TESTS", params={"class_name": "ZCL_TEST", "description": "Test", "package_name": "$TMP", "class_source": "...", "test_source": "..."})
+
+Profiler trace request (SAT):
+  SAP(action="create", target="TRACE_REQUEST", params={"object_type": "url", "object_name": "/sap/opu/odata/sap/ZDEMO_SRV", "process_type": "http"})
+      Arms a SAT trace request (refused under --read-only or --allowed-packages).
