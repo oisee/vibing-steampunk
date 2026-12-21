@@ -357,10 +357,12 @@ func renderTraceParams(p TraceParams) string {
 	el("allMiscAbapStatements", b(p.MiscStatements))
 	el("withMemoryConsumption", b(p.MemoryConsumption))
 	if p.MaxSizeMB > 0 {
-		el("maxSizeForTraceFile", strconv.Itoa(p.MaxSizeMB))
+		// SAP ADT expects maxSizeForTraceFile in kilobytes (e.g. 30 MB = 30720 KB).
+		el("maxSizeForTraceFile", strconv.Itoa(p.MaxSizeMB*1024))
 	}
 	if p.MaxMinutes > 0 {
-		el("maxTimeForTracing", strconv.Itoa(p.MaxMinutes))
+		// SAP ADT expects maxTimeForTracing in seconds (e.g. 30 min = 1800 s).
+		el("maxTimeForTracing", strconv.Itoa(p.MaxMinutes*60))
 	}
 	if p.Description != "" {
 		el("description", xmlEsc(p.Description))

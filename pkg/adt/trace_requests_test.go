@@ -100,6 +100,12 @@ func TestCreateListDeleteTraceRequest(t *testing.T) {
 	if !strings.Contains(seenParamsXML, `<trc:aggregate value="false"/>`) {
 		t.Errorf("expected aggregate=false in params XML, got:\n%s", seenParamsXML)
 	}
+	if !strings.Contains(seenParamsXML, `<trc:maxSizeForTraceFile value="30720"/>`) {
+		t.Errorf("expected maxSizeForTraceFile in KB (30720 for 30 MB) in params XML, got:\n%s", seenParamsXML)
+	}
+	if !strings.Contains(seenParamsXML, `<trc:maxTimeForTracing value="1800"/>`) {
+		t.Errorf("expected maxTimeForTracing in seconds (1800 for 30 min) in params XML, got:\n%s", seenParamsXML)
+	}
 	if !strings.Contains(seenParamsXML, `value="vsp odata &amp; order"`) {
 		t.Errorf("expected XML-escaped description in params XML, got:\n%s", seenParamsXML)
 	}
