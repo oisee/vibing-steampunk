@@ -385,7 +385,7 @@ func (s *Server) ServeStdio() error {
 // reached the CLI, which printed it and the whole usage text to stderr on
 // every shutdown.
 func (s *Server) serveStdio(ctx context.Context, in io.Reader, out io.Writer) error {
-	err := server.NewStdioServer(s.mcpServer).Listen(ctx, in, out)
+	err := server.NewStdioServer(s.mcpServer).Listen(ctx, in, newDiscoverBridge(out))
 	if stdioShutdown(err) {
 		return nil
 	}
