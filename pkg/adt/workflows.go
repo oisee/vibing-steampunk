@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 )
 
 // --- Workflow Tools ---
@@ -441,6 +442,20 @@ func (c *Client) CreateAndActivateProgram(ctx context.Context, programName strin
 	return result, nil
 }
 
+// maxSourceLineLength is the longest source line ADT accepts.
+const maxSourceLineLength = 255
+
+// longSourceLine returns the number (from 1) and length of the first line of
+// source over maxSourceLineLength, or 0, 0. Trailing blanks do not count.
+func longSourceLine(source string) (line, length int) {
+	for i, text := range strings.Split(source, "\n") {
+		if n := utf8.RuneCountInString(strings.TrimRight(text, " \t\r")); n > maxSourceLineLength {
+			return i + 1, n
+		}
+	}
+	return 0, 0
+}
+
 // CreateClassWithTestsResult represents the result of creating a class with unit tests.
 type CreateClassWithTestsResult struct {
 	Success        bool              `json:"success"`
@@ -481,6 +496,18 @@ func (c *Client) CreateClassWithTests(ctx context.Context, className string, des
 		}
 	}()
 
+	// SAP refuses these on upload, by which time the class would exist.
+	for _, in := range []struct{ name, source string }{
+		{"class_source", classSource},
+		{"test_source", testSource},
+	} {
+		if line, length := longSourceLine(in.source); line > 0 {
+			result.Message = fmt.Sprintf("%s line %d is %d characters long; ABAP allows %d. Nothing was created.",
+				in.name, line, length, maxSourceLineLength)
+			return result, nil
+		}
+	}
+
 	// Step 1: Create the class
 	err := c.CreateObject(ctx, CreateObjectOptions{
 		ObjectType:  ObjectTypeClass,
@@ -500,6 +527,16 @@ func (c *Client) CreateClassWithTests(ctx context.Context, className string, des
 	// UpdateClassInclude — all of which resolve to this class URL) need not
 	// each resolve the package again mid-window (issue #91).
 	ctx = withMutationPackageChecked(ctx, objectURL)
+
+	// From here on the class exists, so a failure has to say so. Deferred
+	// before the lock release so it follows any advice about the lock.
+	defer func() {
+		if !result.Success {
+			result.Message += fmt.Sprintf(" — class %[1]s was created and still exists, so do not create it again. "+
+				`Fix the cause, then write the sources to it with SAP(action="edit", target="CLAS %[1]s", `+
+				`params={"source": <class_source>, "test_source": <test_source>}) (WriteSource)`, className)
+		}
+	}()
 
 	// Step 2: Lock
 	lock, err := c.LockObject(ctx, objectURL, "MODIFY", transport)
