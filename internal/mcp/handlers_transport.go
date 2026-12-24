@@ -355,6 +355,11 @@ func (s *Server) handleCreateTransport(ctx context.Context, request mcp.CallTool
 }
 
 func (s *Server) handleReleaseTransport(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	return s.longCall(ctx, request, "ReleaseTransport", s.releaseTransport)
+}
+
+// releaseTransport is handleReleaseTransport without the call budget (see longCall).
+func (s *Server) releaseTransport(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	transport, ok := request.GetArguments()["transport"].(string)
 	if !ok || transport == "" {
 		return newToolResultError("transport is required"), nil

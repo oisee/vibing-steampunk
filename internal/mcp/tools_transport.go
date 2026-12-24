@@ -67,6 +67,9 @@ func (s *Server) registerTransportTools(shouldRegister func(string) bool) {
 			mcp.WithBoolean("skip_atc",
 				mcp.Description("Skip ATC quality checks (default: false)"),
 			),
+			mcp.WithNumber("timeout",
+				mcp.Description(callTimeoutDescription),
+			),
 		), s.handleReleaseTransport)
 	}
 

@@ -167,6 +167,39 @@ func TestLongCallsHonourTimeoutParam(t *testing.T) {
 	}
 }
 
+// release_transport is a long call: the versioning and the export of a request
+// with thousands of objects outlast the per-request limit.
+func TestReleaseTransportHonoursTimeoutParam(t *testing.T) {
+	s := slowSAP(t, 20*time.Second)
+	s = NewServer(&Config{BaseURL: s.config.BaseURL, Username: "u", Password: "p", Client: "001", Language: "EN",
+		Mode: "hyperfocused", EnableTransports: true})
+	release := func(timeout any) string {
+		t.Helper()
+		res, err := s.handleUniversalTool(context.Background(), newRequest(map[string]any{
+			"action": "system",
+			"params": map[string]any{"type": "release_transport", "transport": "A4HK900001", "timeout": timeout},
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.IsError {
+			t.Fatalf("timeout=%v: want an error, got %q", timeout, resultText(res))
+		}
+		return resultText(res)
+	}
+	start := time.Now()
+	if text := release(0.2); !strings.Contains(text, "ReleaseTransport timed out after 200ms") ||
+		!strings.Contains(text, "may still be running on SAP") {
+		t.Fatalf("got %q", text)
+	}
+	if d := time.Since(start); d > 7*time.Second {
+		t.Fatalf("the call ran %s; its 0.2s budget did not end it", d)
+	}
+	if text := release("soon"); !strings.Contains(text, "timeout must be") {
+		t.Fatalf("got %q", text)
+	}
+}
+
 // A client shutting the stdio session down, by closing stdin or by a signal,
 // is a clean exit.
 func TestServeStdioShutdownIsClean(t *testing.T) {
