@@ -186,38 +186,44 @@ type InstalledComponent struct {
 }
 
 // GetInstalledComponents retrieves list of installed software components.
+//
+// The endpoint serves an Atom feed only and answers any other Accept with 406.
+// Each entry is one component: atom:id is the name, atom:title is
+// "release;support package;support package level;description".
 func (c *Client) GetInstalledComponents(ctx context.Context) ([]InstalledComponent, error) {
 	resp, err := c.transport.Request(ctx, "/sap/bc/adt/system/components", &RequestOptions{
 		Method: http.MethodGet,
-		Accept: "application/xml",
+		Accept: "application/atom+xml;type=feed",
 	})
 	if err != nil {
 		return nil, fmt.Errorf("getting installed components: %w", err)
 	}
 
-	type componentXML struct {
-		Name        string `xml:"name,attr"`
-		Release     string `xml:"release,attr"`
-		SupportPack string `xml:"supportPack,attr"`
-		Description string `xml:"description,attr"`
+	var feed struct {
+		XMLName xml.Name `xml:"feed"`
+		Entries []struct {
+			ID    string `xml:"id"`
+			Title string `xml:"title"`
+		} `xml:"entry"`
 	}
-	type componentsXML struct {
-		XMLName    xml.Name       `xml:"components"`
-		Components []componentXML `xml:"component"`
-	}
-
-	var comps componentsXML
-	if err := xml.Unmarshal(resp.Body, &comps); err != nil {
+	if err := xml.Unmarshal(resp.Body, &feed); err != nil {
 		return nil, fmt.Errorf("parsing components: %w", err)
 	}
 
-	result := make([]InstalledComponent, len(comps.Components))
-	for i, c := range comps.Components {
+	result := make([]InstalledComponent, len(feed.Entries))
+	for i, e := range feed.Entries {
+		parts := strings.SplitN(e.Title, ";", 4)
+		if len(parts) != 4 {
+			return nil, fmt.Errorf("parsing components: unexpected title %q for %s", e.Title, e.ID)
+		}
 		result[i] = InstalledComponent{
-			Name:        c.Name,
-			Release:     c.Release,
-			SupportPack: c.SupportPack,
-			Description: c.Description,
+			Name:        e.ID,
+			Release:     parts[0],
+			Description: parts[3],
+		}
+		// "n/a" means no support package is installed.
+		if parts[1] != "n/a" {
+			result[i].SupportPack = parts[1]
 		}
 	}
 
