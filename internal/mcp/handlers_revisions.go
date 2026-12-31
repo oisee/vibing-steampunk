@@ -38,6 +38,24 @@ func (s *Server) handleGetRevisions(ctx context.Context, request mcp.CallToolReq
 	return mcp.NewToolResultText(string(output)), nil
 }
 
+// readVersion answers SAP(action="read") with a version: the source of that
+// entry of the version history, never the active source in its place.
+func (s *Server) readVersion(ctx context.Context, objectType, name, version string, params map[string]any) (*mcp.CallToolResult, bool, error) {
+	for _, key := range []string{"method", "summary", "include_hash", "if_none_match"} {
+		if _, given := params[key]; given {
+			return newToolResultError(fmt.Sprintf("version returns the whole old source; it cannot be combined with %s", key)), true, nil
+		}
+	}
+	source, err := s.adtClient.GetVersionSource(ctx, objectType, name, version, &adt.GetSourceOptions{
+		Include: getStringParam(params, "include"),
+		Parent:  getStringParam(params, "parent"),
+	})
+	if err != nil {
+		return newToolResultError(err.Error()), true, nil
+	}
+	return mcp.NewToolResultText(source), true, nil
+}
+
 func (s *Server) handleGetRevisionSource(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	versionURI, ok := request.GetArguments()["version_uri"].(string)
 	if !ok || versionURI == "" {

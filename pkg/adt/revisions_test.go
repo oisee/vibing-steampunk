@@ -2,6 +2,7 @@ package adt
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -331,5 +332,30 @@ func TestClient_GetRevisionSource_EmptyURI(t *testing.T) {
 	_, err := client.GetRevisionSource(context.Background(), "")
 	if err == nil {
 		t.Error("Expected error for empty URI")
+	}
+}
+
+func TestGetVersionSource(t *testing.T) {
+	const base = "/sap/bc/adt/oo/classes/ZCL_DEMO/includes/testclasses/versions"
+	client := newStubbedClient(t, &adtRecorder{}, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case base:
+			_, _ = io.WriteString(w, `<feed xmlns="http://www.w3.org/2005/Atom">
+<entry><content src="`+base+`/20260102000000/00000/content"/></entry>
+<entry><content src="`+base+`/20260101000000/00009/content"/></entry></feed>`)
+		case base + "/20260101000000/00009/content":
+			_, _ = io.WriteString(w, "* version nine")
+		case base + "/20260102000000/00000/content":
+			_, _ = io.WriteString(w, "* active")
+		}
+	})
+	opts := &GetSourceOptions{Include: "testclasses"}
+	for version, want := range map[string]string{"00009": "* version nine", "9": "* version nine", "00000": "* active", "0": "* active"} {
+		if got, err := client.GetVersionSource(context.Background(), "CLAS", "ZCL_DEMO", version, opts); err != nil || got != want {
+			t.Errorf("version %s: %q, %v; want %q", version, got, err, want)
+		}
+	}
+	if _, err := client.GetVersionSource(context.Background(), "CLAS", "ZCL_DEMO", "00010", opts); err == nil || !strings.Contains(err.Error(), "00000, 00009") {
+		t.Errorf("a missing version must name the ones there are, got %v", err)
 	}
 }

@@ -20,6 +20,9 @@ func (s *Server) routeSourceAction(ctx context.Context, action, objectType, obje
 		// GetSource covers: CLAS, PROG, INTF, FUNC, FUGR, INCL, DDLS, BDEF, SRVD, SRVB, MSAG, VIEW, ENHO
 		switch objectType {
 		case "CLAS", "PROG", "INTF", "FUNC", "FUGR", "INCL", "DDLS", "DDLX", "BDEF", "SRVD", "SRVB", "MSAG", "VIEW", "ENHO":
+			if v, ok := params["version"]; ok && v != nil && v != "" && v != "active" {
+				return s.readVersion(ctx, objectType, objectName, fmt.Sprint(v), params)
+			}
 			args := map[string]any{
 				"object_type": objectType,
 				"name":        objectName,

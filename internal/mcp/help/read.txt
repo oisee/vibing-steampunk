@@ -21,6 +21,8 @@ Read with options:
   SAP(action="read", target="CLAS ZCL_TEST", params={"include": "testclasses"})
   SAP(action="read", target="CLAS ZCL_TEST", params={"method": "GET_DATA"})
   SAP(action="read", target="CLAS ZCL_TEST", params={"include_context": false})
+  SAP(action="read", target="CLAS ZCL_TEST", params={"version": "00009"})
+      one version from the history, by its number (action="revisions" lists them); include works too
 
 Summary instead of the source (saves tokens; same single read, no body, no context):
   SAP(action="read", target="CLAS ZCL_TEST", params={"summary": true})

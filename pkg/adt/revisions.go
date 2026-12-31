@@ -63,6 +63,25 @@ func (c *Client) GetRevisionSource(ctx context.Context, versionURI string) (stri
 	return string(resp.Body), nil
 }
 
+// GetVersionSource retrieves the source of one version by its number in the
+// history, e.g. "00009" or "9".
+func (c *Client) GetVersionSource(ctx context.Context, objectType, name, version string, opts *GetSourceOptions) (string, error) {
+	revisions, err := c.GetRevisions(ctx, objectType, name, opts)
+	if err != nil {
+		return "", err
+	}
+	wanted := strings.TrimLeft(version, "0")
+	known := make([]string, 0, len(revisions))
+	for _, r := range revisions {
+		number := strings.TrimPrefix(extractVersionLabel(r.URI), "v")
+		if strings.TrimLeft(number, "0") == wanted {
+			return c.GetRevisionSource(ctx, r.URI)
+		}
+		known = append(known, number)
+	}
+	return "", fmt.Errorf("%s %s has no version %s (versions: %s)", strings.ToUpper(objectType), strings.ToUpper(name), version, strings.Join(known, ", "))
+}
+
 // CompareVersions compares two versions of an ABAP object and returns a unified diff.
 // version1URI and version2URI are from GetRevisions output.
 // Use "current" as version2URI to compare against the active version.
