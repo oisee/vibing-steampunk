@@ -37,6 +37,9 @@ Code intelligence:
   SAP(action="analyze", params={"type": "get_pretty_printer_settings"})
   SAP(action="analyze", params={"type": "set_pretty_printer_settings", "indentation": true, "style": "upperCase"})
   SAP(action="analyze", params={"type": "inactive_objects"})
+  SAP(action="analyze", params={"type": "rename_symbol", "source_url": "/sap/bc/adt/oo/classes/zcl_test/source/main", "line": 10, "column": 5, "new_name": "read_data"})
+      every place, in every object, a rename of the variable, method, ... at that position must change:
+      {uri, name, type, range}. Works on the saved source and writes nothing; make the edits with action="edit".
   SAP(action="analyze", params={"type": "context", "object_type": "CLAS", "name": "ZCL_TEST"})
 
 Parse ABAP (tokenize + classify statements):

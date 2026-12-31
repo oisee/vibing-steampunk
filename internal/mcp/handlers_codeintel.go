@@ -38,6 +38,8 @@ func (s *Server) routeCodeIntelAction(ctx context.Context, action, objectType, o
 		return s.callHandler(ctx, s.handleGetClassComponents, params)
 	case "inactive_objects":
 		return s.callHandler(ctx, s.handleGetInactiveObjects, params)
+	case "rename_symbol":
+		return s.callHandler(ctx, s.handleRenameSymbol, params)
 	case "abap_help":
 		return s.callHandler(ctx, s.handleGetAbapHelp, params)
 	}
@@ -427,4 +429,19 @@ func (s *Server) handleGetInactiveObjects(ctx context.Context, request mcp.CallT
 	}
 
 	return mcp.NewToolResultText(sb.String()), nil
+}
+
+func (s *Server) handleRenameSymbol(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+	sourceURL, newName := getStringParam(args, "source_url"), getStringParam(args, "new_name")
+	line, hasLine := getFloatParam(args, "line")
+	column, hasColumn := getFloatParam(args, "column")
+	if sourceURL == "" || newName == "" || !hasLine || !hasColumn {
+		return newToolResultError("source_url, line, column and new_name are required"), nil
+	}
+	result, err := s.adtClient.RenameSymbol(ctx, sourceURL, int(line), int(column), newName)
+	if err != nil {
+		return newToolResultError(fmt.Sprintf("RenameSymbol failed: %v", err)), nil
+	}
+	return newToolResultJSON(result), nil
 }
