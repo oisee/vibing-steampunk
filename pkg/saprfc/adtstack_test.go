@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/oisee/vibing-steampunk/pkg/adt"
 )
 
 // countingTransport answers from a table and remembers what was asked, so a
@@ -123,5 +125,23 @@ func TestStackDoesNotRetryARealFailure(t *testing.T) {
 	}
 	if got := transport.count(stackDispatcherPath); got != 0 {
 		t.Fatalf("a refusal must not be retried in another shape, asked %d times", got)
+	}
+}
+
+// A class method's frame names the method include, but its line counts in the
+// class source: printed as include:line it contradicts the breakpoint.
+func TestFormatStackNamesTheSourceALineCountsIn(t *testing.T) {
+	info, err := adt.ParseStackXML([]byte(`<dbg:stack debugCursorStackIndex="2" xmlns:dbg="http://www.sap.com/adt/debugger">` +
+		`<stackEntry programName="ZCL_DEMO======CP" includeName="ZCL_DEMO======CM001" line="11" stackPosition="2" ` +
+		`eventType="METHOD" eventName="SUM_UP" adtcore:uri="/sap/bc/adt/oo/classes/zcl_demo/source/main#start=11,0" xmlns:adtcore="http://www.sap.com/adt/core"/>` +
+		`<stackEntry programName="SAPMSSY0" includeName="1000" line="6" stackPosition="1" eventType="PAI SCREEN" eventName="1000" ` +
+		`adtcore:uri="/sap/bc/adt/vit/wb/object_type/progps/object_name/SAPMSSY0#start=6" xmlns:adtcore="http://www.sap.com/adt/core"/></dbg:stack>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "→ [2] ZCL_DEMO======CP/ZCL_DEMO======CM001 METHOD SUM_UP, line 11 of /sap/bc/adt/oo/classes/zcl_demo/source/main\n" +
+		"  [1] SAPMSSY0/1000:6 PAI SCREEN 1000\n"
+	if got := FormatStack(info); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }

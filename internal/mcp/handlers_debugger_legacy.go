@@ -78,7 +78,7 @@ func (s *Server) handleDebuggerListen(ctx context.Context, request mcp.CallToolR
 	}
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "Attached to %s (%s) over %s.\n\n", who.ID, who.User, sess.route)
-	fmt.Fprintf(&sb, "Stopped in %s %s at %s/%s:%d\n\n", who.Type, who.Name, who.Program, who.Include, who.Line)
+	fmt.Fprintf(&sb, "Stopped in %s %s at line %d of the include %s (program %s)\n\n", who.Type, who.Name, who.Line, who.Include, who.Program)
 	sb.WriteString(saprfc.FormatStack(info))
 	sb.WriteString("\nDebuggerGetVariables reads the locals; DebuggerStep moves; DebuggerDetach releases the debuggee.")
 	return mcp.NewToolResultText(sb.String()), nil
