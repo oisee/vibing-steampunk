@@ -46,6 +46,9 @@ Summary instead of the source (saves tokens; same single read, no body, no conte
 Read metadata:
   SAP(action="read", target="TABL ZTABLE")          - Table definition
   SAP(action="read", target="TABL_CONTENTS ZTABLE") - Table data
+  SAP(action="read", target="TABL_SETTINGS ZTABLE") - Technical settings: data class, size category, buffering, logging
+      buffering.allowed: N no, A allowed but off, X on. buffering.type: P single records, G generic, X whole table
+  SAP(action="read", target="ENQU EZDEMO_LOCK")     - Lock object: tables, lock modes, parameters, ENQUEUE/DEQUEUE modules
   SAP(action="read", target="DEVC $TMP")             - Package info
   SAP(action="read", target="DEVC $ZDEMO", params={"inventory": true})
       - inventory in one call: TADIR objects (type, name, author, created_on), subpackages (TDEVC),
