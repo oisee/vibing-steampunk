@@ -117,6 +117,9 @@ func (s *Server) statefulADTSession() (saprfc.ADTTransport, *adt.Transport, erro
 	if len(s.config.TransportCmd) > 0 {
 		opts = append(opts, adt.WithTransportCmd(s.config.TransportCmd))
 	}
+	if s.config.BearerToken != nil {
+		opts = append(opts, adt.WithBearerToken(s.config.BearerToken))
+	}
 	user, password := s.config.Username, s.config.Password
 	if len(s.config.Cookies) > 0 {
 		opts = append(opts, adt.WithCookies(s.config.Cookies))

@@ -2084,6 +2084,22 @@ interop, and reads the cookies back over its stdout. Only cookies cross.
 ignored, because basic auth would win in the transport and take the automatic
 recovery down with it.
 
+### SAP BTP ABAP Environment: service key
+
+A BTP ABAP system does not accept a password. With the service key from the BTP
+cockpit, vsp signs you in through the browser once at startup, as Eclipse does,
+and renews the token by itself after that.
+
+```bash
+vsp --service-key ./abap-key.json     # or SAP_SERVICE_KEY; no --url needed
+```
+
+The URL comes from the key. The client is the key's, else 100, unless `--client`
+or `SAP_CLIENT` names one. The logon page is also printed to stderr, for a server
+without a browser; open it on the same machine, because the browser returns to
+`localhost`. The token stays in memory. The key holds a client secret: keep it out
+of git. This is a logon of the MCP server; CLI subcommands do not read the key.
+
 ### Transport command: ADT through a helper process
 
 Some systems are reachable only through a program that does the sign-in itself,
@@ -2382,6 +2398,7 @@ SAP_PASSWORD=secret
 | `--sso` | `SAP_SSO` | Browser SSO; re-captures the session when it expires |
 | `--sso-system` | `SAP_SSO_SYSTEM` | Name for the cached session (default: URL host) |
 | `--sso-on-expiry` | `SAP_SSO_ON_EXPIRY` | `window` (default) or `error` when a sign-in is due |
+| `--service-key` | `SAP_SERVICE_KEY` | BTP ABAP Environment service key file: OAuth logon in the browser, renewed by itself |
 | `--transport-cmd` + `--transport-arg` | `SAP_TRANSPORT_CMD` (JSON array) | Helper process that carries every ADT request over stdin/stdout and authenticates itself (see "Transport command") |
 | `--insecure` | `SAP_INSECURE` | Skip TLS verification. CLI subcommands on a `.vsp.json` system (`-s` or `default`) use that system's `insecure` setting instead, for ADT calls and the ZADT_VSP WebSocket alike |
 | `--terminal-id` | `SAP_TERMINAL_ID` | SAP GUI terminal ID for cross-tool debugging |
