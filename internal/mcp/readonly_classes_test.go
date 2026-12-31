@@ -300,6 +300,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP analyze type=class_components":            clsRead,
 	"SAP analyze type=inactive_objects":            clsRead,
 	"SAP analyze type=abap_help":                   clsRead,
+	"SAP analyze type=rename_symbol":               clsRead,
 	"SAP analyze type=syntax_check":                clsRead,
 	"SAP analyze type=execute_abap":                clsExecute,
 	"SAP analyze type=run_class":                   clsExecute,
@@ -644,7 +645,7 @@ func actionCases() []actionCase {
 		an("pretty_print", "PrettyPrint"), an("get_pretty_printer_settings", "GetPrettyPrinterSettings"),
 		an("set_pretty_printer_settings", "SetPrettyPrinterSettings"), an("type_hierarchy", "GetTypeHierarchy"),
 		an("class_components", "GetClassComponents"), an("inactive_objects", "GetInactiveObjects"),
-		an("abap_help", "GetAbapHelp"), an("syntax_check", "SyntaxCheck"), an("execute_abap", "ExecuteABAP"),
+		an("abap_help", "GetAbapHelp"), an("rename_symbol", "GetTypeHierarchy", "new_name", "lv_new"), an("syntax_check", "SyntaxCheck"), an("execute_abap", "ExecuteABAP"),
 		an("run_class", "RunClass"),
 		{Name: "SAP analyze type=check_abap", Action: "analyze", Exact: true, Params: kv("type", "check_abap", "code", "DATA lv TYPE i.")},
 
