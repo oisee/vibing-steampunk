@@ -58,6 +58,7 @@ Read metadata:
   SAP(action="read", target="CDS_DEPS ZDDL_VIEW")    - CDS dependencies
   SAP(action="read", target="CDS_IMPACT ZDDL_VIEW")  - CDS consumers (also analyze type=cds_impact)
   SAP(action="read", target="CDS_ELEMENTS ZDDL_VIEW") - CDS element info
+  SAP(action="read", target="CDS_TEST_CASES ZDDL_VIEW") - Unit test cases SAP suggests for the active view (SAP_BASIS 8.16+)
   SAP(action="read", target="VIEW ZDDIC_VIEW")       - DDIC view
   SAP(action="read", target="SRVB ZSB_TEST")         - Service binding
   SAP(action="read", target="CLASS_INFO ZCL_TEST")   - Class metadata

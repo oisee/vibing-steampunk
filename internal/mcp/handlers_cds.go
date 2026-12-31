@@ -39,3 +39,17 @@ func (s *Server) handleGetCDSElementInfo(ctx context.Context, request mcp.CallTo
 	output, _ := json.MarshalIndent(result, "", "  ")
 	return mcp.NewToolResultText(string(output)), nil
 }
+
+// handleGetCDSTestCases lists the unit test cases SAP suggests for a CDS view: SAP(action="read", target="CDS_TEST_CASES ...").
+func (s *Server) handleGetCDSTestCases(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	view := getStringParam(request.GetArguments(), "view_name")
+	if view == "" {
+		return newToolResultError("view_name is required"), nil
+	}
+	cases, err := s.adtClient.GetCDSTestCases(ctx, view)
+	if err != nil {
+		return newToolResultError(err.Error()), nil
+	}
+	output, _ := json.MarshalIndent(cases, "", "  ")
+	return mcp.NewToolResultText(string(output)), nil
+}
