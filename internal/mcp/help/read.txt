@@ -65,6 +65,14 @@ Read metadata:
       include_type: definitions, implementations, macros, testclasses
   SAP(action="read", target="CHECK_RUN 0123456789ABCDEF")  - Results of an earlier check run
 
+Objects in the ABAP file format (JSON, for some types DDL text), if the release has the type:
+  SAP(action="read", target="NROB ZDEMO_NR")         - Number range object
+  The same for:
+      AIFD, AIFF, AIFI, AIFN, AIFP, AIFR, AOBJ, APIC, APLO, APOB, BGQC, CDBO, CFDF, CHDO,
+      COTA, CSNM, DCAT, DESD, DMON, DOBJ, DRTY, DSFD, DSFI, DTSC, EEEC, EVTB, EVTO, GSMP, ILMB,
+      INTM, INTS, NONT, NROB, NTTA, NTTY, RONT, RVBC, SAIA, SAJC, SAJT, SCP1, SFPF, SIAD,
+      SITO, SMBC, SMTG, SPRV, SUCO, SUSI, SWCR, UIAD, UIPG, UIST
+
 UI5 (BSP) repository:
   SAP(action="read", target="UI5_LIST", params={"query": "Z*"})
   SAP(action="read", target="UI5_APP ZDEMO_APP")

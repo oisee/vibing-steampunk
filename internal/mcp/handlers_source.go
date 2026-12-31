@@ -50,6 +50,13 @@ func (s *Server) routeSourceAction(ctx context.Context, action, objectType, obje
 			}
 			return s.callHandler(ctx, s.handleGetSource, args)
 		}
+		if adt.IsAFFType(objectType) && objectName != "" {
+			source, err := s.adtClient.GetAFFSource(ctx, objectType, objectName)
+			if err != nil {
+				return newToolResultError(err.Error()), true, nil
+			}
+			return mcp.NewToolResultText(source), true, nil
+		}
 	}
 
 	if action == "edit" {
