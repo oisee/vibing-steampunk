@@ -115,6 +115,12 @@ Application log (SLG1, read with free SQL — no RFC, no gateway, no Z code):
       headers by default; messages=true decodes the BALDAT cluster too: class, number, variables,
       text from T100, context, detail level
 
+System messages (SM02) and the SAP Gateway error log (/IWFND/ERROR_LOG):
+  SAP(action="analyze", params={"type": "system_messages"})
+  SAP(action="analyze", params={"type": "gateway_errors", "max_results": 20})
+  SAP(action="analyze", params={"type": "gateway_errors", "id": "<id from the list>"})
+      the whole error: header, service, error context, source extract, call stack
+
 Spool and background jobs (SP01/SM37 over free SQL; the job log and file-stored spool over XBP/RFC):
   SAP(action="analyze", params={"type": "spool_list", "since": "2026-09-01", "user": "TESTUSER", "max_results": 20})
   SAP(action="analyze", params={"type": "spool_list", "job": "ZDEMO_NIGHTLY"})

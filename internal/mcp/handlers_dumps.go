@@ -32,6 +32,8 @@ func (s *Server) dumpAnalysisTypes() map[string]func(context.Context, mcp.CallTo
 		"similar_dumps":   s.handleSimilarDumps,
 		"dump_impact":     s.handleDumpImpact,
 		"application_log": s.handleApplicationLog,
+		"system_messages": s.handleSystemMessages,
+		"gateway_errors":  s.handleGatewayErrors,
 		"cluster_read":    s.handleClusterRead,
 		"spool_list":      s.handleSpoolList,
 		"spool_read":      s.handleSpoolRead,
