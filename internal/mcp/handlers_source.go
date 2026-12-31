@@ -55,7 +55,9 @@ func (s *Server) routeSourceAction(ctx context.Context, action, objectType, obje
 	if action == "edit" {
 		// High-level WriteSource
 		switch objectType {
-		case "CLAS", "PROG", "INTF", "FUNC", "INCL", "DDLS", "DDLX", "BDEF", "SRVD", "MSAG", "TABL":
+		case "MSAG":
+			return s.editMessageClass(ctx, objectName, params)
+		case "CLAS", "PROG", "INTF", "FUNC", "INCL", "DDLS", "DDLX", "BDEF", "SRVD", "TABL":
 			if src := getStringParam(params, "source"); src != "" {
 				args := map[string]any{
 					"object_type": objectType,
