@@ -20,6 +20,9 @@ Object structure:
 CDS impact (consumers; same as read target="CDS_IMPACT"):
   SAP(action="analyze", params={"type": "cds_impact", "cds_view": "ZDDL_VIEW"})
 
+CDS SQL (the CREATE statement SAP generates on the database; "Show SQL CREATE Statement" in Eclipse):
+  SAP(action="analyze", params={"type": "cds_sql", "cds_view": "ZDDL_VIEW"})
+
 Compile-time loads (D010INC) -- what must be present, and what loads it:
   SAP(action="analyze", params={"type": "loads", "object_name": "ZCL_TEST", "direction": "both"})
 
