@@ -28,8 +28,8 @@ GET /sap/bc/adt/oo/classes/ZCL_GOLD_DENIED/includes/main/versions
 GET /sap/bc/adt/oo/classes/ZCL_GOLD_DENIED/source/main
 GET /sap/bc/adt/oo/classes/ZCL_GOLD_TEST/includes/main/versions
 GET /sap/bc/adt/oo/classes/ZCL_GOLD_TEST/source/main
-GET /sap/bc/adt/oo/interfaces/ZIF_GOLD/includes/main/versions
 GET /sap/bc/adt/oo/interfaces/ZIF_GOLD/source/main
+GET /sap/bc/adt/oo/interfaces/ZIF_GOLD/source/main/versions
 GET /sap/bc/adt/programs/programs/ZGOLD_REPORT/source/main
 GET atc/customizing
 GET atc/worklists/WL1
