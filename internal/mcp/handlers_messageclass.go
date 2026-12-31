@@ -34,19 +34,45 @@ func (s *Server) createMessageClass(ctx context.Context, opts adt.CreateObjectOp
 	if len(messages) > 0 {
 		// The class was created in the session language; its messages go
 		// in the same one unless a language was named.
-		if lang == "" {
-			lang = strings.ToUpper(s.adtClient.Language())
-		}
-		if lang == "" {
-			lang = "EN"
-		}
-		if err := s.adtClient.WriteMessageClassTexts(ctx, opts.Name, lang, messages, "", opts.Transport); err != nil {
+		if err := s.adtClient.WriteMessageClassTexts(ctx, opts.Name, s.messageLanguage(lang), messages, "", opts.Transport); err != nil {
 			return newToolResultError(fmt.Sprintf("message class %s created, but its messages were not written: %v", strings.ToUpper(opts.Name), err)), nil
 		}
 		result["messages"] = len(messages)
 	}
 	out, _ := json.MarshalIndent(result, "", "  ")
 	return mcp.NewToolResultText(string(out)), nil
+}
+
+// editMessageClass writes messages of an existing class:
+// SAP(action="edit", target="MSAG ZDEMO", params={"messages": {"001": "Order & not found"}}).
+// Numbers not named stay as they are; "language" defaults to the session language.
+func (s *Server) editMessageClass(ctx context.Context, name string, params map[string]any) (*mcp.CallToolResult, bool, error) {
+	messages, err := messageTexts(params["messages"])
+	if err != nil {
+		return newToolResultError(err.Error()), true, nil
+	}
+	if name == "" || len(messages) == 0 {
+		return newToolResultError(`edit MSAG needs a name and messages: SAP(action="edit", target="MSAG ZDEMO", params={"messages": {"001": "text"}})`), true, nil
+	}
+	return s.callHandler(ctx, s.handleWriteMessageClassTexts, map[string]any{
+		"name":        name,
+		"language":    s.messageLanguage(getStringParam(params, "language")),
+		"lock_handle": getStringParam(params, "lock_handle"),
+		"transport":   getStringParam(params, "transport"),
+		"texts":       messages,
+	})
+}
+
+// messageLanguage is the language to write messages in: the one named, else
+// the session language, else EN.
+func (s *Server) messageLanguage(lang string) string {
+	if lang == "" {
+		lang = s.adtClient.Language()
+	}
+	if lang == "" {
+		lang = "EN"
+	}
+	return strings.ToUpper(lang)
 }
 
 // messageTexts reads messages as an object {"001": "text"} or as a list of

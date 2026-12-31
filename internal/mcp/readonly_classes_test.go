@@ -568,7 +568,8 @@ func actionCases() []actionCase {
 		// edit
 		srcEdit("PROG", "ZDEMO_REPORT"), srcEdit("CLAS", "ZCL_DEMO"), srcEdit("INTF", "ZIF_DEMO"),
 		srcEdit("FUNC", "Z_DEMO_FM"), srcEdit("INCL", "ZDEMO_INCL"), srcEdit("DDLS", "ZDEMO_DDLS"), srcEdit("DDLX", "ZDEMO_DDLX"),
-		srcEdit("BDEF", "ZDEMO_BDEF"), srcEdit("SRVD", "ZDEMO_SRV"), srcEdit("MSAG", "ZDEMO_MSG"),
+		srcEdit("BDEF", "ZDEMO_BDEF"), srcEdit("SRVD", "ZDEMO_SRV"),
+		{Name: "SAP edit MSAG", Action: "edit", Target: "MSAG ZDEMO_MSG", Exact: true, Params: kv("messages", map[string]any{"001": "Demo"}, "transport", "TR-EXAMPLE")},
 		srcEdit("TABL", "ZDEMO_TAB"),
 		{Name: "SAP edit EDITSOURCE", Action: "edit", Target: "EDITSOURCE", Like: "EditSource"},
 		{Name: "SAP edit LOCK", Action: "edit", Target: "LOCK", Like: "LockObject"},
