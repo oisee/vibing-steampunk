@@ -38,6 +38,8 @@ func (s *Server) routeCodeIntelAction(ctx context.Context, action, objectType, o
 		return s.callHandler(ctx, s.handleGetClassComponents, params)
 	case "inactive_objects":
 		return s.callHandler(ctx, s.handleGetInactiveObjects, params)
+	case "cds_sql":
+		return s.callHandler(ctx, s.handleCDSSQL, params)
 	case "abap_help":
 		return s.callHandler(ctx, s.handleGetAbapHelp, params)
 	}
@@ -427,4 +429,16 @@ func (s *Server) handleGetInactiveObjects(ctx context.Context, request mcp.CallT
 	}
 
 	return mcp.NewToolResultText(sb.String()), nil
+}
+
+func (s *Server) handleCDSSQL(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	view := getStringParam(request.GetArguments(), "cds_view")
+	if view == "" {
+		return newToolResultError("cds_view is required"), nil
+	}
+	statements, err := s.adtClient.CDSCreateStatements(ctx, view)
+	if err != nil {
+		return newToolResultError(fmt.Sprintf("CDSCreateStatements failed: %v", err)), nil
+	}
+	return newToolResultJSON(statements), nil
 }
