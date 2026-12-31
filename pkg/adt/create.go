@@ -25,6 +25,7 @@ const (
 	ObjectTypeMessageClass  CreatableObjectType = "MSAG/N"
 	// RAP object types (read-only via ADT, created via RAP generators)
 	ObjectTypeDDLX CreatableObjectType = "DDLX/EX"  // CDS Metadata Extension
+	ObjectTypeDCLS CreatableObjectType = "DCLS/DL"  // CDS Access Control
 	ObjectTypeDDLS CreatableObjectType = "DDLS/DF"  // CDS DDL Source
 	ObjectTypeBDEF CreatableObjectType = "BDEF/BDO" // Behavior Definition
 	ObjectTypeSRVD CreatableObjectType = "SRVD/SRV" // Service Definition
@@ -151,6 +152,11 @@ var objectTypes = map[CreatableObjectType]objectTypeInfo{
 		creationPath: "/sap/bc/adt/ddic/ddlx/sources",
 		rootName:     "ddlx:ddlxSource",
 		namespace:    `xmlns:ddlx="http://www.sap.com/adt/ddic/ddlxsources"`,
+	},
+	ObjectTypeDCLS: {
+		creationPath: "/sap/bc/adt/acm/dcl/sources",
+		rootName:     "dcl:dclSource",
+		namespace:    `xmlns:dcl="http://www.sap.com/adt/acm/dclsources"`,
 	},
 	ObjectTypeDDLS: {
 		creationPath: "/sap/bc/adt/ddic/ddl/sources",

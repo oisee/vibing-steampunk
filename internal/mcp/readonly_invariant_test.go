@@ -167,6 +167,7 @@ var fakeSearchKinds = []struct{ collection, typ string }{
 	{"ddic/tables", "TABL/DT"},
 	{"ddic/ddl/sources", "DDLS/DF"},
 	{"ddic/ddlx/sources", "DDLX/EX"},
+	{"acm/dcl/sources", "DCLS/DL"},
 	{"messageclass", "MSAG/N"},
 }
 
