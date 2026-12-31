@@ -256,6 +256,8 @@ func FormatVariables(vars []adt.DebugVariable) string {
 }
 
 // FormatStack renders a call stack, marking the frame the debugger is in.
+// SAP counts a frame's line in the source of its URI, which for a class method
+// is the class source, not the include it names. So the line goes with the URI.
 func FormatStack(info *adt.DebugStackInfo) string {
 	if info == nil || len(info.Stack) == 0 {
 		return "no stack — nothing is attached"
@@ -265,6 +267,12 @@ func FormatStack(info *adt.DebugStackInfo) string {
 		marker := "  "
 		if e.StackPosition == info.DebugCursorStackIndex {
 			marker = "→ "
+		}
+		if source, position, ok := strings.Cut(e.URI, "#start="); ok && !strings.Contains(source, "/vit/") {
+			line, _, _ := strings.Cut(position, ",")
+			fmt.Fprintf(&sb, "%s[%d] %s/%s %s %s, line %s of %s\n",
+				marker, e.StackPosition, e.ProgramName, e.IncludeName, e.EventType, e.EventName, line, source)
+			continue
 		}
 		fmt.Fprintf(&sb, "%s[%d] %s/%s:%d %s %s\n",
 			marker, e.StackPosition, e.ProgramName, e.IncludeName, e.Line, e.EventType, e.EventName)
