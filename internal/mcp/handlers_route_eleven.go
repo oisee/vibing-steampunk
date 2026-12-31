@@ -39,6 +39,7 @@ func (s *Server) i18nTypes() map[string]server.ToolHandlerFunc {
 		"compare_languages":   s.handleCompareObjectLanguages,
 		"write_labels":        s.handleWriteDataElementLabels,
 		"write_message_texts": s.handleWriteMessageClassTexts,
+		"delete_messages":     s.handleDeleteMessages,
 		"write_text_pool":     s.handleTextsSet,
 	}
 }
@@ -112,6 +113,6 @@ func (s *Server) routeRevisionsAction(ctx context.Context, action, objectType, o
 func i18nOps() []string {
 	return []string{
 		"texts", "data_element_labels", "message_class_texts", "text_pool",
-		"compare_languages", "write_labels", "write_message_texts", "texts_get", "texts_set",
+		"compare_languages", "write_labels", "write_message_texts", "delete_messages", "texts_get", "texts_set",
 	}
 }
