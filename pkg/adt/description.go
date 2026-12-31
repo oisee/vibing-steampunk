@@ -25,6 +25,7 @@ type DescriptionResult struct {
 	Changed       bool   `json:"changed"`
 	Transport     string `json:"transport,omitempty"`
 	TransportNote string `json:"transportNote,omitempty"`
+	LockNote      string `json:"lockNote,omitempty"` // the lock could not be released
 	Limit         int    `json:"limit,omitempty"`
 }
 
@@ -113,8 +114,8 @@ func (c *Client) SetDescription(ctx context.Context, objectType, name, parent, d
 	if err != nil {
 		return res, fmt.Errorf("locking %s: %w", objectURL, err)
 	}
-	unlockCtx := context.WithoutCancel(ctx)
-	defer func() { _ = c.UnlockObject(unlockCtx, objectURL, lock.LockHandle) }()
+	held := c.holdLock(objectURL, lock.LockHandle)
+	defer func() { res.LockNote = held.release(ctx) }()
 	if res.Transport, res.TransportNote, err = c.resolveWriteTransportFor(trPlan, transport, lock.CorrNr, "SetDescription"); err != nil {
 		return res, err
 	}

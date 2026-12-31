@@ -390,11 +390,10 @@ func (c *Client) WriteTextPool(ctx context.Context, target TextPoolTarget, lang 
 		return plan, fmt.Errorf("locking the text pool of %s: %w", t, err)
 	}
 	unlockCtx := context.WithoutCancel(ctx)
-	unlocked := false
+	held := c.holdLock(t.resource(), lock.LockHandle)
 	unlock := func() {
-		if !unlocked {
-			unlocked = true
-			_ = c.UnlockObject(unlockCtx, t.resource(), lock.LockHandle)
+		if advice := held.release(ctx); advice != "" {
+			plan.Notes = append(plan.Notes, advice)
 		}
 	}
 	defer unlock()
