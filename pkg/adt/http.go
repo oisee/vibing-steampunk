@@ -336,7 +336,7 @@ func (t *Transport) request(ctx context.Context, path string, opts *RequestOptio
 	var putSent atomic.Bool
 	req = traceSourcePUTSend(req, &putSent)
 	traceHTTPRequest(req, opts.Body)
-	resp, err := t.do(req)
+	resp, err := t.doRetryAfter(req)
 	if err != nil {
 		return nil, fmt.Errorf("executing request: %w", markPUTSent(err, &putSent))
 	}
@@ -489,7 +489,7 @@ func (t *Transport) retryRequest(ctx context.Context, path string, opts *Request
 	var putSent atomic.Bool
 	req = traceSourcePUTSend(req, &putSent)
 	traceHTTPRequest(req, opts.Body)
-	resp, err := t.do(req)
+	resp, err := t.doRetryAfter(req)
 	if err != nil {
 		return nil, fmt.Errorf("executing retry request: %w", markPUTSent(err, &putSent))
 	}
