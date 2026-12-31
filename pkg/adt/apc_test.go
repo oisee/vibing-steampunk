@@ -139,3 +139,46 @@ func TestUpsertAPCApplicationRechecksThePackageUnderTheLock(t *testing.T) {
 		t.Errorf("the lock was not released after the refusal; calls: %v", rec.calls)
 	}
 }
+
+// An application that exists is read and written without naming its package,
+// and the write carries the transport request.
+func TestChannelDefinitionReadAndWriteWithTransport(t *testing.T) {
+	const object = "/sap/bc/adt/uc_object_type_group/samc/zdemo_amc"
+	var accept, corrNr string
+	client := newStubbedClient(t, &adtRecorder{}, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == object+"/source/main":
+			accept = r.Header.Get("Accept")
+			_, _ = io.WriteString(w, "<asx:abap>DEF</asx:abap>")
+		case r.Method == http.MethodPost && r.URL.Query().Get("_action") == "LOCK":
+			w.Header().Set("Content-Type", "application/vnd.sap.as+xml")
+			_, _ = io.WriteString(w, testLockXML)
+		case r.Method == http.MethodPut && r.URL.Path == object+"/source/main":
+			corrNr = r.URL.Query().Get("corrNr")
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}, WithAllowTransportableEdits())
+	got, err := client.GetChannelDefinition(context.Background(), "SAMC", "ZDEMO_AMC")
+	if err != nil || got != "<asx:abap>DEF</asx:abap>" || accept != "application/vnd.sap.adt.blueasxml.v1+xml" {
+		t.Errorf("read %q with Accept %q: %v", got, accept, err)
+	}
+	_ = client.UpsertChannelDefinition(context.Background(), "SAMC", "ZDEMO_AMC", "", "", "TR-EXAMPLE", got)
+	if corrNr != "TR-EXAMPLE" {
+		t.Errorf("the PUT carried corrNr %q", corrNr)
+	}
+}
+
+func TestChannelDefinitionNeedsAPackageToCreate(t *testing.T) {
+	rec := &adtRecorder{}
+	client := newStubbedClient(t, rec, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
+	err := client.UpsertChannelDefinition(context.Background(), "SAPC", "ZDEMO_APC", "", "", "", "<asx:abap/>")
+	if err == nil || !strings.Contains(err.Error(), "name a package") {
+		t.Errorf("got %v", err)
+	}
+	for _, c := range rec.calls {
+		if c.method == http.MethodPost {
+			t.Errorf("sent %s %s", c.method, c.path)
+		}
+	}
+}

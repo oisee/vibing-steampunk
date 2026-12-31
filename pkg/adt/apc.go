@@ -20,6 +20,7 @@ func APCApplicationURL(name string) string {
 // does not exist, writes its definition (the asXML document naming the path,
 // the handler class and whether it is stateful) and activates it.
 func (c *Client) UpsertAPCApplication(ctx context.Context, name, description, pkg, definition string) error {
-	return c.upsertBlueObject(ctx, blueObject{collection: apcCollection, adtType: "SAPC", label: "APC application",
-		opName: "UpsertAPCApplication"}, name, description, pkg, definition)
+	bo := channelTypes["SAPC"]
+	bo.opName = "UpsertAPCApplication"
+	return c.upsertBlueObject(ctx, bo, name, description, pkg, "", definition)
 }

@@ -49,6 +49,8 @@ func (s *Server) routeSourceAction(ctx context.Context, action, objectType, obje
 				args["max_deps"] = v
 			}
 			return s.callHandler(ctx, s.handleGetSource, args)
+		case "SAMC", "SAPC":
+			return s.readChannel(ctx, objectType, objectName)
 		}
 	}
 
@@ -99,6 +101,8 @@ func (s *Server) routeSourceAction(ctx context.Context, action, objectType, obje
 				}
 				return s.callHandler(ctx, s.handleWriteSource, args)
 			}
+		case "SAMC", "SAPC":
+			return s.editChannel(ctx, objectType, objectName, params)
 		case "EDITSOURCE":
 			// Surgical edit via EditSource
 			args := map[string]any{}
