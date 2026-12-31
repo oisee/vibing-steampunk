@@ -52,6 +52,8 @@ Read metadata:
         abapGit repository registered for the package (if abapGit is installed). Read-only.
         With --block-free-sql: ADT package contents only; "skipped" says what that leaves out.
   SAP(action="read", target="MSAG ZMSG_CLASS")       - Message class
+  SAP(action="read", target="SAMC ZDEMO_AMC")        - ABAP Messaging Channel application, as the XML that edit writes
+  SAP(action="read", target="SAPC ZDEMO_APC")        - ABAP Push Channel application (WebSocket), the same way
   SAP(action="read", target="TRAN SM30")              - Transaction info
   SAP(action="read", target="TYPE_INFO ZTYPE")        - Type info
   SAP(action="read", target="STRUCT ZSTRUCT")         - Structure definition

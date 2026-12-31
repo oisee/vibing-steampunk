@@ -8,6 +8,8 @@ High-level edit (recommended - auto lock/unlock/activate):
       the function group is resolved from the module name; pass params={"parent": "ZMY_FG"} to name it
   SAP(action="edit", target="DDLS ZDDL_VIEW", params={"source": "@AbapCatalog..."})
   SAP(action="edit", target="DDLX ZC_DEMO", params={"source": "@Metadata.layer: #CUSTOMER...", "package": "$TMP", "description": "Demo"})
+  SAP(action="edit", target="SAMC ZDEMO_AMC", params={"source": "<asx:abap ...>", "package": "$TMP", "description": "Demo channels"})
+      source is the whole definition: read SAMC (or SAPC) returns it. A missing application is created in package
 
 Method-level edit (CLAS only):
   SAP(action="edit", target="CLAS ZCL_TEST", params={"source": "METHOD get_data...ENDMETHOD.", "method": "GET_DATA"})
