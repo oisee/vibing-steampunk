@@ -43,6 +43,10 @@ type BaseWebSocketClient struct {
 
 	// Connection state
 	connected bool
+	// unanswered is set when a request timed out and cleared by the next
+	// message. The ABAP session can end while ICM keeps the socket open, and
+	// then no read error ever arrives (#276).
+	unanswered atomic.Bool
 
 	// Optional callback when connection is lost
 	onDisconnect func()
@@ -310,6 +314,7 @@ func (c *BaseWebSocketClient) Connect(ctx context.Context) error {
 
 	c.conn = conn
 	c.connected = true
+	c.unanswered.Store(false)
 	c.mu.Unlock()
 	c.pushMu.Lock()
 	if c.pushes == nil {
@@ -349,11 +354,11 @@ func (c *BaseWebSocketClient) Close() error {
 	return nil
 }
 
-// IsConnected returns whether the client is connected.
+// IsConnected returns whether the client is connected and still answering.
 func (c *BaseWebSocketClient) IsConnected() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.connected
+	return c.connected && !c.unanswered.Load()
 }
 
 // GetUser returns the username.
@@ -388,6 +393,7 @@ func (c *BaseWebSocketClient) readMessages() {
 			}
 			return
 		}
+		c.unanswered.Store(false)
 
 		var resp WSResponse
 		if err := json.Unmarshal(message, &resp); err != nil {
@@ -484,11 +490,15 @@ func (c *BaseWebSocketClient) SendDomainRequest(ctx context.Context, domain, act
 		c.pendingMu.Lock()
 		delete(c.pending, id)
 		c.pendingMu.Unlock()
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			c.unanswered.Store(true)
+		}
 		return nil, ctx.Err()
 	case <-time.After(timeout):
 		c.pendingMu.Lock()
 		delete(c.pending, id)
 		c.pendingMu.Unlock()
+		c.unanswered.Store(true)
 		return nil, fmt.Errorf("request timeout")
 	}
 }
@@ -533,11 +543,15 @@ func (c *BaseWebSocketClient) SendRawRequest(ctx context.Context, id string, raw
 		c.pendingMu.Lock()
 		delete(c.pending, id)
 		c.pendingMu.Unlock()
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			c.unanswered.Store(true)
+		}
 		return nil, ctx.Err()
 	case <-time.After(timeout):
 		c.pendingMu.Lock()
 		delete(c.pending, id)
 		c.pendingMu.Unlock()
+		c.unanswered.Store(true)
 		return nil, fmt.Errorf("request timeout")
 	}
 }
