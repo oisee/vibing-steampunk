@@ -793,6 +793,11 @@ func (t *Transport) buildURL(path string, query url.Values, overrideLang ...stri
 		return "", err
 	}
 
+	// SAP matches a proposal URI exactly; client and language go as headers.
+	if strings.HasPrefix(path, quickFixProposalPath) {
+		return u.String(), nil
+	}
+
 	// Merge query parameters
 	q := u.Query()
 	if t.config.Client != "" {
@@ -834,6 +839,15 @@ func (t *Transport) setDefaultHeaders(req *http.Request, opts *RequestOptions) {
 			contentType = "application/xml"
 		}
 		req.Header.Set("Content-Type", contentType)
+	}
+
+	if strings.Contains(req.URL.Path, quickFixProposalPath) {
+		if t.config.Client != "" {
+			req.Header.Set("sap-client", t.config.Client)
+		}
+		if t.config.Language != "" {
+			req.Header.Set("sap-language", t.config.Language)
+		}
 	}
 
 	// Set custom headers

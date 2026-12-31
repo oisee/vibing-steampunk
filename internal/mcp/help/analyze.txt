@@ -37,6 +37,9 @@ Code intelligence:
   SAP(action="analyze", params={"type": "get_pretty_printer_settings"})
   SAP(action="analyze", params={"type": "set_pretty_printer_settings", "indentation": true, "style": "upperCase"})
   SAP(action="analyze", params={"type": "inactive_objects"})
+  SAP(action="analyze", params={"type": "quick_fixes", "object_url": "/sap/bc/adt/oo/classes/zcl_test", "line": 10, "column": 5})
+      the fixes ADT offers there (Ctrl+1): id, name, description. Add "fix": "<id>" to get its text edits
+      {uri, start, end, content}; nothing is written. "source" checks unsaved text instead of the saved source.
   SAP(action="analyze", params={"type": "context", "object_type": "CLAS", "name": "ZCL_TEST"})
 
 Parse ABAP (tokenize + classify statements):
