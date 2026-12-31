@@ -94,6 +94,10 @@ func (s *Server) routeReadAction(ctx context.Context, action, objectType, object
 			return s.callHandler(ctx, s.handleGetCodeCoverage, args)
 		case "CHECK_RUN":
 			return s.callHandler(ctx, s.handleGetCheckRunResults, map[string]any{"check_run_id": objectName})
+		case "ENQU":
+			return s.callHandler(ctx, s.handleGetLockObject, map[string]any{"name": objectName})
+		case "TABL_SETTINGS":
+			return s.callHandler(ctx, s.handleGetTableSettings, map[string]any{"table_name": objectName})
 		case "API_STATE":
 			return s.callHandler(ctx, s.handleGetAPIReleaseState, map[string]any{"object_uri": objectName})
 		}
