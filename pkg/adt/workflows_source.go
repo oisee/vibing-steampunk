@@ -36,6 +36,7 @@ type GetSourceOptions struct {
 //   - FUGR: Function groups (name = function group name)
 //   - INCL: Includes (name = include name)
 //   - DDLX: CDS metadata extensions (name = extension name)
+//   - DCLS: CDS access controls (name = access control name)
 //   - DDLS: CDS DDL sources (name = DDL source name)
 //   - VIEW: DDIC database views (name = view name) - classic SE11 views
 //   - BDEF: Behavior Definitions (name = BDEF name) - RAP behavior implementation
@@ -101,6 +102,9 @@ func (c *Client) GetSource(ctx context.Context, objectType, name string, opts *G
 	case "DDLX":
 		return c.GetDDLX(ctx, name)
 
+	case "DCLS":
+		return c.GetDCLS(ctx, name)
+
 	case "DDLS":
 		return c.GetDDLS(ctx, name)
 
@@ -144,7 +148,7 @@ func (c *Client) GetSource(ctx context.Context, objectType, name string, opts *G
 		return c.GetEnhancement(ctx, name)
 
 	default:
-		return "", fmt.Errorf("unsupported object type: %s (supported: PROG, CLAS, INTF, FUNC, FUGR, INCL, DDLS, DDLX, VIEW, BDEF, SRVD, SRVB, MSAG, ENHO)", objectType)
+		return "", fmt.Errorf("unsupported object type: %s (supported: PROG, CLAS, INTF, FUNC, FUGR, INCL, DDLS, DDLX, DCLS, VIEW, BDEF, SRVD, SRVB, MSAG, ENHO)", objectType)
 	}
 }
 
@@ -332,10 +336,10 @@ func (c *Client) WriteSource(ctx context.Context, objectType, name, source strin
 
 	// Validate object type
 	switch objectType {
-	case "PROG", "CLAS", "INTF", "INCL", "DDLS", "DDLX", "BDEF", "SRVD", "SRVB", "TABL":
+	case "PROG", "CLAS", "INTF", "INCL", "DDLS", "DDLX", "DCLS", "BDEF", "SRVD", "SRVB", "TABL":
 		// Supported types
 	default:
-		result.Message = fmt.Sprintf("Unsupported object type: %s (supported: PROG, CLAS, INTF, FUNC, INCL, DDLS, DDLX, BDEF, SRVD, SRVB, TABL)", objectType)
+		result.Message = fmt.Sprintf("Unsupported object type: %s (supported: PROG, CLAS, INTF, FUNC, INCL, DDLS, DDLX, DCLS, BDEF, SRVD, SRVB, TABL)", objectType)
 		return result, nil
 	}
 
@@ -400,6 +404,8 @@ func (c *Client) WriteSource(ctx context.Context, objectType, name, source strin
 			_, probeErr = c.GetInclude(ctx, name)
 		case "DDLX":
 			_, probeErr = c.GetDDLX(ctx, name)
+		case "DCLS":
+			_, probeErr = c.GetDCLS(ctx, name)
 		case "DDLS":
 			_, probeErr = c.GetDDLS(ctx, name)
 		case "BDEF":
@@ -522,6 +528,8 @@ func writeSourceUpdateObjectURL(objectType, name string) (string, bool) {
 		return fmt.Sprintf("/sap/bc/adt/programs/includes/%s", url.PathEscape(name)), true
 	case "DDLX":
 		return GetObjectURL(ObjectTypeDDLX, name, ""), true
+	case "DCLS":
+		return GetObjectURL(ObjectTypeDCLS, name, ""), true
 	case "DDLS":
 		return GetObjectURL(ObjectTypeDDLS, name, ""), true
 	case "BDEF":
@@ -764,7 +772,7 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 
 		return result, nil
 
-	case "DDLS", "DDLX", "BDEF", "SRVD":
+	case "DDLS", "DDLX", "DCLS", "BDEF", "SRVD":
 		// Get object type and URL
 		var objType CreatableObjectType
 		var objectURL string
@@ -772,6 +780,9 @@ func (c *Client) writeSourceCreate(ctx context.Context, objectType, name, source
 		case "DDLX":
 			objType = ObjectTypeDDLX
 			objectURL = GetObjectURL(ObjectTypeDDLX, name, "")
+		case "DCLS":
+			objType = ObjectTypeDCLS
+			objectURL = GetObjectURL(ObjectTypeDCLS, name, "")
 		case "DDLS":
 			objType = ObjectTypeDDLS
 			objectURL = GetObjectURL(ObjectTypeDDLS, name, "")
@@ -1242,12 +1253,14 @@ func (c *Client) writeSourceUpdate(ctx context.Context, objectType, name, source
 
 		return result, nil
 
-	case "DDLS", "DDLX", "BDEF", "SRVD", "TABL":
+	case "DDLS", "DDLX", "DCLS", "BDEF", "SRVD", "TABL":
 		// Get object URL
 		var objectURL string
 		switch objectType {
 		case "DDLX":
 			objectURL = GetObjectURL(ObjectTypeDDLX, name, "")
+		case "DCLS":
+			objectURL = GetObjectURL(ObjectTypeDCLS, name, "")
 		case "DDLS":
 			objectURL = GetObjectURL(ObjectTypeDDLS, name, "")
 		case "BDEF":

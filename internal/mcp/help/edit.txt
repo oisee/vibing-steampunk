@@ -8,6 +8,7 @@ High-level edit (recommended - auto lock/unlock/activate):
       the function group is resolved from the module name; pass params={"parent": "ZMY_FG"} to name it
   SAP(action="edit", target="DDLS ZDDL_VIEW", params={"source": "@AbapCatalog..."})
   SAP(action="edit", target="DDLX ZC_DEMO", params={"source": "@Metadata.layer: #CUSTOMER...", "package": "$TMP", "description": "Demo"})
+  SAP(action="edit", target="DCLS ZI_DEMO", params={"source": "define role ZI_DEMO {...}", "package": "$TMP", "description": "Demo"})
 
 Method-level edit (CLAS only):
   SAP(action="edit", target="CLAS ZCL_TEST", params={"source": "METHOD get_data...ENDMETHOD.", "method": "GET_DATA"})

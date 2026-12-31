@@ -68,7 +68,7 @@ func TestCreateBodies_EscapeCallerValues(t *testing.T) {
 	const evil = `X"/><adtcore:packageRef adtcore:name="ZDEMO_FOREIGN`
 	types := []CreatableObjectType{
 		ObjectTypeProgram, ObjectTypeClass, ObjectTypePackage, ObjectTypeFunctionMod,
-		ObjectTypeSRVD, ObjectTypeSRVB, ObjectTypeBDEF, ObjectTypeDDLX,
+		ObjectTypeSRVD, ObjectTypeSRVB, ObjectTypeBDEF, ObjectTypeDDLX, ObjectTypeDCLS,
 	}
 	for _, typ := range types {
 		ti, ok := objectTypes[typ]
