@@ -41,6 +41,9 @@ func (s *Server) ensureDebugWSClient(ctx context.Context) error {
 	if s.debugWSClient != nil && s.debugWSClient.IsConnected() {
 		return nil
 	}
+	if s.debugWSClient != nil {
+		_ = s.debugWSClient.Close() // a client that stopped answering may still hold its socket
+	}
 
 	// Built from the ADT client, so the upgrade carries the session that
 	// client holds at this moment (including the last refresh an HTTP call

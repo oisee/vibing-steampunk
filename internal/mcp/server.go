@@ -526,6 +526,9 @@ func newToolResultError(message string) *mcp.CallToolResult {
 // Returns error result if connection fails, nil on success.
 func (s *Server) ensureWSConnected(ctx context.Context, toolName string) *mcp.CallToolResult {
 	if s.amdpWSClient == nil || !s.amdpWSClient.IsConnected() {
+		if s.amdpWSClient != nil {
+			_ = s.amdpWSClient.Close() // a client that stopped answering may still hold its socket
+		}
 		// Built from the ADT client, so the upgrade carries the session that
 		// client holds at this moment (including the last refresh an HTTP call
 		// made; building it does not re-authenticate), or its password without one.
