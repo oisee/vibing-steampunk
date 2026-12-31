@@ -209,3 +209,35 @@ func TestLockObject_RefusesADisallowedTransportBeforeTheLock(t *testing.T) {
 		})
 	}
 }
+
+// A lock SAP keeps is named in the result, not dropped: the next edit of the
+// object fails on it.
+func TestDescriptionAndTextPoolReportAKeptLock(t *testing.T) {
+	client := transportableEditClient(&lockQueryRecorder{respond: func(r *http.Request) (int, string) {
+		switch {
+		case r.URL.Query().Get("_action") == "LOCK":
+			return http.StatusOK, lockHandleXML
+		case r.URL.Query().Get("_action") == "UNLOCK":
+			return http.StatusForbidden, ""
+		case strings.Contains(r.URL.Path, "/datapreview/"):
+			return http.StatusOK, tableXML(xmlCol{name: "MASTERLANG", data: []string{"E"}})
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/textelements/"):
+			return http.StatusOK, "001=Old\n"
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/programs/programs/zdemo"):
+			return http.StatusOK, `<program:abapProgram xmlns:adtcore="http://www.sap.com/adt/core" adtcore:description="Old"/>`
+		default:
+			return http.StatusOK, ""
+		}
+	}})
+
+	res, err := client.SetDescription(context.Background(), "PROG", "ZDEMO", "", "New", "TR-EXAMPLE")
+	if err != nil || !res.Changed || !strings.Contains(res.LockNote, "left LOCKED") {
+		t.Errorf("description: %+v, %v", res, err)
+	}
+
+	plan, err := client.WriteTextPool(context.Background(), TextPoolTarget{Type: "CLAS", Name: "ZCL_DEMO"}, "EN",
+		map[string]map[string]string{"I": {"001": "New"}}, "TR-EXAMPLE", TextPoolOptions{})
+	if err != nil || strings.Count(strings.Join(plan.Notes, "\n"), "left LOCKED") != 1 {
+		t.Errorf("text pool: %+v, %v", plan, err)
+	}
+}

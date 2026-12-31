@@ -58,6 +58,9 @@ changes it later, on its own lock, and writes nothing when it is already so.
 			}
 			return err
 		}
+		if res != nil && res.LockNote != "" {
+			fmt.Fprintln(os.Stderr, res.LockNote)
+		}
 		if err != nil {
 			return err
 		}
