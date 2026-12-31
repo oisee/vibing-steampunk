@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // The data preview (datapreview/freestyle) takes ABAP SQL, not ANSI SQL, and
@@ -453,6 +454,14 @@ func (c *Client) runQueryRawOnce(ctx context.Context, sqlQuery string, maxRows i
 		maxRows = 100
 	}
 
+	statement := wrapSQL(sqlQuery)
+	for _, line := range strings.Split(statement, "\n") {
+		if n := utf8.RuneCountInString(line); n > 255 {
+			return nil, fmt.Errorf("the statement has a part of %d characters without a blank or comma to break it at (%.40s…): "+
+				"SAP's data preview cuts every line after 255 characters without an error, so the result could be wrong", n, line)
+		}
+	}
+
 	params := url.Values{}
 	params.Set("rowNumber", fmt.Sprintf("%d", maxRows))
 
@@ -460,7 +469,7 @@ func (c *Client) runQueryRawOnce(ctx context.Context, sqlQuery string, maxRows i
 		Method:      http.MethodPost,
 		Query:       params,
 		Accept:      "application/*",
-		Body:        []byte(wrapSQL(sqlQuery)),
+		Body:        []byte(statement),
 		ContentType: "text/plain",
 
 		noBasicAuthRetry: noRetry,
