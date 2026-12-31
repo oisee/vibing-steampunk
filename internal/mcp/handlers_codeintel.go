@@ -38,6 +38,8 @@ func (s *Server) routeCodeIntelAction(ctx context.Context, action, objectType, o
 		return s.callHandler(ctx, s.handleGetClassComponents, params)
 	case "inactive_objects":
 		return s.callHandler(ctx, s.handleGetInactiveObjects, params)
+	case "quick_fixes":
+		return s.callHandler(ctx, s.handleQuickFixes, params)
 	case "abap_help":
 		return s.callHandler(ctx, s.handleGetAbapHelp, params)
 	}
@@ -427,4 +429,33 @@ func (s *Server) handleGetInactiveObjects(ctx context.Context, request mcp.CallT
 	}
 
 	return mcp.NewToolResultText(sb.String()), nil
+}
+
+// handleQuickFixes lists the fixes SAP offers at a position, or returns the
+// edits of one of them when fix is given.
+func (s *Server) handleQuickFixes(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+	objectURL, _ := args["object_url"].(string)
+	if objectURL == "" {
+		return newToolResultError("object_url is required"), nil
+	}
+	line, ok := args["line"].(float64)
+	if !ok || line < 1 {
+		return newToolResultError("line is required (1-based)"), nil
+	}
+	column, _ := args["column"].(float64)
+	source, _ := args["source"].(string)
+
+	var result any
+	var err error
+	if fix, _ := args["fix"].(string); fix != "" {
+		result, err = s.adtClient.QuickFixEdits(ctx, objectURL, source, int(line), int(column), fix)
+	} else {
+		result, err = s.adtClient.QuickFixes(ctx, objectURL, source, int(line), int(column))
+	}
+	if err != nil {
+		return newToolResultError(fmt.Sprintf("QuickFixes failed: %v", err)), nil
+	}
+	output, _ := json.MarshalIndent(result, "", "  ")
+	return mcp.NewToolResultText(string(output)), nil
 }

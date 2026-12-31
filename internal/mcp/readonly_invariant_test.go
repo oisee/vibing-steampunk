@@ -242,6 +242,7 @@ var readPOSTs = []readPOST{
 	{regexp.MustCompile(`^/sap/bc/adt/navigation/target`), "find definition for a position in the source in the body"},
 	{regexp.MustCompile(`^/sap/bc/adt/abapsource/codecompletion/`), "code completion proposals for the source in the body"},
 	{regexp.MustCompile(`^/sap/bc/adt/abapsource/prettyprinter(\?|$)`), "formats the source in the body and returns it; stores nothing (settings are a separate PUT, refused)"},
+	{regexp.MustCompile(`^/sap/bc/adt/quickfixes/`), "quick fixes for a position in the source in the body; answers text edits, stores nothing"},
 	{regexp.MustCompile(`^/sap/bc/adt/abapsource/typehierarchy`), "type hierarchy for a position in the source in the body"},
 	{regexp.MustCompile(`^/sap/bc/adt/cts/transportchecks`), "transport check: asks which request an object would go to, creates none"},
 	{regexp.MustCompile(`^/sap/bc/adt/[^?]*\?(.*&)?_action=UNLOCK(&|$)`), "releases a lock this session holds; READ locks stay allowed under --read-only, so their release must too"},
