@@ -17,6 +17,8 @@ type CDSTestCase struct {
 	// SemanticType says what the case covers, e.g. CALCULATION or CAST; NONE is the view as a whole.
 	SemanticType    string `json:"semanticType" xml:"semanticType"`
 	CalculatedField string `json:"calculatedField,omitempty" xml:"calculatedField"`
+	// ConditionScenario is POSITIVE or NEGATIVE for a JOIN case: the condition holds or not.
+	ConditionScenario string `json:"conditionScenario,omitempty" xml:"conditionScenario"`
 }
 
 // GetCDSTestCases lists the test cases SAP derives from an active CDS view, for a test class that uses
