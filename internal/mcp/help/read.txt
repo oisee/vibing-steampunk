@@ -53,6 +53,7 @@ Read metadata:
         With --block-free-sql: ADT package contents only; "skipped" says what that leaves out.
   SAP(action="read", target="MSAG ZMSG_CLASS")       - Message class
   SAP(action="read", target="TRAN SM30")              - Transaction info
+  SAP(action="read", target="FEATURE_TOGGLE ZDEMO_TOGGLE") - Feature toggle: on, off or undefined for client and user
   SAP(action="read", target="TYPE_INFO ZTYPE")        - Type info
   SAP(action="read", target="STRUCT ZSTRUCT")         - Structure definition
   SAP(action="read", target="CDS_DEPS ZDDL_VIEW")    - CDS dependencies
