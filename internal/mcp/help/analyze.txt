@@ -30,6 +30,8 @@ Side effects (database writes, COMMIT WORK, ...) of a unit, from its source:
 Code intelligence:
   SAP(action="analyze", params={"type": "definition", "source_url": "...", "source": "...", "line": 10, "start_column": 5, "end_column": 15})
   SAP(action="analyze", params={"type": "references", "object_url": "/sap/bc/adt/oo/classes/zcl_test"})
+      snippets=true adds the source lines that use it to each reference. Optional: line + column (one symbol),
+      max_results (default 50)
   SAP(action="analyze", params={"type": "completion", "source_url": "...", "source": "...", "line": 10, "column": 5})
   SAP(action="analyze", params={"type": "class_components", "class_url": "/sap/bc/adt/oo/classes/zcl_test"})
   SAP(action="analyze", params={"type": "type_hierarchy", "source_url": "...", "source": "...", "line": 10, "column": 5})

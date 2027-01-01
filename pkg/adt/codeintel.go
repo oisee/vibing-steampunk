@@ -102,6 +102,17 @@ type UsageReference struct {
 	Description      string `json:"description"`
 	PackageURI       string `json:"packageUri"`
 	PackageName      string `json:"packageName"`
+
+	// Snippets is filled only by AddUsageSnippets.
+	Snippets []UsageSnippet `json:"snippets,omitempty"`
+}
+
+// UsageSnippet is one source line that uses the searched object.
+type UsageSnippet struct {
+	URI         string `json:"uri" xml:"uri,attr"`                   // ends in #start=<line>,<column> when SAP sends a position
+	Matches     string `json:"matches,omitempty" xml:"matches,attr"` // columns of the match in Content, e.g. "4-7"
+	Content     string `json:"content" xml:"content"`
+	Description string `json:"description,omitempty" xml:"description"`
 }
 
 // FindReferences finds all references to a symbol.
@@ -154,7 +165,7 @@ func parseUsageReferences(data []byte) ([]UsageReference, error) {
 	}
 	type referencedObject struct {
 		URI              string    `xml:"uri,attr"`
-		ObjectIdentifier string    `xml:"objectIdentifier,attr"`
+		ObjectIdentifier string    `xml:"objectIdentifier"`
 		ParentURI        string    `xml:"parentUri,attr"`
 		IsResult         bool      `xml:"isResult,attr"`
 		CanHaveChildren  bool      `xml:"canHaveChildren,attr"`
@@ -199,6 +210,59 @@ func parseUsageReferences(data []byte) ([]UsageReference, error) {
 	}
 
 	return results, nil
+}
+
+// AddUsageSnippets reads the source lines behind refs and stores them in each
+// entry. An entry without an object identifier has no source lines in SAP.
+func (c *Client) AddUsageSnippets(ctx context.Context, refs []UsageReference) error {
+	if err := c.checkSafety(OpRead, "AddUsageSnippets"); err != nil {
+		return err
+	}
+	var ids strings.Builder
+	for _, ref := range refs {
+		if ref.ObjectIdentifier != "" {
+			fmt.Fprintf(&ids, `<usagereferences:objectIdentifier optional="false">%s</usagereferences:objectIdentifier>`,
+				escapeXML(ref.ObjectIdentifier))
+		}
+	}
+	if ids.Len() == 0 {
+		return nil
+	}
+
+	body := `<?xml version="1.0" encoding="UTF-8"?>
+<usagereferences:usageSnippetRequest xmlns:usagereferences="http://www.sap.com/adt/ris/usageReferences">
+  <usagereferences:objectIdentifiers>` + ids.String() + `</usagereferences:objectIdentifiers>
+  <usagereferences:affectedObjects/>
+</usagereferences:usageSnippetRequest>`
+
+	resp, err := c.transport.Request(ctx, "/sap/bc/adt/repository/informationsystem/usageSnippets", &RequestOptions{
+		Method:      http.MethodPost,
+		Body:        []byte(body),
+		ContentType: "application/*",
+		Accept:      "application/*",
+	})
+	if err != nil {
+		return fmt.Errorf("reading usage snippets failed: %w", err)
+	}
+
+	var result struct {
+		XMLName xml.Name `xml:"usageSnippetResult"`
+		Objects []struct {
+			ObjectIdentifier string         `xml:"objectIdentifier"`
+			Snippets         []UsageSnippet `xml:"codeSnippets>codeSnippet"`
+		} `xml:"codeSnippetObjects>codeSnippetObject"`
+	}
+	if err := xml.Unmarshal(resp.Body, &result); err != nil {
+		return fmt.Errorf("parsing usage snippets: %w", err)
+	}
+	snippets := make(map[string][]UsageSnippet, len(result.Objects))
+	for _, obj := range result.Objects {
+		snippets[obj.ObjectIdentifier] = append(snippets[obj.ObjectIdentifier], obj.Snippets...)
+	}
+	for i := range refs {
+		refs[i].Snippets = snippets[refs[i].ObjectIdentifier]
+	}
+	return nil
 }
 
 // extractTypeFromURI tries to extract the object type from ADT URI patterns

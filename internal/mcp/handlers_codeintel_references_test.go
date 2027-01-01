@@ -111,3 +111,35 @@ func TestReferencesSaysWhenEveryRowWasAContainer(t *testing.T) {
 		t.Error("containers only is an answer, and not the same as the resource returning nothing")
 	}
 }
+
+func TestReferencesSnippets(t *testing.T) {
+	fail := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("x-csrf-token", "test-token")
+		switch {
+		case r.Method != http.MethodPost:
+		case strings.HasSuffix(r.URL.Path, "/usageReferences"):
+			_, _ = w.Write([]byte(`<usageReferenceResult><referencedObjects><referencedObject uri="/sap/bc/adt/programs/programs/zfoo" isResult="true">` +
+				`<objectIdentifier>ABC</objectIdentifier></referencedObject></referencedObjects></usageReferenceResult>`))
+		case fail:
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			_, _ = w.Write([]byte(`<usageSnippetResult><codeSnippetObjects><codeSnippetObject><objectIdentifier>ABC</objectIdentifier>` +
+				`<codeSnippets><codeSnippet uri="/sap/bc/adt/programs/programs/zfoo/source/main#start=3,4" matches="4-7"><content>WRITE foo.</content>` +
+				`</codeSnippet></codeSnippets></codeSnippetObject></codeSnippetObjects></usageSnippetResult>`))
+		}
+	}))
+	defer srv.Close()
+	args := map[string]any{"object_url": "/sap/bc/adt/oo/classes/zcl_demo_order", "snippets": true}
+
+	out := referencesAnswer(t, srv, args)
+	if got := fmt.Sprint(out["references"]); !strings.Contains(got, "WRITE foo.") || out["snippets_error"] != nil {
+		t.Errorf("the source line is missing: %v", out)
+	}
+
+	fail = true
+	out = referencesAnswer(t, srv, args)
+	if refs, _ := out["references"].([]any); len(refs) != 1 || out["snippets_error"] == nil {
+		t.Errorf("without snippets the list must stay and the error be named: %v", out)
+	}
+}

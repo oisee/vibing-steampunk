@@ -724,6 +724,10 @@
           "object_url": {
             "description": "ADT URL of the object (e.g., /sap/bc/adt/oo/classes/ZCL_TEST)",
             "type": "string"
+          },
+          "snippets": {
+            "description": "Add the source lines that use the object to each reference (default: false)",
+            "type": "boolean"
           }
         },
         "required": [

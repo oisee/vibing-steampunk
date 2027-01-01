@@ -234,6 +234,7 @@ type readPOST struct {
 
 var readPOSTs = []readPOST{
 	{regexp.MustCompile(`^/sap/bc/adt/repository/informationsystem/usageReferences`), "where-used list: the scope travels in the body; nothing is stored"},
+	{regexp.MustCompile(`^/sap/bc/adt/repository/informationsystem/usageSnippets`), "source lines of where-used hits: the identifiers travel in the body; nothing is stored"},
 	{regexp.MustCompile(`^/sap/bc/adt/repository/nodestructure`), "package tree listing; ADT takes its filter as a POST"},
 	{regexp.MustCompile(`^/sap/bc/adt/datapreview/(freestyle|ddic)`), "data preview: SELECT only, the statement in the body; --block-free-sql governs free SQL"},
 	{regexp.MustCompile(`^/sap/bc/adt/checkruns`), "syntax check of the source in the body; reports diagnostics, stores nothing"},
