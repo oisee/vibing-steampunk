@@ -16,6 +16,8 @@ Read source with context (recommended):
   SAP(action="read", target="SRVD ZSRVD_NAME")
   SAP(action="read", target="INCL ZINCLUDE_NAME")
   SAP(action="read", target="FUGR ZFUNC_GROUP")
+  SAP(action="read", target="XSLT ZDEMO_TO_XML")   - XSLT program or simple transformation
+  SAP(action="read", target="SKTD ZDDL_VIEW")      - Knowledge transfer document of an object, as Markdown
 
 Read with options:
   SAP(action="read", target="CLAS ZCL_TEST", params={"include": "testclasses"})
