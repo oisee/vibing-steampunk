@@ -2229,7 +2229,7 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
-      "description": "Move an ABAP object to a different package. Uses ZADT_VSP WebSocket to call TR_TADIR_INTERFACE. Requires ZADT_VSP deployed.",
+      "description": "Move an ABAP object to a different package. Uses ZADT_VSP (TR_TADIR_INTERFACE) when it is deployed, else ADT's change-package refactoring.",
       "inputSchema": {
         "properties": {
           "new_package": {
@@ -2242,6 +2242,10 @@
           },
           "object_type": {
             "description": "Object type: CLAS, PROG, INTF, FUGR, TABL, etc.",
+            "type": "string"
+          },
+          "transport": {
+            "description": "Transport request for a move to or from a transportable package; the move then goes through ADT (optional)",
             "type": "string"
           }
         },

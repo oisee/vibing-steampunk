@@ -784,9 +784,26 @@ func (s *Server) handleMoveObject(ctx context.Context, request mcp.CallToolReque
 		return newToolResultError(err.Error()), nil
 	}
 
-	// Ensure WebSocket client is connected
-	if err := s.ensureDebugWSClient(ctx); err != nil {
-		return newToolResultError(fmt.Sprintf("Failed to connect to ZADT_VSP WebSocket: %v. Ensure ZADT_VSP is deployed and SAPC/SICF are configured.", err)), nil
+	// ZADT_VSP moves every TADIR object but takes no transport request. ADT's own refactoring covers
+	// a given request and systems without ZADT_VSP, for the objects ADT knows.
+	transport := getStringParam(request.GetArguments(), "transport")
+	var wsErr error
+	if transport == "" {
+		wsErr = s.ensureDebugWSClient(ctx)
+	}
+	if transport != "" || wsErr != nil {
+		used, err := s.adtClient.MovePackage(ctx, objectType, objectName, newPackage, transport)
+		if err != nil && wsErr != nil {
+			return newToolResultError(fmt.Sprintf("MoveObject failed through ADT: %v. ZADT_VSP, the other way to move objects, is not reachable: %v", err, wsErr)), nil
+		}
+		if err != nil {
+			return newToolResultError(fmt.Sprintf("MoveObject failed: %v", err)), nil
+		}
+		text := fmt.Sprintf("Object moved successfully.\n\nObject: %s %s\nNew Package: %s", objectType, objectName, newPackage)
+		if used != "" {
+			text += "\nTransport: " + used
+		}
+		return mcp.NewToolResultText(text), nil
 	}
 
 	result, err := s.debugWSClient.MoveObject(ctx, objectType, objectName, newPackage)
