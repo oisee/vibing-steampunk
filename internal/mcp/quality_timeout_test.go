@@ -37,6 +37,8 @@ func qualitySAP(t *testing.T, delay time.Duration, onRun func()) (*httptest.Serv
 		switch r.URL.Path {
 		case "/sap/bc/adt/core/discovery":
 			_, _ = io.WriteString(w, `<service/>`)
+		case "/sap/bc/adt/atc/variants":
+			_, _ = io.WriteString(w, `<namedItemList><namedItem><name>`+r.URL.Query().Get("name")+`</name></namedItem></namedItemList>`)
 		case "/sap/bc/adt/atc/worklists":
 			_, _ = io.WriteString(w, "DEMO-WORKLIST")
 		case "/sap/bc/adt/atc/runs":
