@@ -290,6 +290,7 @@ var readOnlyClasses = map[string]surfaceClass{
 
 	// --- SAP(): analyze, switch-routed ---
 	"SAP analyze type=definition":                  clsRead,
+	"SAP analyze type=cds_annotations":             clsRead,
 	"SAP analyze type=cds_impact":                  clsRead,
 	"SAP analyze type=references":                  clsRead,
 	"SAP analyze type=completion":                  clsRead,
