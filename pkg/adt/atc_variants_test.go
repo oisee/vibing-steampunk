@@ -67,4 +67,10 @@ func TestListATCVariants(t *testing.T) {
 	if query != "*" {
 		t.Errorf("name = %q, want *", query)
 	}
+
+	query = ""
+	c.config.Safety.DisallowedOps = "R"
+	if _, err := c.ListATCVariants(context.Background(), ""); err == nil || query != "" {
+		t.Errorf("reads are disallowed, got err %v, query %q", err, query)
+	}
 }

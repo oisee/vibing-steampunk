@@ -18,6 +18,9 @@ type ATCVariant struct {
 
 // ListATCVariants lists the check variants whose name matches pattern ("*" is the wildcard, empty means all).
 func (c *Client) ListATCVariants(ctx context.Context, pattern string) ([]ATCVariant, error) {
+	if err := c.checkSafety(OpRead, "ListATCVariants"); err != nil {
+		return nil, err
+	}
 	pattern = strings.TrimSpace(pattern)
 	if pattern == "" {
 		pattern = "*"
