@@ -165,6 +165,13 @@ Profiler traces:
       and cut to top (default 50, 0 for all). raw=true returns ADT's XML, capped at 256 KB.
       For a long run, record with Hit List aggregation: no aggregation or By Call Stack can
       fill the trace file within seconds.
+  SAP(action="analyze", params={"type": "create_trace_request", "process_type": "HTTP", "object_type": "URL"})
+      records the next matching runs, then list_traces shows them. process_type: HTTP (URL), DIALOG
+      (TRANSACTION, REPORT), BATCH (REPORT), RFC (FUNCTION_MODULE), SHARED_OBJECTS_AREA, ANY (default; any
+      object_type). Optional: user (default: the logon user), description, executions (1), valid_minutes (60),
+      aggregate (true), sql_trace (false)
+  SAP(action="analyze", params={"type": "list_trace_requests"})      - open and finished requests with their traces
+  SAP(action="analyze", params={"type": "delete_trace_request", "request_id": "..."})
 
 SQL traces:
   SAP(action="analyze", params={"type": "sql_trace_state"})

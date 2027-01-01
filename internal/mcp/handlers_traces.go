@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -15,8 +16,11 @@ import (
 // traceAnalysisTypes is the routing table as data; see analysisTypes.
 func (s *Server) traceAnalysisTypes() map[string]server.ToolHandlerFunc {
 	return map[string]server.ToolHandlerFunc{
-		"list_traces": s.handleListTraces,
-		"get_trace":   s.handleGetTrace,
+		"list_traces":          s.handleListTraces,
+		"get_trace":            s.handleGetTrace,
+		"list_trace_requests":  s.handleListTraceRequests,
+		"create_trace_request": s.handleCreateTraceRequest,
+		"delete_trace_request": s.handleDeleteTraceRequest,
 	}
 }
 
@@ -103,4 +107,46 @@ func (s *Server) handleGetTrace(ctx context.Context, request mcp.CallToolRequest
 
 	result, _ := json.MarshalIndent(analysis, "", "  ")
 	return mcp.NewToolResultText(string(result)), nil
+}
+
+func (s *Server) handleListTraceRequests(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	requests, err := s.adtClient.ListTraceRequests(ctx, getStringParam(request.GetArguments(), "user"))
+	if err != nil {
+		return wrapErr("ListTraceRequests", err), nil
+	}
+	return newToolResultJSON(requests), nil
+}
+
+func (s *Server) handleCreateTraceRequest(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+	opts := adt.CreateTraceRequestOptions{
+		User:        getStringParam(args, "user"),
+		Description: getStringParam(args, "description"),
+		ProcessType: getStringParam(args, "process_type"),
+		ObjectType:  getStringParam(args, "object_type"),
+	}
+	if n, ok := getFloatParam(args, "executions"); ok {
+		opts.Executions = int(n)
+	}
+	if n, ok := getFloatParam(args, "valid_minutes"); ok {
+		opts.Valid = time.Duration(n) * time.Minute
+	}
+	if aggregate, ok := getBoolParam(args, "aggregate"); ok {
+		opts.NoAggregation = !aggregate
+	}
+	opts.SQLTrace, _ = getBoolParam(args, "sql_trace")
+
+	requests, err := s.adtClient.CreateTraceRequest(ctx, opts)
+	if err != nil {
+		return wrapErr("CreateTraceRequest", err), nil
+	}
+	return newToolResultJSON(requests), nil
+}
+
+func (s *Server) handleDeleteTraceRequest(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	id := getStringParam(request.GetArguments(), "request_id")
+	if err := s.adtClient.DeleteTraceRequest(ctx, id); err != nil {
+		return wrapErr("DeleteTraceRequest", err), nil
+	}
+	return mcp.NewToolResultText("Deleted trace request " + id), nil
 }
