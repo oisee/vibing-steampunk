@@ -60,6 +60,8 @@ Read metadata:
   SAP(action="read", target="CDS_ELEMENTS ZDDL_VIEW") - CDS element info
   SAP(action="read", target="VIEW ZDDIC_VIEW")       - DDIC view
   SAP(action="read", target="SRVB ZSB_TEST")         - Service binding
+  SAP(action="read", target="SRVB_PREVIEW ZSB_TEST", params={"entity_set": "Travel"})
+      - service URL and entity sets; with entity_set also the URL of its Fiori Elements preview
   SAP(action="read", target="CLASS_INFO ZCL_TEST")   - Class metadata
   SAP(action="read", target="CLAS_INCLUDE ZCL_TEST", params={"include_type": "testclasses"})
       include_type: definitions, implementations, macros, testclasses

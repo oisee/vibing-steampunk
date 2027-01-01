@@ -215,7 +215,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	// --- SAP(): clsRead, query, search, grep ---
 	"SAP read PROG": clsRead, "SAP read CLAS": clsRead, "SAP read INTF": clsRead, "SAP read FUNC": clsRead,
 	"SAP read FUGR": clsRead, "SAP read INCL": clsRead, "SAP read DDLS": clsRead, "SAP read DDLX": clsRead, "SAP read BDEF": clsRead,
-	"SAP read SRVD": clsRead, "SAP read SRVB": clsRead, "SAP read MSAG": clsRead, "SAP read VIEW": clsRead,
+	"SAP read SRVD": clsRead, "SAP read SRVB": clsRead, "SAP read SRVB_PREVIEW": clsRead, "SAP read MSAG": clsRead, "SAP read VIEW": clsRead,
 	"SAP read ENHO": clsRead, "SAP read TABL": clsRead, "SAP read DEVC": clsRead, "SAP read DEVC inventory": clsRead, "SAP read IDOC": clsRead,
 	"SAP read TRAN": clsRead, "SAP read TYPE_INFO": clsRead, "SAP read STRUCT": clsRead,
 	"SAP read CDS_DEPS": clsRead, "SAP read CDS_IMPACT": clsRead, "SAP read CDS_ELEMENTS": clsRead,
@@ -532,7 +532,7 @@ func actionCases() []actionCase {
 		srcRead("PROG", "ZDEMO_REPORT"), srcRead("CLAS", "ZCL_DEMO"), srcRead("INTF", "ZIF_DEMO"),
 		srcRead("FUNC", "Z_DEMO_FM"), srcRead("FUGR", "ZDEMO_FG"), srcRead("INCL", "ZDEMO_INCL"),
 		srcRead("DDLS", "ZDEMO_DDLS"), srcRead("DDLX", "ZDEMO_DDLX"), srcRead("BDEF", "ZDEMO_BDEF"), srcRead("SRVD", "ZDEMO_SRV"),
-		srcRead("SRVB", "ZDEMO_SRVB"), srcRead("MSAG", "ZDEMO_MSG"), srcRead("VIEW", "ZDEMO_VIEW"),
+		srcRead("SRVB", "ZDEMO_SRVB"), srcRead("SRVB_PREVIEW", "ZDEMO_SRVB"), srcRead("MSAG", "ZDEMO_MSG"), srcRead("VIEW", "ZDEMO_VIEW"),
 		srcRead("ENHO", "ZDEMO_ENHO"), srcRead("TABL", "ZDEMO_TAB"), srcRead("DEVC", "$TMP"),
 		srcRead("IDOC", "0000000000000001"), srcRead("TRAN", "ZDEMO_TCODE"), srcRead("TYPE_INFO", "ZDEMO_TYPE"),
 		srcRead("STRUCT", "ZDEMO_TAB"), srcRead("CDS_DEPS", "ZDEMO_DDLS"), srcRead("CDS_IMPACT", "ZDEMO_DDLS"),
