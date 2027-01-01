@@ -77,6 +77,7 @@ func getUnhandledErrorMessage(action, objectType, objectName string) string {
 		sb.WriteString("Test needs an object:\n")
 		sb.WriteString("  Unit tests: params={\"object_url\": \"/sap/bc/adt/oo/classes/zcl_test\"}\n")
 		sb.WriteString("  ATC:        target=\"ATC\", params={\"object_url\": \"/sap/bc/adt/oo/classes/zcl_test\"}\n")
+		sb.WriteString("  Exemption:  params={\"type\": \"atc_exemption_proposal\", \"marker\": \"...\"}, then atc_exemption_request\n")
 		sb.WriteString("Use SAP(action=\"help\", target=\"test\") for examples.")
 	case "analyze":
 		sb.WriteString("Common types (params.type): syntax_check, call_graph, callers, callees,\n")

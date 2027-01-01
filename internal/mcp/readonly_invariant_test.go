@@ -141,6 +141,9 @@ func (f *fakeSAP) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write([]byte(fakeSearchHits(q.Get("query"))))
+	case strings.HasSuffix(r.URL.Path, "/atc/exemptions/apply"):
+		_, _ = w.Write([]byte(`<exemptionApply><exemptionProposal><package>$TMP</package><restriction><thisFinding enabled="true"/></restriction>` +
+			`<approver/><reason/><justification/></exemptionProposal></exemptionApply>`))
 	case strings.Contains(r.URL.Path, "/source/"):
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write([]byte(fakeSource))
