@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -367,6 +368,75 @@ func (c *Client) CreateFunctionModule(ctx context.Context, opts CreateFunctionMo
 		result.Message = "RFC-enabled function module created and activated"
 	} else {
 		result.Message = "Function module created and activated"
+	}
+	return result, nil
+}
+
+// CloneFunctionModuleOptions names a function module and the copy to make.
+type CloneFunctionModuleOptions struct {
+	SourceGroup string
+	SourceName  string
+	// TargetGroup is an existing group; empty puts the copy next to the original.
+	TargetGroup string
+	TargetName  string
+	PackageName string
+	Transport   string
+}
+
+// CloneFunctionModule copies a function module, signature and remote-enabled
+// flag included, to a new name.
+func (c *Client) CloneFunctionModule(ctx context.Context, opts CloneFunctionModuleOptions) (*CloneObjectResult, error) {
+	if err := c.checkSafety(OpCreate, "CloneFunctionModule"); err != nil {
+		return nil, err
+	}
+	if opts.TargetGroup == "" {
+		opts.TargetGroup = opts.SourceGroup
+	}
+	sourceName, targetName := strings.ToUpper(opts.SourceName), strings.ToUpper(opts.TargetName)
+
+	info, err := c.GetFunctionModule(ctx, opts.SourceGroup, sourceName)
+	if err != nil {
+		return nil, err
+	}
+	// Only these two can be created; a copied update module would silently run as a normal one.
+	switch strings.ToLower(info.ProcessingType) {
+	case "", FunctionProcessingNormal, FunctionProcessingRFC:
+	default:
+		return nil, fmt.Errorf("%s has processing type %q, which a copy cannot keep: nothing was created", sourceName, info.ProcessingType)
+	}
+	source, err := c.GetFunction(ctx, sourceName, opts.SourceGroup)
+	if err != nil {
+		return nil, fmt.Errorf("reading function module %s: %w", sourceName, err)
+	}
+	header := regexp.MustCompile(`(?im)^(\s*FUNCTION\s+)` + regexp.QuoteMeta(sourceName) + `([\s.]|$)`)
+	if !header.MatchString(source) {
+		return nil, fmt.Errorf("the source of %s has no FUNCTION %s statement to rename", sourceName, sourceName)
+	}
+
+	created, err := c.CreateFunctionModule(ctx, CreateFunctionModuleOptions{
+		Group:       opts.TargetGroup,
+		Name:        targetName,
+		Description: "Copy of " + sourceName,
+		PackageName: opts.PackageName,
+		Transport:   opts.Transport,
+		RFCEnabled:  strings.EqualFold(info.ProcessingType, FunctionProcessingRFC),
+		Source:      header.ReplaceAllString(source, "${1}"+targetName+"${2}"),
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := &CloneObjectResult{
+		Success:    created.Success,
+		SourceName: sourceName,
+		TargetName: targetName,
+		ObjectType: "FUNC",
+		Package:    opts.PackageName,
+		Message:    created.Message,
+	}
+	if !created.Success {
+		if actErr := ActivationResultError(created.Activation); actErr != nil {
+			result.Message += ": " + actErr.Error()
+		}
 	}
 	return result, nil
 }

@@ -17,6 +17,7 @@ Create object:
       client-independent table with no client field. Non-key client-typed columns (SRC_CLIENT)
       are plain data columns; a client-typed key field after the first is refused.
   SAP(action="create", target="CLONE", params={"object_type": "CLAS", "source_name": "ZCL_OLD", "target_name": "ZCL_NEW", "package": "$TMP"})
+  SAP(action="create", target="CLONE", params={"object_type": "FUNC", "parent": "ZVSP_DEMO", "source_name": "ZVSP_DEMO_FM", "target_name": "ZVSP_DEMO_FM2", "package": "$TMP"})   ("target_parent": another existing group; "transport")
   SAP(action="create", target="STRUCT", params={"description": "Demo", "package": "$TMP",
       "source": "@AbapCatalog.enhancement.category : #EXTENSIBLE_ANY
 define structure zdemo {

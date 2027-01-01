@@ -200,10 +200,10 @@ func (s *Server) registerCRUDTools(shouldRegister func(string) bool) {
 
 	if shouldRegister("CloneObject") {
 		s.mcpServer.AddTool(mcp.NewTool("CloneObject",
-			mcp.WithDescription("Copy an ABAP object to a new name. Replaces object name in source. Supports PROG, CLAS, INTF."),
+			mcp.WithDescription("Copy an ABAP object to a new name. Replaces object name in source. Supports PROG, CLAS, INTF, FUNC."),
 			mcp.WithString("object_type",
 				mcp.Required(),
-				mcp.Description("Object type: PROG, CLAS, INTF"),
+				mcp.Description("Object type: PROG, CLAS, INTF, FUNC"),
 			),
 			mcp.WithString("source_name",
 				mcp.Required(),
@@ -216,6 +216,15 @@ func (s *Server) registerCRUDTools(shouldRegister func(string) bool) {
 			mcp.WithString("package",
 				mcp.Required(),
 				mcp.Description("Target package (e.g., $TMP)"),
+			),
+			mcp.WithString("parent",
+				mcp.Description("FUNC only: function group of source_name"),
+			),
+			mcp.WithString("target_parent",
+				mcp.Description("FUNC only: existing function group for the copy (default: parent)"),
+			),
+			mcp.WithString("transport",
+				mcp.Description("FUNC only: transport request for a copy outside a local package"),
 			),
 		), s.handleCloneObject)
 	}

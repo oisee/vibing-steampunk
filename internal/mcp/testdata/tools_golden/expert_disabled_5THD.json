@@ -255,15 +255,19 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
-      "description": "Copy an ABAP object to a new name. Replaces object name in source. Supports PROG, CLAS, INTF.",
+      "description": "Copy an ABAP object to a new name. Replaces object name in source. Supports PROG, CLAS, INTF, FUNC.",
       "inputSchema": {
         "properties": {
           "object_type": {
-            "description": "Object type: PROG, CLAS, INTF",
+            "description": "Object type: PROG, CLAS, INTF, FUNC",
             "type": "string"
           },
           "package": {
             "description": "Target package (e.g., $TMP)",
+            "type": "string"
+          },
+          "parent": {
+            "description": "FUNC only: function group of source_name",
             "type": "string"
           },
           "source_name": {
@@ -272,6 +276,14 @@
           },
           "target_name": {
             "description": "Name for the new object",
+            "type": "string"
+          },
+          "target_parent": {
+            "description": "FUNC only: existing function group for the copy (default: parent)",
+            "type": "string"
+          },
+          "transport": {
+            "description": "FUNC only: transport request for a copy outside a local package",
             "type": "string"
           }
         },
