@@ -145,12 +145,18 @@ func (s *Server) handleFindReferences(ctx context.Context, request mcp.CallToolR
 	if line > 0 || column > 0 {
 		answer["position"] = map[string]int{"line": line, "column": column}
 	}
+	shown := hits
 	if len(hits) > maxResults {
-		answer["references"] = hits[:maxResults]
+		shown = hits[:maxResults]
 		answer["truncated"] = fmt.Sprintf("showing %d of %d; raise max_results to see the rest",
 			maxResults, len(hits))
-	} else {
-		answer["references"] = hits
+	}
+	answer["references"] = shown
+	if snippets, _ := getBoolParam(request.GetArguments(), "snippets"); snippets {
+		// The list is an answer without the source lines too, so it is kept.
+		if err := s.adtClient.AddUsageSnippets(ctx, shown); err != nil {
+			answer["snippets_error"] = err.Error()
+		}
 	}
 	if len(hits) == 0 && len(results) > 0 {
 		// Every row was scaffolding. That is an answer, and it is not the same

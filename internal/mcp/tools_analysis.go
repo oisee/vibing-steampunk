@@ -235,6 +235,9 @@ func (s *Server) registerCodeIntelTools(shouldRegister func(string) bool) {
 			mcp.WithNumber("column",
 				mcp.Description("Column number for position-based reference search (1-based, optional)"),
 			),
+			mcp.WithBoolean("snippets",
+				mcp.Description("Add the source lines that use the object to each reference (default: false)"),
+			),
 		), s.handleFindReferences)
 	}
 
