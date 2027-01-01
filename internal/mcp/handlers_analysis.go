@@ -34,6 +34,7 @@ func countExecutable(edges []adt.CallGraphEdge) int {
 // anything that wants to check the surface without calling into SAP.
 func (s *Server) analysisTypes() map[string]server.ToolHandlerFunc {
 	return map[string]server.ToolHandlerFunc{
+		"cds_annotations":     s.handleCDSAnnotations,
 		"call_graph":          s.handleGetCallGraph,
 		"object_structure":    s.handleGetObjectStructure,
 		"callers":             s.handleGetCallersOf,
@@ -554,4 +555,12 @@ func (s *Server) handleTraceExecution(ctx context.Context, request mcp.CallToolR
 
 	jsonResult, _ := json.MarshalIndent(output, "", "  ")
 	return mcp.NewToolResultText(string(jsonResult)), nil
+}
+
+func (s *Server) handleCDSAnnotations(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	result, err := s.adtClient.GetCDSAnnotations(ctx, getStringParam(req.GetArguments(), "name"))
+	if err != nil {
+		return wrapErr("GetCDSAnnotations", err), nil
+	}
+	return newToolResultJSON(result), nil
 }
