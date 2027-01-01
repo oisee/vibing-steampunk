@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -59,5 +60,21 @@ func TestSearchSource(t *testing.T) {
 func TestSearchSourceRejectsAnotherDocument(t *testing.T) {
 	if _, err := parseSourceSearch([]byte("<html><body>logon</body></html>")); err == nil {
 		t.Error("an HTML page passed for an empty result")
+	}
+}
+
+func TestSourceSearchType(t *testing.T) {
+	for given, want := range map[string]string{"clas": "CLAS", "CLAS/OC": "CLAS", "FUGR/F": "FUGR", "FUGR/FF": "FUNC"} {
+		if got := sourceSearchType(given); got != want {
+			t.Errorf("sourceSearchType(%q) = %q, want %q", given, got, want)
+		}
+	}
+}
+
+func TestSourceSearchIncludeOfAClassWithALongName(t *testing.T) {
+	const class = "ZCL_DEMO_NAME_OF_30_CHARACTERS"
+	hits, err := parseSourceSearch([]byte(strings.ReplaceAll(sourceSearchXML, "ZCL_DEMO%3d%3d%3d%3dCCAU", class+"CCAU")))
+	if err != nil || len(hits) != 2 || hits[0].Name != class || hits[0].Include != class+"CCAU" {
+		t.Errorf("hits = %+v, %v", hits, err)
 	}
 }

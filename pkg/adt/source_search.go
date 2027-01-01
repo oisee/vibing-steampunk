@@ -49,7 +49,7 @@ func (c *Client) SearchSource(ctx context.Context, text, objectType, packageName
 		"searchToIndex":   {strconv.Itoa(maxResults)},
 	}
 	if objectType != "" {
-		query.Set("objectType", strings.ToUpper(objectType))
+		query.Set("objectType", sourceSearchType(objectType))
 	}
 	if packageName != "" {
 		query.Set("packageName", strings.ToUpper(packageName))
@@ -62,6 +62,17 @@ func (c *Client) SearchSource(ctx context.Context, text, objectType, packageName
 		return nil, fmt.Errorf("searching source: %w", err)
 	}
 	return parseSourceSearch(resp.Body)
+}
+
+// sourceSearchType is the short name the search knows a type by: CLAS for
+// CLAS/OC, FUNC for FUGR/FF.
+func sourceSearchType(objectType string) string {
+	objectType = strings.ToUpper(strings.TrimSpace(objectType))
+	if objectType == "FUGR/FF" {
+		return "FUNC"
+	}
+	short, _, _ := strings.Cut(objectType, "/")
+	return short
 }
 
 func parseSourceSearch(data []byte) ([]SourceSearchHit, error) {
@@ -94,6 +105,8 @@ func parseSourceSearch(data []byte) ([]SourceSearchHit, error) {
 			// The include of a class is its name padded with "=" to 30, then a suffix.
 			if owner, _, padded := strings.Cut(m[1], "="); padded {
 				hit.Name, hit.Include = owner, m[1]
+			} else if o.Main.Type == "CLAS/I" && len(m[1]) > 30 { // a name of 30 characters has no padding
+				hit.Name, hit.Include = m[1][:30], m[1]
 			}
 		}
 		for _, l := range o.Lines {
