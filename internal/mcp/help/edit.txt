@@ -49,3 +49,8 @@ Writes, EDITSOURCE and the activations take "timeout" in seconds for the whole c
 Service binding:
   SAP(action="edit", target="PUBLISH_SERVICE", params={"service_name": "ZSB_TEST"})
   SAP(action="edit", target="UNPUBLISH_SERVICE", params={"service_name": "ZSB_TEST"})
+
+Table technical settings:
+  SAP(action="edit", target="TABL_SETTINGS ZDEMO_TAB", params={"settings":{"sizeCategory":"1","loggingEnabled":true}})
+  Use field names and types from read TABL_SETTINGS. Only supplied fields change.
+  Optional transport. Locks the settings and saves the inactive version. Activate the table separately.

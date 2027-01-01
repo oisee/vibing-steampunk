@@ -54,6 +54,9 @@ func (s *Server) routeSourceAction(ctx context.Context, action, objectType, obje
 
 	if action == "edit" {
 		// High-level WriteSource
+		if objectType == "TABL_SETTINGS" {
+			return s.callHandler(ctx, s.handleUpdateTableSettings, map[string]any{"name": objectName, "settings": params["settings"], "transport": params["transport"]})
+		}
 		switch objectType {
 		case "CLAS", "PROG", "INTF", "FUNC", "INCL", "DDLS", "DDLX", "BDEF", "SRVD", "MSAG", "TABL":
 			if src := getStringParam(params, "source"); src != "" {
