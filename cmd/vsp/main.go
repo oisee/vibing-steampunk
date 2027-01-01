@@ -159,6 +159,7 @@ func init() {
 	rootCmd.Flags().String("sso-profile", "", "Browser profile directory for SSO (a Windows path when running under WSL)")
 	rootCmd.Flags().String("sso-helper", "", "Path to the Windows SSO capture helper (vsp-sso.exe), used under WSL")
 	rootCmd.Flags().String("sso-on-expiry", "window", "When a silent SSO refresh needs a human: 'window' opens a browser, 'error' reports what to run")
+	rootCmd.Flags().String("service-key", "", "BTP ABAP Environment service key file (JSON): sign in through the browser with OAuth, then renew the token without asking. Takes the URL from the key (also SAP_SERVICE_KEY)")
 	rootCmd.Flags().Bool("saml-auth", false, "Authenticate via programmatic SAML SSO (no browser, no MFA)")
 	rootCmd.Flags().String("saml-user", "", "SAML/IAS username (email)")
 	rootCmd.Flags().String("saml-password", "", "SAML/IAS password")
@@ -286,6 +287,13 @@ func runServer(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	// A service key names the system, so it is read before the URL is required.
+	serviceKey, err := readServiceKey(cmd)
+	if err != nil {
+		cmd.SilenceUsage = true
+		return err
+	}
+
 	// Validate configuration
 	if err := validateConfig(); err != nil {
 		return err
@@ -325,8 +333,13 @@ func runServer(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Process cookie authentication
-	if err := processCookieAuth(cmd); err != nil {
+	// Process cookie authentication, unless a service key is the logon
+	if serviceKey != nil {
+		if err := loginWithServiceKey(cmd.Context(), serviceKey); err != nil {
+			cmd.SilenceUsage = true
+			return err
+		}
+	} else if err := processCookieAuth(cmd); err != nil {
 		return err
 	}
 
@@ -345,6 +358,8 @@ func runServer(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "[VERBOSE] Auth: transport command %s (it authenticates; no local port)\n", adt.TransportCmdName(cfg.TransportCmd))
 		} else if cfg.Username != "" {
 			fmt.Fprintf(os.Stderr, "[VERBOSE] Auth: Basic (user: %s)\n", cfg.Username)
+		} else if cfg.BearerToken != nil {
+			fmt.Fprintf(os.Stderr, "[VERBOSE] Auth: OAuth (BTP service key)\n")
 		} else if cfg.ReauthFunc != nil {
 			fmt.Fprintf(os.Stderr, "[VERBOSE] Auth: SSO/SAML (%d cookies, re-authenticates when the session expires)\n", len(cfg.Cookies))
 		} else if len(cfg.Cookies) > 0 {
@@ -488,7 +503,7 @@ func resolveConfig(cmd *cobra.Command) {
 	hasBrowserAuth := browserAuth || viper.GetBool("BROWSER_AUTH")
 	samlAuth, _ := cmd.Flags().GetBool("saml-auth")
 	hasSAMLAuth := samlAuth || viper.GetBool("SAML_AUTH")
-	hasCookieAuth := cookieAuthViaCLI || cookieAuthViaEnv || hasBrowserAuth || hasSAMLAuth || ssoRequested(cmd)
+	hasCookieAuth := cookieAuthViaCLI || cookieAuthViaEnv || hasBrowserAuth || hasSAMLAuth || ssoRequested(cmd) || serviceKeyPath(cmd) != ""
 
 	// Transport command: --transport-cmd/--transport-arg > SAP_TRANSPORT_CMD
 	cfg.TransportCmd, transportCmdErr = resolveTransportCmd(cmd)
@@ -992,7 +1007,7 @@ func processCookieAuth(cmd *cobra.Command) error {
 	}
 
 	if authMethods == 0 {
-		return fmt.Errorf("authentication required. Use --user/--password, --cookie-file, --cookie-string, --browser-auth, --saml-auth, or --transport-cmd")
+		return fmt.Errorf("authentication required. Use --user/--password, --cookie-file, --cookie-string, --browser-auth, --saml-auth, --service-key, or --transport-cmd")
 	}
 
 	// If cookies already set by browser auth, we're done

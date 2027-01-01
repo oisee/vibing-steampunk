@@ -65,6 +65,10 @@ type Config struct {
 	CacheTTL   time.Duration
 	CacheStore ResponseStore
 
+	// BearerToken supplies the token of an OAuth logon (BTP ABAP Environment)
+	// for each request. Nil means basic or cookie auth.
+	BearerToken func(ctx context.Context) (string, error)
+
 	// ReauthFunc is called on 401 to re-authenticate (e.g., re-run SAML dance).
 	// Returns fresh cookies for the SAP system. Only used when HasBasicAuth() is false.
 	ReauthFunc func(ctx context.Context) (map[string]string, error)
@@ -448,6 +452,9 @@ func (c *Config) NewHTTPClient() *http.Client {
 	// on a port-changing hop, where this predicate is deliberately the looser
 	// of the two.
 	sapURL, _ := url.Parse(c.BaseURL)
+	if c.BearerToken != nil {
+		client.Transport = &bearerTransport{base: client.Transport, sap: sapURL, token: c.BearerToken}
+	}
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
 			return fmt.Errorf("too many redirects")

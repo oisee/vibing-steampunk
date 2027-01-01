@@ -222,6 +222,11 @@ func (p *systemParams) pin() (*adt.IdentityPin, error) {
 // interactiveLogon reports a logon flow that runs before the server starts
 // and talks to SAP or an identity provider on its own: browser, SAML or SSO.
 func interactiveLogon(cmd *cobra.Command) bool {
+	return serviceKeyPath(cmd) != "" || otherInteractiveLogon(cmd)
+}
+
+// otherInteractiveLogon is the same without the service key.
+func otherInteractiveLogon(cmd *cobra.Command) bool {
 	browser, _ := cmd.Flags().GetBool("browser-auth")
 	saml, _ := cmd.Flags().GetBool("saml-auth")
 	return browser || saml || viper.GetBool("BROWSER_AUTH") || viper.GetBool("SAML_AUTH") || ssoRequested(cmd)
