@@ -353,6 +353,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP analyze type=usage_examples":      clsRead,
 	"SAP analyze type=variants":            clsRead,
 	"SAP analyze type=where_used_config":   clsRead,
+	"SAP analyze type=object_relations":    clsRead,
 
 	// --- SAP(): debug ---
 	"SAP debug AMDP_ADT_START":       knownGap(kindExecute, gapAMDP),
