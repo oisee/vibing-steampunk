@@ -32,6 +32,10 @@ func (s *Server) routeATCAction(ctx context.Context, action, objectType, objectN
 		return s.callHandler(ctx, s.handleRunATCCheck, paramsWithAlias(params, "object_url", "object_uri"))
 	case "atc_customizing":
 		return s.callHandler(ctx, s.handleGetATCCustomizing, params)
+	case "atc_exemption_proposal":
+		return s.callHandler(ctx, s.handleGetATCExemptionProposal, params)
+	case "atc_exemption_request":
+		return s.callHandler(ctx, s.handleRequestATCExemption, params)
 	}
 	return nil, false, nil
 }
@@ -105,4 +109,27 @@ func (s *Server) handleGetATCCustomizing(ctx context.Context, request mcp.CallTo
 
 	output, _ := json.MarshalIndent(result, "", "  ")
 	return mcp.NewToolResultText(string(output)), nil
+}
+
+func (s *Server) handleGetATCExemptionProposal(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	proposal, err := s.adtClient.GetATCExemptionProposal(ctx, getStringParam(request.GetArguments(), "marker"))
+	if err != nil {
+		return wrapErr("GetATCExemptionProposal", err), nil
+	}
+	return newToolResultJSON(proposal), nil
+}
+
+func (s *Server) handleRequestATCExemption(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+	message, err := s.adtClient.RequestATCExemption(ctx, adt.ATCExemptionRequest{
+		Marker:        getStringParam(args, "marker"),
+		Approver:      getStringParam(args, "approver"),
+		Reason:        getStringParam(args, "reason"),
+		Justification: getStringParam(args, "justification"),
+		Notify:        getStringParam(args, "notify"),
+	})
+	if err != nil {
+		return wrapErr("RequestATCExemption", err), nil
+	}
+	return mcp.NewToolResultText(message), nil
 }

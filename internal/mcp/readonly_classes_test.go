@@ -285,6 +285,8 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP test type=unit include_dangerous": clsExecute,
 	"SAP test type=atc":                    clsRead,
 	"SAP test type=atc_customizing":        clsRead,
+	"SAP test type=atc_exemption_proposal": clsRead,
+	"SAP test type=atc_exemption_request":  clsMutate,
 	"SAP test ATC":                         clsRead,
 	"SAP test ATC_CUSTOMIZING":             clsRead,
 
@@ -636,6 +638,9 @@ func actionCases() []actionCase {
 		{Name: "SAP test type=unit include_dangerous", Action: "test", Exact: true, Params: kv("type", "unit", "object_url", obj, "include_dangerous", true)},
 		{Name: "SAP test type=atc", Action: "test", Like: "RunATCCheck", Params: kv("type", "atc")},
 		{Name: "SAP test type=atc_customizing", Action: "test", Like: "GetATCCustomizing", Params: kv("type", "atc_customizing")},
+		{Name: "SAP test type=atc_exemption_proposal", Action: "test", Exact: true, Params: kv("type", "atc_exemption_proposal", "marker", "atc:0123,1")},
+		{Name: "SAP test type=atc_exemption_request", Action: "test", Exact: true, Params: kv("type", "atc_exemption_request", "marker", "atc:0123,1",
+			"approver", "TESTUSER", "reason", "FPOS", "justification", "demo")},
 		{Name: "SAP test ATC", Action: "test", Target: "ATC", Exact: true, Params: kv("object_uri", obj)},
 		{Name: "SAP test ATC_CUSTOMIZING", Action: "test", Target: "ATC_CUSTOMIZING", Exact: true},
 
@@ -766,6 +771,8 @@ var packageGated = map[string]string{
 	"SAP create BADI_IMPL":          "",
 	"SAP i18n op=texts_set":         "",
 	"SAP analyze type=run_class":    "",
+
+	"SAP test type=atc_exemption_request": "",
 
 	// #242: the class-include write paths.
 	"SAP edit CLAS include=testclasses":    "",

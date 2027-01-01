@@ -24,3 +24,10 @@ ATC check:
   SAP(action="test", params={"type": "atc", "object_url": "/sap/bc/adt/oo/classes/zcl_test"})
   SAP(action="test", target="ATC", params={"object_uri": "/sap/bc/adt/oo/classes/zcl_test"})
   SAP(action="test", params={"type": "atc_customizing"})   - the system's ATC settings
+  SAP(action="test", params={"type": "atc_exemption_proposal", "marker": "<quickfixInfo of the finding>"})
+      what SAP would exempt: object, package, check; read-only. available=false with SAP's message when
+      there is nothing to request, for example when it was requested before
+  SAP(action="test", params={"type": "atc_exemption_request", "marker": "...", "approver": "TESTUSER", "reason": "FPOS", "justification": "..."})
+      requests the exemption of this one finding. A write: --read-only and --allowed-packages apply.
+      approver: another user, maintained as ATC approver; reason: an id from atc_customizing.
+      Optional notify: never, on_rejection, always
