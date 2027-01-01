@@ -76,3 +76,41 @@ func TestDeleteMessages_UnknownNumberLocksNothing(t *testing.T) {
 		t.Fatal("want an error for a number the class does not have")
 	}
 }
+
+// Without a transport the PUT goes under the request the class is locked in,
+// and only when transportable edits are allowed.
+func TestDeleteMessages_UsesTheRequestOfTheLock(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opts []Option
+		want []string
+	}{
+		{"allowed", []Option{WithAllowTransportableEdits()}, []string{"PUT TR-EXAMPLE", "UNLOCK", "UNLOCK_ALL"}},
+		{"refused", nil, []string{"UNLOCK", "UNLOCK_ALL"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var steps []string
+			client := newStubbedClient(t, &adtRecorder{}, func(w http.ResponseWriter, r *http.Request) {
+				action := r.URL.Query().Get("_action")
+				switch {
+				case !strings.Contains(r.URL.Path, "/messageclass/"):
+				case r.Method == http.MethodGet:
+					_, _ = io.WriteString(w, deleteMessagesClassXML)
+				case r.Method == http.MethodPut:
+					steps = append(steps, "PUT "+r.URL.Query().Get("corrNr"))
+				case strings.HasPrefix(action, "UNLOCK"):
+					steps = append(steps, action)
+				default:
+					_, _ = io.WriteString(w, `<asx:abap xmlns:asx="http://www.sap.com/abapxml"><asx:values><DATA><LOCK_HANDLE>H_`+action+`</LOCK_HANDLE><CORRNR>TR-EXAMPLE</CORRNR></DATA></asx:values></asx:abap>`)
+				}
+			}, tc.opts...)
+			err := client.DeleteMessages(context.Background(), "ZDEMO_MC", []string{"009"}, "")
+			if (err == nil) != (tc.opts != nil) {
+				t.Errorf("err = %v", err)
+			}
+			if !slices.Equal(steps, tc.want) {
+				t.Errorf("steps %q, want %q", steps, tc.want)
+			}
+		})
+	}
+}

@@ -56,28 +56,28 @@ func (c *Client) DeleteMessages(ctx context.Context, name string, numbers []stri
 		}
 	}()
 	for _, no := range numbers {
-		handle, lerr := c.lockForMessage(ctx, objectURL+"/messages/"+no,
+		lock, lerr := c.lockForMessage(ctx, objectURL+"/messages/"+no,
 			url.Values{"_action": {"LOCK_MSG"}},
 			"application/vnd.sap.as+xml;charset=UTF-8;dataname=com.sap.adt.StatusMessage")
 		if lerr != nil {
 			return fmt.Errorf("locking message %s of %s: %w", no, name, lerr)
 		}
 		m := byNumber[no]
-		doc.Deleted = append(doc.Deleted, messageWrite{Number: no, Text: m.Text, SelfExplanatory: m.SelfExplanatory, LockHandle: handle})
+		doc.Deleted = append(doc.Deleted, messageWrite{Number: no, Text: m.Text, SelfExplanatory: m.SelfExplanatory, LockHandle: lock.LockHandle})
 	}
 	body, err := marshalMessageClass(doc)
 	if err != nil {
 		return err
 	}
 
-	handle, err := c.lockForMessage(ctx, objectURL,
+	lock, err := c.lockForMessage(ctx, objectURL,
 		url.Values{"_action": {"LOCK"}, "msgNo": {numbers[len(numbers)-1]}, "onSave": {"X"}},
 		"application/vnd.sap.as+xml;charset=UTF-8;dataname=com.sap.adt.lock.result")
 	if err != nil {
 		return fmt.Errorf("locking message class %s: %w", name, err)
 	}
 	defer func() {
-		if uerr := c.releaseLockAfterFailure(ctx, objectURL, handle); uerr != nil {
+		if uerr := c.releaseLockAfterFailure(ctx, objectURL, lock.LockHandle); uerr != nil {
 			if err == nil {
 				err = fmt.Errorf("messages deleted from %s, but %s", name, strandedLockAdvice(objectURL, uerr))
 			} else {
@@ -86,7 +86,11 @@ func (c *Client) DeleteMessages(ctx context.Context, name string, numbers []stri
 		}
 	}()
 
-	params := url.Values{"lockHandle": {handle}}
+	transport, err = c.resolveWriteTransport(transport, lock.CorrNr, "DeleteMessages")
+	if err != nil {
+		return err
+	}
+	params := url.Values{"lockHandle": {lock.LockHandle}}
 	if transport != "" {
 		params.Set("corrNr", transport)
 	}
@@ -103,7 +107,7 @@ func (c *Client) DeleteMessages(ctx context.Context, name string, numbers []stri
 }
 
 // lockForMessage takes one of the two locks a message save needs.
-func (c *Client) lockForMessage(ctx context.Context, lockURL string, params url.Values, accept string) (string, error) {
+func (c *Client) lockForMessage(ctx context.Context, lockURL string, params url.Values, accept string) (*LockResult, error) {
 	params.Set("accessMode", "MODIFY")
 	// Counted as under way until the handle is recorded, as in LockObject.
 	c.transport.contextInFlight.Add(1)
@@ -115,17 +119,17 @@ func (c *Client) lockForMessage(ctx context.Context, lockURL string, params url.
 		Stateful: true,
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	res, err := parseLockResult(resp.Body)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if res.LockHandle == "" {
-		return "", fmt.Errorf("SAP answered without a lock handle")
+		return nil, fmt.Errorf("SAP answered without a lock handle")
 	}
 	c.noteLockOpened(res.LockHandle)
-	return res.LockHandle, nil
+	return res, nil
 }
 
 // unlockMessages releases every message lock of the session with one
