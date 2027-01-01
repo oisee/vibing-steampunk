@@ -24,7 +24,7 @@ func (c *Client) GetATCDocumentation(ctx context.Context, uri string) (string, e
 	if err := c.checkSafety(OpRead, "GetATCDocumentation"); err != nil {
 		return "", err
 	}
-	if !strings.HasPrefix(uri, atcDocsPath) || strings.ContainsAny(uri, "?#%") || strings.Contains(uri, "..") {
+	if !strings.HasPrefix(uri, atcDocsPath) || strings.ContainsAny(uri, "?#") || validateGatedObjectURL(uri) != nil {
 		return "", fmt.Errorf("%q is not the documentation link of an ATC finding (%s...)", uri, atcDocsPath)
 	}
 	resp, err := c.transport.Request(ctx, uri, &RequestOptions{Method: http.MethodGet, Accept: "text/html"})

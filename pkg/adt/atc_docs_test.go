@@ -29,7 +29,11 @@ func TestATCDocumentation(t *testing.T) {
 	if want := "Text elements\n\nUse text symbols & keep them short.\nOne\nTwo"; err != nil || got != want {
 		t.Errorf("got %q, err %v, want %q", got, err, want)
 	}
-	for _, bad := range []string{"", "/sap/bc/adt/oo/classes/zcl_demo", atcDocsPath + "../../oo/classes", atcDocsPath + "%2e%2e/x"} {
+	// An older link names the object, a namespace with its slashes escaped.
+	if _, err := c.GetATCDocumentation(context.Background(), atcDocsPath+"documents/WL1/findings/%2FDEMO%2FCL_X/CLAS/C1/0028/-1"); err != nil {
+		t.Errorf("the link of an object in a namespace: %v", err)
+	}
+	for _, bad := range []string{"", "/sap/bc/adt/oo/classes/zcl_demo", atcDocsPath + "../../oo/classes", atcDocsPath + "%2e%2e/x", atcDocsPath + "x%2f..%2f..%2fy"} {
 		if _, err := c.GetATCDocumentation(context.Background(), bad); err == nil {
 			t.Errorf("%q was read", bad)
 		}
