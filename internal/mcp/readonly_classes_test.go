@@ -338,6 +338,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP analyze type=impact":              clsRead,
 	"SAP analyze type=job_list":            clsRead,
 	"SAP analyze type=job_log":             clsRead,
+	"SAP analyze type=list_cross_traces":   clsRead,
 	"SAP analyze type=list_dumps":          clsRead,
 	"SAP analyze type=list_sql_traces":     clsRead,
 	"SAP analyze type=list_traces":         clsRead,
