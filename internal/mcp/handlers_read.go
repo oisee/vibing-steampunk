@@ -94,6 +94,10 @@ func (s *Server) routeReadAction(ctx context.Context, action, objectType, object
 			return s.callHandler(ctx, s.handleGetCodeCoverage, args)
 		case "CHECK_RUN":
 			return s.callHandler(ctx, s.handleGetCheckRunResults, map[string]any{"check_run_id": objectName})
+		case "XSLT":
+			return s.callHandler(ctx, s.handleGetTransformation, map[string]any{"name": objectName})
+		case "SKTD":
+			return s.callHandler(ctx, s.handleGetKTD, map[string]any{"name": objectName})
 		case "API_STATE":
 			return s.callHandler(ctx, s.handleGetAPIReleaseState, map[string]any{"object_uri": objectName})
 		}
