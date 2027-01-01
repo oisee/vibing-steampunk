@@ -23,4 +23,5 @@ Unit tests:
 ATC check:
   SAP(action="test", params={"type": "atc", "object_url": "/sap/bc/adt/oo/classes/zcl_test"})
   SAP(action="test", target="ATC", params={"object_uri": "/sap/bc/adt/oo/classes/zcl_test"})
+  SAP(action="test", params={"type": "atc_docs", "uri": "<a finding's documentation>"})   - what the check looks for and how to correct it
   SAP(action="test", params={"type": "atc_customizing"})   - the system's ATC settings

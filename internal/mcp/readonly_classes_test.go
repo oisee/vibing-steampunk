@@ -285,6 +285,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP test type=unit include_dangerous": clsExecute,
 	"SAP test type=atc":                    clsRead,
 	"SAP test type=atc_customizing":        clsRead,
+	"SAP test type=atc_docs":               clsRead,
 	"SAP test ATC":                         clsRead,
 	"SAP test ATC_CUSTOMIZING":             clsRead,
 
@@ -635,6 +636,7 @@ func actionCases() []actionCase {
 		{Name: "SAP test unit", Action: "test", Exact: true, Params: kv("object_url", obj)},
 		{Name: "SAP test type=unit include_dangerous", Action: "test", Exact: true, Params: kv("type", "unit", "object_url", obj, "include_dangerous", true)},
 		{Name: "SAP test type=atc", Action: "test", Like: "RunATCCheck", Params: kv("type", "atc")},
+		{Name: "SAP test type=atc_docs", Action: "test", Exact: true, Params: kv("type", "atc_docs", "uri", "/sap/bc/adt/documentation/atc/documents/itemid/00000000000000000000000000000004/index/5692")},
 		{Name: "SAP test type=atc_customizing", Action: "test", Like: "GetATCCustomizing", Params: kv("type", "atc_customizing")},
 		{Name: "SAP test ATC", Action: "test", Target: "ATC", Exact: true, Params: kv("object_uri", obj)},
 		{Name: "SAP test ATC_CUSTOMIZING", Action: "test", Target: "ATC_CUSTOMIZING", Exact: true},
