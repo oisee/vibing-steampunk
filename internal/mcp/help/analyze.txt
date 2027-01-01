@@ -171,6 +171,8 @@ SQL traces:
   SAP(action="analyze", params={"type": "list_sql_traces"})
 
 ABAP help:
+  SAP(action="analyze", params={"type": "validate_name", "object_type": "CLAS", "object_name": "ZCL_NEW", "package": "$TMP"})
+      may a new object have this name: free, naming rules, package. CLAS, INTF, DDLS, DOMA, TABL, FUGR; creates nothing
   SAP(action="analyze", params={"type": "abap_help", "keyword": "SELECT"})
 
 Dependency graph & boundary analysis:
