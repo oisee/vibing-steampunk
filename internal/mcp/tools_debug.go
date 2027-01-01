@@ -63,7 +63,7 @@ func (s *Server) registerDebuggerTools(shouldRegister func(string) bool) {
 
 	if shouldRegister("MoveObject") {
 		s.mcpServer.AddTool(mcp.NewTool("MoveObject",
-			mcp.WithDescription("Move an ABAP object to a different package. Uses ZADT_VSP WebSocket to call TR_TADIR_INTERFACE. Requires ZADT_VSP deployed."),
+			mcp.WithDescription("Move an ABAP object to a different package. Uses ZADT_VSP (TR_TADIR_INTERFACE) when it is deployed, else ADT's change-package refactoring."),
 			mcp.WithString("object_type",
 				mcp.Required(),
 				mcp.Description("Object type: CLAS, PROG, INTF, FUGR, TABL, etc."),
@@ -75,6 +75,9 @@ func (s *Server) registerDebuggerTools(shouldRegister func(string) bool) {
 			mcp.WithString("new_package",
 				mcp.Required(),
 				mcp.Description("Target package (e.g., '$ZRAY', 'ZPACKAGE')"),
+			),
+			mcp.WithString("transport",
+				mcp.Description("Transport request for a move to or from a transportable package; the move then goes through ADT (optional)"),
 			),
 		), s.handleMoveObject)
 	}
