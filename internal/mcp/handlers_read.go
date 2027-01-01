@@ -94,6 +94,8 @@ func (s *Server) routeReadAction(ctx context.Context, action, objectType, object
 			return s.callHandler(ctx, s.handleGetCodeCoverage, args)
 		case "CHECK_RUN":
 			return s.callHandler(ctx, s.handleGetCheckRunResults, map[string]any{"check_run_id": objectName})
+		case "SRVB_PREVIEW":
+			return s.callHandler(ctx, s.handleGetServicePreview, map[string]any{"name": objectName, "entity_set": getStringParam(params, "entity_set")})
 		case "API_STATE":
 			return s.callHandler(ctx, s.handleGetAPIReleaseState, map[string]any{"object_uri": objectName})
 		}
@@ -495,4 +497,20 @@ func (s *Server) handleGetAPIReleaseState(ctx context.Context, request mcp.CallT
 
 	result, _ := json.MarshalIndent(state, "", "  ")
 	return mcp.NewToolResultText(string(result)), nil
+}
+
+// handleGetServicePreview reads the service URLs and entity sets of a service binding:
+// SAP(action="read", target="SRVB_PREVIEW ZUI_DEMO_O4", params={"entity_set": "Travel"}).
+func (s *Server) handleGetServicePreview(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+	previews, err := s.adtClient.GetServicePreview(ctx, getStringParam(args, "name"), getStringParam(args, "entity_set"))
+	if err != nil {
+		return wrapErr("GetServicePreview", err), nil
+	}
+	// The & of the preview URL must stay readable.
+	out, err := adt.IndentJSON(previews)
+	if err != nil {
+		return wrapErr("GetServicePreview", err), nil
+	}
+	return mcp.NewToolResultText(string(out)), nil
 }
