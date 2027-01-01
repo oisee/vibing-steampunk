@@ -1707,7 +1707,8 @@ type CloneObjectResult struct {
 }
 
 // CloneObject copies an ABAP object to a new name.
-// Supported types: PROG, CLAS, INTF
+// Supported types: PROG, CLAS, INTF. A function module needs its group: see
+// CloneFunctionModule.
 func (c *Client) CloneObject(ctx context.Context, objectType, sourceName, targetName, targetPackage string) (*CloneObjectResult, error) {
 	// Safety check
 	if err := c.checkSafety(OpCreate, "CloneObject"); err != nil {

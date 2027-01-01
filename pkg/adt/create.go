@@ -203,6 +203,10 @@ func (c *Client) CreateObject(ctx context.Context, opts CreateObjectOptions) err
 		return err
 	}
 
+	if opts.ObjectType == ObjectTypeFunctionMod && strings.TrimSpace(opts.ParentName) == "" {
+		return fmt.Errorf("CreateObject: function module %s names no function group", opts.Name)
+	}
+
 	// A function module is created inside its function group, and the group
 	// is the object SAP writes to: the module's own PackageName is only what
 	// the caller says. Check the group's package too, so a module cannot be

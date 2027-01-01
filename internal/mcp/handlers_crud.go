@@ -214,10 +214,8 @@ func (s *Server) handleCreateObject(ctx context.Context, request mcp.CallToolReq
 		transport = t
 	}
 
-	parentName := ""
-	if p, ok := request.GetArguments()["parent_name"].(string); ok {
-		parentName = p
-	}
+	// "parent" is what the source reads and writes call a module's group.
+	parentName := firstParam(request.GetArguments(), "parent_name", "parent")
 
 	// RAP-specific options
 	serviceDefinition := ""
@@ -254,6 +252,10 @@ func (s *Server) handleCreateObject(ctx context.Context, request mcp.CallToolReq
 		BindingCategory:   bindingCategory,
 	}
 
+	if opts.ObjectType == adt.ObjectTypeFunctionMod && parentName == "" {
+		return newToolResultError("parent_name (the function group) is required for FUGR/FF"), nil
+	}
+
 	// A function module needs more than the creation POST: the creation
 	// document's fmodule:processingType is ignored (the module comes back
 	// "normal" however loudly the request asked for "rfc"), and its signature
@@ -261,9 +263,6 @@ func (s *Server) handleCreateObject(ctx context.Context, request mcp.CallToolReq
 	// flip the remote-enabled flag, write the source, activate — so
 	// remote-enabled modules no longer need a hand-built shell in SE37.
 	if opts.ObjectType == adt.ObjectTypeFunctionMod && (rfcEnabled || source != "") {
-		if parentName == "" {
-			return newToolResultError("parent_name (the function group) is required for FUGR/FF"), nil
-		}
 		fmResult, err := s.adtClient.CreateFunctionModule(ctx, adt.CreateFunctionModuleOptions{
 			Group:       parentName,
 			Name:        name,
@@ -491,7 +490,24 @@ func (s *Server) handleCloneObject(ctx context.Context, request mcp.CallToolRequ
 		return newToolResultError("object_type, source_name, target_name, and package are all required"), nil
 	}
 
-	result, err := s.adtClient.CloneObject(ctx, objectType, sourceName, targetName, pkg)
+	var result *adt.CloneObjectResult
+	var err error
+	if strings.EqualFold(objectType, "FUNC") {
+		parent := firstParam(request.GetArguments(), "parent", "parent_name")
+		if parent == "" {
+			return newToolResultError("parent (the function group of source_name) is required for FUNC"), nil
+		}
+		result, err = s.adtClient.CloneFunctionModule(ctx, adt.CloneFunctionModuleOptions{
+			SourceGroup: parent,
+			SourceName:  sourceName,
+			TargetGroup: firstParam(request.GetArguments(), "target_parent"),
+			TargetName:  targetName,
+			PackageName: pkg,
+			Transport:   firstParam(request.GetArguments(), "transport"),
+		})
+	} else {
+		result, err = s.adtClient.CloneObject(ctx, objectType, sourceName, targetName, pkg)
+	}
 	if err != nil {
 		return newToolResultError(fmt.Sprintf("CloneObject failed: %v", err)), nil
 	}
