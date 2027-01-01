@@ -236,6 +236,7 @@ var readPOSTs = []readPOST{
 	{regexp.MustCompile(`^/sap/bc/adt/repository/informationsystem/usageReferences`), "where-used list: the scope travels in the body; nothing is stored"},
 	{regexp.MustCompile(`^/sap/bc/adt/repository/nodestructure`), "package tree listing; ADT takes its filter as a POST"},
 	{regexp.MustCompile(`^/sap/bc/adt/datapreview/(freestyle|ddic)`), "data preview: SELECT only, the statement in the body; --block-free-sql governs free SQL"},
+	{regexp.MustCompile(`^/sap/bc/adt/objectrelations/network(\?|$)`), "relations of the object in the body; nothing is stored"},
 	{regexp.MustCompile(`^/sap/bc/adt/checkruns`), "syntax check of the source in the body; reports diagnostics, stores nothing"},
 	{regexp.MustCompile(`^/sap/bc/adt/abapunit/testruns`), "ABAP Unit run; under --read-only only harmless tests run, dangerous/critical ones are refused in the client (#283)"},
 	{regexp.MustCompile(`^/sap/bc/adt/atc/(runs|worklists)`), "ATC run: checks objects and records its findings as a worklist; changes no object"},

@@ -80,7 +80,7 @@ func getUnhandledErrorMessage(action, objectType, objectName string) string {
 		sb.WriteString("Use SAP(action=\"help\", target=\"test\") for examples.")
 	case "analyze":
 		sb.WriteString("Common types (params.type): syntax_check, call_graph, callers, callees,\n")
-		sb.WriteString("object_structure, check_boundaries, impact, health, cds_impact, loads, effects, parse_abap,\n")
+		sb.WriteString("object_structure, object_relations, check_boundaries, impact, health, cds_impact, loads, effects, parse_abap,\n")
 		sb.WriteString("execute_abap, run_class, check_abap, list_dumps, list_traces, abap_help\n")
 		sb.WriteString("Use SAP(action=\"help\", target=\"analyze\") for examples.")
 	case "system":

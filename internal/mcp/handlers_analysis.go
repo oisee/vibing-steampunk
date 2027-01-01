@@ -36,6 +36,7 @@ func (s *Server) analysisTypes() map[string]server.ToolHandlerFunc {
 	return map[string]server.ToolHandlerFunc{
 		"call_graph":          s.handleGetCallGraph,
 		"object_structure":    s.handleGetObjectStructure,
+		"object_relations":    s.handleObjectRelations,
 		"callers":             s.handleGetCallersOf,
 		"callees":             s.handleGetCalleesOf,
 		"analyze_call_graph":  s.handleAnalyzeCallGraph,
@@ -136,6 +137,38 @@ func (s *Server) handleGetObjectStructure(ctx context.Context, request mcp.CallT
 
 	result, _ := json.MarshalIndent(structure, "", "  ")
 	return mcp.NewToolResultText(string(result)), nil
+}
+
+// handleObjectRelations answers with the Relation Explorer network of an object.
+func (s *Server) handleObjectRelations(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+	objectURI, err := s.callGraphObjectURI(ctx, request)
+	if err != nil {
+		return newToolResultError(err.Error()), nil
+	}
+	relationContext := strings.ToUpper(firstParam(args, "context"))
+	if relationContext == "" {
+		relationContext = "ENV"
+	}
+	network, err := s.adtClient.GetObjectRelations(ctx, objectURI, relationContext)
+	if err != nil {
+		return wrapErr("GetObjectRelations", err), nil
+	}
+
+	limit := defaultRows
+	if max, ok := args["max_results"].(float64); ok && max > 0 {
+		limit = int(max)
+	}
+	answer := struct {
+		*adt.ObjectRelations
+		Truncated string `json:"truncated,omitempty"`
+	}{ObjectRelations: network}
+	if total := max(len(network.Objects), len(network.Relations)); total > limit {
+		answer.Truncated = truncationNote(limit, total, "max_results")
+		network.Objects = network.Objects[:min(limit, len(network.Objects))]
+		network.Relations = network.Relations[:min(limit, len(network.Relations))]
+	}
+	return newToolResultJSON(answer), nil
 }
 
 func (s *Server) handleGetCallersOf(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {

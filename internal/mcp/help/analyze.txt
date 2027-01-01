@@ -17,6 +17,12 @@ Call graph (one hop; object_type + object_name work instead of object_uri):
 Object structure:
   SAP(action="analyze", params={"type": "object_structure", "object_name": "ZCL_TEST"})
 
+Object relations (the Relation Explorer of ADT; any object type by object_uri):
+  SAP(action="analyze", params={"type": "object_relations", "object_type": "CLAS", "object_name": "ZCL_TEST"})
+  SAP(action="analyze", params={"type": "object_relations", "object_uri": "/sap/bc/adt/bo/behaviordefinitions/zdemo_bo", "context": "WUL"})
+      context: ENV what it uses (default), WUL what uses it, or an id from "contexts" in the answer,
+      such as BO, CDS, EXTED_OBJ. relations join objects by URI, parent to child; no free SQL needed
+
 CDS impact (consumers; same as read target="CDS_IMPACT"):
   SAP(action="analyze", params={"type": "cds_impact", "cds_view": "ZDDL_VIEW"})
 
