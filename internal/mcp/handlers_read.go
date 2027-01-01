@@ -68,6 +68,8 @@ func (s *Server) routeReadAction(ctx context.Context, action, objectType, object
 			return s.callHandler(ctx, s.handleGetCDSImpactAnalysis, map[string]any{"view_name": objectName})
 		case "CDS_ELEMENTS":
 			return s.callHandler(ctx, s.handleGetCDSElementInfo, map[string]any{"view_name": objectName})
+		case "CDS_TEST_CASES":
+			return s.callHandler(ctx, s.handleGetCDSTestCases, map[string]any{"view_name": objectName})
 		case "TABL_CONTENTS":
 			args := map[string]any{"table_name": objectName}
 			if v, ok := getFloatParam(params, "max_rows"); ok {
