@@ -23,4 +23,7 @@ Unit tests:
 ATC check:
   SAP(action="test", params={"type": "atc", "object_url": "/sap/bc/adt/oo/classes/zcl_test"})
   SAP(action="test", target="ATC", params={"object_uri": "/sap/bc/adt/oo/classes/zcl_test"})
+  SAP(action="test", params={"type": "atc", "object_url": "/sap/bc/adt/oo/classes/zcl_test", "variant": "ZDEMO_CHECKS"})
+      without variant: the system's own check variant. A name the system does not have is refused.
+  SAP(action="test", params={"type": "atc_variants", "query": "Z*"})   - the check variants; without query: all
   SAP(action="test", params={"type": "atc_customizing"})   - the system's ATC settings

@@ -24,6 +24,8 @@ func (s *Server) routeATCAction(ctx context.Context, action, objectType, objectN
 			analysisType = "atc"
 		case "ATC_CUSTOMIZING":
 			analysisType = "atc_customizing"
+		case "ATC_VARIANTS":
+			analysisType = "atc_variants"
 		}
 	}
 	switch analysisType {
@@ -32,6 +34,8 @@ func (s *Server) routeATCAction(ctx context.Context, action, objectType, objectN
 		return s.callHandler(ctx, s.handleRunATCCheck, paramsWithAlias(params, "object_url", "object_uri"))
 	case "atc_customizing":
 		return s.callHandler(ctx, s.handleGetATCCustomizing, params)
+	case "atc_variants":
+		return s.callHandler(ctx, s.handleListATCVariants, params)
 	}
 	return nil, false, nil
 }
@@ -104,5 +108,14 @@ func (s *Server) handleGetATCCustomizing(ctx context.Context, request mcp.CallTo
 	}
 
 	output, _ := json.MarshalIndent(result, "", "  ")
+	return mcp.NewToolResultText(string(output)), nil
+}
+
+func (s *Server) handleListATCVariants(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	variants, err := s.adtClient.ListATCVariants(ctx, getStringParam(request.GetArguments(), "query"))
+	if err != nil {
+		return newToolResultError(err.Error()), nil
+	}
+	output, _ := json.MarshalIndent(variants, "", "  ")
 	return mcp.NewToolResultText(string(output)), nil
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -1230,6 +1231,7 @@ func parseATCCustomizing(data []byte) (*ATCCustomizing, error) {
 // GetATCCheckVariant retrieves the worklist ID for a check variant.
 // If variant is empty, uses the system default check variant.
 func (c *Client) GetATCCheckVariant(ctx context.Context, variant string) (string, error) {
+	variant = strings.TrimSpace(variant)
 	if variant == "" {
 		// Get the default system check variant from customizing
 		cust, err := c.GetATCCustomizing(ctx)
@@ -1245,10 +1247,16 @@ func (c *Client) GetATCCheckVariant(ctx context.Context, variant string) (string
 		if variant == "" {
 			return "", fmt.Errorf("no system check variant found in ATC customizing")
 		}
+	} else {
+		var err error
+		if variant, err = c.knownATCVariant(ctx, variant); err != nil {
+			return "", err
+		}
 	}
 
-	resp, err := c.transport.Request(ctx, fmt.Sprintf("/sap/bc/adt/atc/worklists?checkVariant=%s", variant), &RequestOptions{
+	resp, err := c.transport.Request(ctx, "/sap/bc/adt/atc/worklists", &RequestOptions{
 		Method: http.MethodPost,
+		Query:  url.Values{"checkVariant": {variant}},
 		Accept: "text/plain",
 	})
 	if err != nil {
