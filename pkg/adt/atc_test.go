@@ -61,7 +61,7 @@ func TestParseATCRunResult(t *testing.T) {
   <atcworklist:worklistId>12345ABCDE</atcworklist:worklistId>
   <atcworklist:worklistTimestamp>2025-12-04T10:30:00Z</atcworklist:worklistTimestamp>
   <atcworklist:infos>
-    <atcworklist:info type="info" description="Check completed"/>
+    <atcinfo:info xmlns:atcinfo="http://www.sap.com/adt/atc/info"><atcinfo:type>info</atcinfo:type><atcinfo:description>Check completed</atcinfo:description></atcinfo:info>
   </atcworklist:infos>
 </atcworklist:worklistRun>`
 

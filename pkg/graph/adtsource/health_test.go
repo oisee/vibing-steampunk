@@ -41,6 +41,9 @@ func TestATCVerdict(t *testing.T) {
 	if status != "FINDINGS" || details["findings"] != 4 || details["errors"] != 1 || details["warnings"] != 1 || details["infos"] != 2 {
 		t.Errorf("ATCVerdict = %s %v", status, details)
 	}
+	if _, details := ATCVerdict(&adt.ATCWorklist{ToolFailures: []string{"Check not executable"}}); details["checks_not_run"] == nil {
+		t.Errorf("a check that did not run is not in %v", details)
+	}
 	if status, _ := ATCVerdict(nil); status != "CLEAN" {
 		t.Errorf("ATCVerdict(nil) = %s", status)
 	}

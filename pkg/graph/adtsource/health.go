@@ -72,7 +72,11 @@ func ATCVerdict(result *adt.ATCWorklist) (status string, details map[string]any)
 	if total > 0 {
 		status = "FINDINGS"
 	}
-	return status, map[string]any{"findings": total, "errors": errors, "warnings": warnings, "infos": infos}
+	details = map[string]any{"findings": total, "errors": errors, "warnings": warnings, "infos": infos}
+	if result != nil && len(result.ToolFailures) > 0 {
+		details["checks_not_run"] = result.ToolFailures
+	}
+	return status, details
 }
 
 // StalenessVerdict grades the age of the newest change: STALE after a year,

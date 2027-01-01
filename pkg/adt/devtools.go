@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1114,8 +1115,8 @@ type ATCRunResult struct {
 
 // ATCRunInfo represents an info message from ATC run.
 type ATCRunInfo struct {
-	Type        string `json:"type"`
-	Description string `json:"description"`
+	Type        string `json:"type" xml:"type"`
+	Description string `json:"description" xml:"description"`
 }
 
 // ATCWorklist represents the ATC findings worklist.
@@ -1126,6 +1127,18 @@ type ATCWorklist struct {
 	ObjectSetIsComplete bool           `json:"objectSetIsComplete"`
 	ObjectSets          []ATCObjectSet `json:"objectSets"`
 	Objects             []ATCObject    `json:"objects"`
+	// ToolFailures are SAP's messages about checks it could not run. With one, an empty list of
+	// findings does not mean that the object is clean.
+	ToolFailures []string `json:"toolFailures,omitempty"`
+}
+
+// addToolFailures takes over the failures among infos that are not listed yet.
+func (w *ATCWorklist) addToolFailures(infos []ATCRunInfo) {
+	for _, i := range infos {
+		if i.Type == "TOOL_FAILURE" && !slices.Contains(w.ToolFailures, i.Description) {
+			w.ToolFailures = append(w.ToolFailures, i.Description)
+		}
+	}
 }
 
 // ATCObjectSet represents an object set in the worklist.
@@ -1294,16 +1307,10 @@ func parseATCRunResult(data []byte) (*ATCRunResult, error) {
 	xmlStr := string(data)
 	xmlStr = strings.ReplaceAll(xmlStr, "atcworklist:", "")
 
-	type info struct {
-		Type        string `xml:"type,attr"`
-		Description string `xml:"description,attr"`
-	}
 	type worklistRun struct {
-		WorklistID        string `xml:"worklistId"`
-		WorklistTimestamp string `xml:"worklistTimestamp"`
-		Infos             struct {
-			Items []info `xml:"info"`
-		} `xml:"infos"`
+		WorklistID        string       `xml:"worklistId"`
+		WorklistTimestamp string       `xml:"worklistTimestamp"`
+		Infos             []ATCRunInfo `xml:"infos>info"`
 	}
 
 	var resp worklistRun
@@ -1311,19 +1318,7 @@ func parseATCRunResult(data []byte) (*ATCRunResult, error) {
 		return nil, fmt.Errorf("parsing ATC run result: %w", err)
 	}
 
-	result := &ATCRunResult{
-		WorklistID: resp.WorklistID,
-		Infos:      []ATCRunInfo{},
-	}
-
-	for _, i := range resp.Infos.Items {
-		result.Infos = append(result.Infos, ATCRunInfo{
-			Type:        i.Type,
-			Description: i.Description,
-		})
-	}
-
-	return result, nil
+	return &ATCRunResult{WorklistID: resp.WorklistID, Infos: resp.Infos}, nil
 }
 
 // GetATCWorklist retrieves the ATC findings worklist.
@@ -1394,6 +1389,7 @@ func parseATCWorklist(data []byte) (*ATCWorklist, error) {
 		Objects struct {
 			Items []object `xml:"object"`
 		} `xml:"objects"`
+		Infos []ATCRunInfo `xml:"infos>info"`
 	}
 
 	var resp worklist
@@ -1455,6 +1451,7 @@ func parseATCWorklist(data []byte) (*ATCWorklist, error) {
 
 		result.Objects = append(result.Objects, obj)
 	}
+	result.addToolFailures(resp.Infos)
 
 	return result, nil
 }
@@ -1480,6 +1477,7 @@ func (c *Client) RunATCCheck(ctx context.Context, objectURL string, variant stri
 	if err != nil {
 		return nil, fmt.Errorf("getting ATC worklist: %w", err)
 	}
+	worklist.addToolFailures(runResult.Infos)
 
 	return worklist, nil
 }
