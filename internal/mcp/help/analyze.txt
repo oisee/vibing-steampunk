@@ -115,6 +115,12 @@ Application log (SLG1, read with free SQL — no RFC, no gateway, no Z code):
       headers by default; messages=true decodes the BALDAT cluster too: class, number, variables,
       text from T100, context, detail level
 
+Authorization trace (STUSERTRACE, table SUAUTHVALTRC, over free SQL):
+  SAP(action="analyze", params={"type": "authorization_trace", "user": "TESTUSER", "only_failures": true})
+  SAP(action="analyze", params={"type": "authorization_trace", "auth_object": "S_TCODE", "max_results": 50})
+      each check once per user and value set: object, fields with values, return code, program line, first time.
+      No entries does not mean no failures: SAP records only while auth/auth_user_trace (RZ11) is Y, or F with a filter.
+
 Spool and background jobs (SP01/SM37 over free SQL; the job log and file-stored spool over XBP/RFC):
   SAP(action="analyze", params={"type": "spool_list", "since": "2026-09-01", "user": "TESTUSER", "max_results": 20})
   SAP(action="analyze", params={"type": "spool_list", "job": "ZDEMO_NIGHTLY"})

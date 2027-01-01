@@ -25,23 +25,24 @@ import (
 // keys against the help text is what stops the same drift starting again.
 func (s *Server) dumpAnalysisTypes() map[string]func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return map[string]func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error){
-		"list_dumps":      s.handleListDumps,
-		"group_dumps":     s.handleGroupDumps,
-		"get_dump":        s.handleGetDump,
-		"explain_dump":    s.handleExplainDump,
-		"similar_dumps":   s.handleSimilarDumps,
-		"dump_impact":     s.handleDumpImpact,
-		"application_log": s.handleApplicationLog,
-		"cluster_read":    s.handleClusterRead,
-		"spool_list":      s.handleSpoolList,
-		"spool_read":      s.handleSpoolRead,
-		"job_list":        s.handleJobList,
-		"job_log":         s.handleJobLog,
-		"variants":        s.handleVariants,
-		"fm_test_data":    s.handleFunctionTestData,
-		"documentation":   s.handleDocumentation,
-		"img_search":      s.handleIMGSearch,
-		"img_activity":    s.handleIMGActivity,
+		"list_dumps":          s.handleListDumps,
+		"group_dumps":         s.handleGroupDumps,
+		"get_dump":            s.handleGetDump,
+		"explain_dump":        s.handleExplainDump,
+		"similar_dumps":       s.handleSimilarDumps,
+		"dump_impact":         s.handleDumpImpact,
+		"application_log":     s.handleApplicationLog,
+		"authorization_trace": s.handleAuthorizationTrace,
+		"cluster_read":        s.handleClusterRead,
+		"spool_list":          s.handleSpoolList,
+		"spool_read":          s.handleSpoolRead,
+		"job_list":            s.handleJobList,
+		"job_log":             s.handleJobLog,
+		"variants":            s.handleVariants,
+		"fm_test_data":        s.handleFunctionTestData,
+		"documentation":       s.handleDocumentation,
+		"img_search":          s.handleIMGSearch,
+		"img_activity":        s.handleIMGActivity,
 	}
 }
 
@@ -638,4 +639,25 @@ func firstNumber(args map[string]any, names ...string) (float64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// handleAuthorizationTrace reads the user authorization trace (STUSERTRACE).
+func (s *Server) handleAuthorizationTrace(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+	filter := adt.AuthorizationTraceFilter{
+		User:   getStringParam(args, "user"),
+		Object: getStringParam(args, "auth_object"),
+	}
+	filter.OnlyFailures, _ = getBoolParam(args, "only_failures")
+	if n, ok := getFloatParam(args, "max_results"); ok {
+		filter.Limit = int(n)
+	}
+	checks, err := s.adtClient.AuthorizationTrace(ctx, filter)
+	if err != nil {
+		return wrapErr("AuthorizationTrace", err), nil
+	}
+	if len(checks) == 0 {
+		return mcp.NewToolResultText("No entries. SAP records authorization checks only while the profile parameter auth/auth_user_trace (RZ11) is Y, or F with a filter in STUSERTRACE that matches."), nil
+	}
+	return newToolResultJSON(checks), nil
 }
