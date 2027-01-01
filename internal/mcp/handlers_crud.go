@@ -724,29 +724,61 @@ func (s *Server) handleDeleteByName(ctx context.Context, request mcp.CallToolReq
 	if err := s.adtClient.Safety().CheckOperation(adt.OpDelete, "DeleteObject"); err != nil {
 		return newToolResultError(fmt.Sprintf("Failed to delete object: %v", err)), nil
 	}
-	parent := firstParam(args, "parent", "parent_name", "function_group")
-	for _, n := range []string{name, parent} {
-		if n != "" && !validDeleteName(n) {
-			return newToolResultError(fmt.Sprintf("delete: %q is not an object name (letters, digits, _, $ and a namespace's /)", n)), nil
-		}
-	}
-	if objectType == "FUNC" && parent == "" {
-		group, err := s.adtClient.ResolveFunctionGroup(ctx, name)
-		if err != nil {
-			return newToolResultError(fmt.Sprintf("Failed to delete object: %v; pass params={\"parent\": \"<group>\"}", err)), nil
-		}
-		parent = group
-	}
-	objectURL, ok := deleteURLByName(objectType, name, parent)
-	if !ok || objectURL == "" {
-		return newToolResultError(fmt.Sprintf("delete: no ADT delete for type %s. Supported: %s; or pass target=\"OBJECT\" with params.object_url",
-			objectType, strings.Join(deleteNameTypes, ", "))), nil
+	objectURL, errResult := s.deleteTargetURL(ctx, objectType, name, firstParam(args, "parent", "parent_name", "function_group"))
+	if errResult != nil {
+		return errResult, nil
 	}
 	out := copyParams(args)
 	delete(out, "object_type")
 	delete(out, "object_name")
 	out["object_url"] = objectURL
 	return s.handleDeleteObject(ctx, newRequest(out))
+}
+
+// deleteTargetURL checks the names and builds the URL of the object to delete.
+// The group of a FUNC is looked up when parent is empty.
+func (s *Server) deleteTargetURL(ctx context.Context, objectType, name, parent string) (string, *mcp.CallToolResult) {
+	for _, n := range []string{name, parent} {
+		if n != "" && !validDeleteName(n) {
+			return "", newToolResultError(fmt.Sprintf("delete: %q is not an object name (letters, digits, _, $ and a namespace's /)", n))
+		}
+	}
+	if objectType == "FUNC" && parent == "" {
+		group, err := s.adtClient.ResolveFunctionGroup(ctx, name)
+		if err != nil {
+			return "", newToolResultError(fmt.Sprintf("Failed to delete object: %v; pass params={\"parent\": \"<group>\"}", err))
+		}
+		parent = group
+	}
+	objectURL, ok := deleteURLByName(objectType, name, parent)
+	if !ok || objectURL == "" {
+		return "", newToolResultError(fmt.Sprintf("delete: no ADT delete for type %s. Supported: %s; or pass target=\"OBJECT\" with params.object_url",
+			objectType, strings.Join(deleteNameTypes, ", ")))
+	}
+	return objectURL, nil
+}
+
+// handleCheckDeletion asks SAP whether an object can be deleted, without
+// deleting it: SAP(action="analyze", params={"type": "deletion_check", ...}).
+func (s *Server) handleCheckDeletion(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+	objectURL := firstParam(args, "object_url")
+	if objectURL == "" {
+		objectType, name := strings.ToUpper(firstParam(args, "object_type")), firstParam(args, "object_name", "name")
+		if objectType == "" || name == "" {
+			return newToolResultError("object_url, or object_type and object_name, is required"), nil
+		}
+		var errResult *mcp.CallToolResult
+		if objectURL, errResult = s.deleteTargetURL(ctx, objectType, name, firstParam(args, "parent", "parent_name", "function_group")); errResult != nil {
+			return errResult, nil
+		}
+	}
+	check, err := s.adtClient.CheckDeletion(ctx, objectURL)
+	if err != nil {
+		return newToolResultError(err.Error()), nil
+	}
+	output, _ := json.MarshalIndent(check, "", "  ")
+	return mcp.NewToolResultText(string(output)), nil
 }
 
 func (s *Server) handleMoveObject(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
