@@ -6,6 +6,8 @@ Info:
   SAP(action="system", target="CONNECTION")
   SAP(action="system", target="FEATURES")
   SAP(action="system", params={"type": "system_info"})   (also "components", "connection", "features")
+  SAP(action="system", params={"type": "users", "query": "DEV*", "max_results": 50})
+      user IDs with their names; query matches the ID. Without query and max_results: all users
 
 Transports:
   SAP(action="system", params={"type": "list_transports"})

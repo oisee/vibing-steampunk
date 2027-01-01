@@ -40,6 +40,8 @@ func (s *Server) routeSystemAction(ctx context.Context, action, objectType, obje
 		return s.callHandler(ctx, s.handleGetConnectionInfo, params)
 	case "features":
 		return s.callHandler(ctx, s.handleGetFeatures, params)
+	case "users":
+		return s.callHandler(ctx, s.handleListSystemUsers, params)
 	}
 	return nil, false, nil
 }
@@ -64,6 +66,16 @@ func (s *Server) handleGetInstalledComponents(ctx context.Context, request mcp.C
 
 	result, _ := json.MarshalIndent(components, "", "  ")
 	return mcp.NewToolResultText(string(result)), nil
+}
+
+func (s *Server) handleListSystemUsers(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+	limit, _ := getFloatParam(args, "max_results")
+	users, err := s.adtClient.ListSystemUsers(ctx, getStringParam(args, "query"), int(limit))
+	if err != nil {
+		return wrapErr("ListSystemUsers", err), nil
+	}
+	return newToolResultJSON(users), nil
 }
 
 func (s *Server) handleGetConnectionInfo(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {

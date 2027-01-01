@@ -85,7 +85,7 @@ func getUnhandledErrorMessage(action, objectType, objectName string) string {
 		sb.WriteString("Use SAP(action=\"help\", target=\"analyze\") for examples.")
 	case "system":
 		sb.WriteString("Supported system targets: INFO, COMPONENTS, CONNECTION, FEATURES\n")
-		sb.WriteString("Types (params.type): system_info, components, connection, features,\n")
+		sb.WriteString("Types (params.type): system_info, components, connection, features, users,\n")
 		sb.WriteString("list_transports, get_transport, create_transport, release_transport, delete_transport,\n")
 		sb.WriteString("get_user_transports, get_transport_info, git_types, git_export, install_zadt_vsp,\n")
 		sb.WriteString("list_dependencies, deploy_zip,\n")
