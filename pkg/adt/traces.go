@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -126,8 +127,13 @@ type TraceGetOptions struct {
 
 const abapTracesPath = "/sap/bc/adt/runtime/traces/abaptraces"
 
+// traceIDPattern covers both published key forms: the 32-digit key and the trace
+// file name host_sid_nn,ATnnnnnn.DAT. It admits no slash, no escape and no
+// leading dot, so a key stays one path segment.
+var traceIDPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z_.,-]*$`)
+
 // NormalizeTraceID accepts a trace key, its ADT path or an adt:// link and
-// returns the bare key.
+// returns the bare key as ADT writes it in a path, with the comma as %2c.
 func NormalizeTraceID(s string) (string, error) {
 	id := strings.TrimSpace(s)
 	if i := strings.Index(id, "abaptraces/"); i >= 0 {
@@ -139,12 +145,11 @@ func NormalizeTraceID(s string) (string, error) {
 	if id == "" {
 		return "", fmt.Errorf("no trace id in %q", s)
 	}
-	for _, r := range id {
-		if !(r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z') {
-			return "", fmt.Errorf("trace id %q: only letters and digits are expected", id)
-		}
+	key := strings.NewReplacer("%2c", ",", "%2C", ",").Replace(id)
+	if !traceIDPattern.MatchString(key) {
+		return "", fmt.Errorf("trace id %q: expected a key like 81BE5D12C3E111F1B8A20242AC110011 or host_sid_00%%2cAT000020.DAT", id)
 	}
-	return id, nil
+	return strings.ReplaceAll(key, ",", "%2c"), nil
 }
 
 // ListTraces retrieves a list of ABAP runtime traces.

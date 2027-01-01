@@ -150,7 +150,20 @@ func TestNormalizeTraceID(t *testing.T) {
 			t.Errorf("NormalizeTraceID(%q) = %q, %v", in, got, err)
 		}
 	}
-	for _, bad := range []string{"", "abaptraces/", "..", "X%2F", "a b"} {
+	const file = "host_sys_00%2cAT000020.DAT"
+	for _, in := range []string{
+		file,
+		"host_sys_00%2CAT000020.DAT",
+		"host_sys_00,AT000020.DAT",
+		"/sap/bc/adt/runtime/traces/abaptraces/" + file,
+		"/sap/bc/adt/runtime/traces/abaptraces/" + file + "/hitlist?withSystemEvents=false",
+	} {
+		got, err := NormalizeTraceID(in)
+		if err != nil || got != file {
+			t.Errorf("NormalizeTraceID(%q) = %q, %v", in, got, err)
+		}
+	}
+	for _, bad := range []string{"", "abaptraces/", "..", "X%2F", "a b", "%2e%2e", "..%2fusers", "%2c", "X%252c", "X%00", `X\..`, "X\nY"} {
 		if got, err := NormalizeTraceID(bad); err == nil {
 			t.Errorf("NormalizeTraceID(%q) = %q, want an error", bad, got)
 		}
@@ -292,5 +305,29 @@ func TestGetTraceAnalysis_ForbiddenIsNotIncomplete(t *testing.T) {
 	_, err := c.GetTraceAnalysis(context.Background(), "6B952F02C3D211F1B8A20242AC110011", TraceGetOptions{ToolType: "dbAccesses"})
 	if err == nil || strings.Contains(err.Error(), "incomplete") || !strings.Contains(err.Error(), "403") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// The comma of a trace file name must reach SAP as %2c, unchanged.
+func TestGetTraceRaw_FileNameID(t *testing.T) {
+	const path = "/sap/bc/adt/runtime/traces/abaptraces/host_sys_00%2cAT000020.DAT/hitlist"
+	var got []string
+	client := newStubbedClient(t, &adtRecorder{}, func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.URL.EscapedPath())
+		_, _ = w.Write([]byte(`<trc:hitlist xmlns:trc="http://www.sap.com/adt/runtime/traces/abaptraces"/>`))
+	})
+	if _, err := client.GetTraceRaw(context.Background(), "host_sys_00%2cAT000020.DAT", "hitlist"); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) == 0 || got[len(got)-1] != path {
+		t.Errorf("requested %v, want %s", got, path)
+	}
+}
+
+// A listed trace keeps the id that get_trace takes.
+func TestTraceEntry_FileNameID(t *testing.T) {
+	e := traceEntryXML{ID: "/sap/bc/adt/runtime/traces/abaptraces/host_sys_00%2cAT000020.DAT"}
+	if id := e.toTrace().ID; id != "host_sys_00%2cAT000020.DAT" {
+		t.Errorf("id = %q", id)
 	}
 }
