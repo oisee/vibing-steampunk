@@ -38,6 +38,8 @@ func (s *Server) routeCodeIntelAction(ctx context.Context, action, objectType, o
 		return s.callHandler(ctx, s.handleGetClassComponents, params)
 	case "inactive_objects":
 		return s.callHandler(ctx, s.handleGetInactiveObjects, params)
+	case "validate_name":
+		return s.callHandler(ctx, s.handleValidateObjectName, params)
 	case "abap_help":
 		return s.callHandler(ctx, s.handleGetAbapHelp, params)
 	}
@@ -427,4 +429,15 @@ func (s *Server) handleGetInactiveObjects(ctx context.Context, request mcp.CallT
 	}
 
 	return mcp.NewToolResultText(sb.String()), nil
+}
+
+// handleValidateObjectName asks SAP whether a new object may have a name.
+func (s *Server) handleValidateObjectName(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+	check, err := s.adtClient.ValidateObjectName(ctx,
+		getStringParam(args, "object_type"), firstParam(args, "object_name", "name"), firstParam(args, "package", "package_name"))
+	if err != nil {
+		return wrapErr("ValidateObjectName", err), nil
+	}
+	return newToolResultJSON(check), nil
 }
