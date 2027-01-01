@@ -39,3 +39,13 @@ func (s *Server) handleGetCDSElementInfo(ctx context.Context, request mcp.CallTo
 	output, _ := json.MarshalIndent(result, "", "  ")
 	return mcp.NewToolResultText(string(output)), nil
 }
+
+// handleGetDDICElement reads a data source or one of its fields:
+// SAP(action="read", target="CDS_ELEMENT_INFO SPFLI.DEPTIME").
+func (s *Server) handleGetDDICElement(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	element, err := s.adtClient.GetDDICElement(ctx, getStringParam(request.GetArguments(), "path"))
+	if err != nil {
+		return wrapErr("GetDDICElement", err), nil
+	}
+	return newToolResultJSON(element), nil
+}

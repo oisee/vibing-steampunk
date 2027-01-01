@@ -66,6 +66,8 @@ func (s *Server) routeReadAction(ctx context.Context, action, objectType, object
 			return s.callHandler(ctx, s.handleGetCDSDependencies, args)
 		case "CDS_IMPACT":
 			return s.callHandler(ctx, s.handleGetCDSImpactAnalysis, map[string]any{"view_name": objectName})
+		case "CDS_ELEMENT_INFO":
+			return s.callHandler(ctx, s.handleGetDDICElement, map[string]any{"path": objectName})
 		case "CDS_ELEMENTS":
 			return s.callHandler(ctx, s.handleGetCDSElementInfo, map[string]any{"view_name": objectName})
 		case "TABL_CONTENTS":
