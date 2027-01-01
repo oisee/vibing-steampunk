@@ -94,6 +94,10 @@ func (s *Server) routeReadAction(ctx context.Context, action, objectType, object
 			return s.callHandler(ctx, s.handleGetCodeCoverage, args)
 		case "CHECK_RUN":
 			return s.callHandler(ctx, s.handleGetCheckRunResults, map[string]any{"check_run_id": objectName})
+		case "ELEMENT_INFO":
+			args := copyParams(params)
+			args["name"] = objectName
+			return s.callHandler(ctx, s.handleGetElementInfo, args)
 		case "API_STATE":
 			return s.callHandler(ctx, s.handleGetAPIReleaseState, map[string]any{"object_uri": objectName})
 		}
@@ -495,4 +499,19 @@ func (s *Server) handleGetAPIReleaseState(ctx context.Context, request mcp.CallT
 
 	result, _ := json.MarshalIndent(state, "", "  ")
 	return mcp.NewToolResultText(string(result)), nil
+}
+
+// handleGetElementInfo reads what ADT shows for an element: SAP(action="read", target="ELEMENT_INFO ZCL_DEMO", params={"method": "RUN"}).
+func (s *Server) handleGetElementInfo(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+	name := getStringParam(args, "name")
+	if name == "" {
+		return newToolResultError("the element's name is required, e.g. target=\"ELEMENT_INFO ZCL_DEMO\""), nil
+	}
+	info, err := s.adtClient.GetElementInfo(ctx, adt.ElementFullName(getStringParam(args, "object_type"), name, getStringParam(args, "method")))
+	if err != nil {
+		return newToolResultError(err.Error()), nil
+	}
+	output, _ := json.MarshalIndent(info, "", "  ")
+	return mcp.NewToolResultText(string(output)), nil
 }

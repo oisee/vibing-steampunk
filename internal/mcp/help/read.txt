@@ -60,6 +60,10 @@ Read metadata:
   SAP(action="read", target="CDS_ELEMENTS ZDDL_VIEW") - CDS element info
   SAP(action="read", target="VIEW ZDDIC_VIEW")       - DDIC view
   SAP(action="read", target="SRVB ZSB_TEST")         - Service binding
+  SAP(action="read", target="ELEMENT_INFO ZCL_TEST", params={"method": "RUN"})
+      - signature, ABAP Doc and exceptions of one method, without its source (an interface method: "ZIF_TEST~RUN").
+        Without "method": public components of a class or interface, fields of a table or structure, type of a data element.
+        "object_type": "FUNC" or "DOMA" for a function module or a domain.
   SAP(action="read", target="CLASS_INFO ZCL_TEST")   - Class metadata
   SAP(action="read", target="CLAS_INCLUDE ZCL_TEST", params={"include_type": "testclasses"})
       include_type: definitions, implementations, macros, testclasses
