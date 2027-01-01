@@ -34,6 +34,8 @@ func (s *Server) routeReadAction(ctx context.Context, action, objectType, object
 			return s.callHandler(ctx, s.handleGetInclude, map[string]any{"include_name": objectName})
 		case "TABL":
 			return s.callHandler(ctx, s.handleGetTable, map[string]any{"table_name": objectName})
+		case "RAP_GENERATOR":
+			return s.callHandler(ctx, s.handleReadRAPGenerator, withName(params, objectName))
 		case "DEVC":
 			args := map[string]any{"package_name": objectName}
 			if v, ok := getBoolParam(params, "inventory"); ok {

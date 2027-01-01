@@ -42,6 +42,11 @@ BAdI implementation (ENHO): the implementing class must exist and implement the 
   SAP(action="create", target="BADI_IMPL", params={"name": "ZENH_DEMO", "description": "Demo", "package": "ZPKG", "transport": "A4HK900001",
       "spot": "BADI_X", "class": "ZCL_DEMO_BADI"})   ("badi" if the spot has several; "active": false = switched off; "activate": false)
 
+RAP service from a table (SAP's own generator: CDS views, behavior, service definition and binding):
+  SAP(action="create", target="RAP_GENERATOR ZTABLE", params={"package": "$TMP", "generator": "uiservice",
+      "content": {"general": {"description": "Demo"}}})   (or "webapiservice"; "transport" unless the package is local)
+  "content" holds only the values to change; read RAP_GENERATOR shows the proposal and the preview.
+
 Class test include:
   SAP(action="create", target="CLAS_TEST_INCLUDE", params={"class_name": "ZCL_TEST", "lock_handle": "..."})
 
