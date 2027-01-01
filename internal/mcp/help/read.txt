@@ -45,6 +45,7 @@ Summary instead of the source (saves tokens; same single read, no body, no conte
 
 Read metadata:
   SAP(action="read", target="TABL ZTABLE")          - Table definition
+  SAP(action="read", target="TABL_SETTINGS ZDEMO_TAB") - Technical settings, including buffering and logging
   SAP(action="read", target="TABL_CONTENTS ZTABLE") - Table data
   SAP(action="read", target="DEVC $TMP")             - Package info
   SAP(action="read", target="DEVC $ZDEMO", params={"inventory": true})

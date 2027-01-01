@@ -32,6 +32,8 @@ func (s *Server) routeReadAction(ctx context.Context, action, objectType, object
 			return s.callHandler(ctx, s.handleGetFunctionGroup, map[string]any{"function_group": objectName})
 		case "INCL":
 			return s.callHandler(ctx, s.handleGetInclude, map[string]any{"include_name": objectName})
+		case "TABL_SETTINGS":
+			return s.callHandler(ctx, s.handleGetTableSettings, map[string]any{"name": objectName})
 		case "TABL":
 			return s.callHandler(ctx, s.handleGetTable, map[string]any{"table_name": objectName})
 		case "DEVC":
