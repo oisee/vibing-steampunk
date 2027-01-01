@@ -48,7 +48,8 @@ func readServiceKey(cmd *cobra.Command) (*adt.ServiceKey, error) {
 		return nil, err
 	}
 	cfg.BaseURL = key.URL
-	if !cmd.Flags().Changed("client") && viper.GetString("CLIENT") == "" {
+	// IsSet, unlike GetString, does not count the default of --client.
+	if !cmd.Flags().Changed("client") && !viper.IsSet("client") {
 		cfg.Client = cmp.Or(key.ABAP.SAPClient, "100") // 100: the client SAP delivers BTP ABAP systems with
 	}
 	return key, nil
