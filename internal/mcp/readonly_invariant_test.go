@@ -239,6 +239,7 @@ var readPOSTs = []readPOST{
 	{regexp.MustCompile(`^/sap/bc/adt/checkruns`), "syntax check of the source in the body; reports diagnostics, stores nothing"},
 	{regexp.MustCompile(`^/sap/bc/adt/abapunit/testruns`), "ABAP Unit run; under --read-only only harmless tests run, dangerous/critical ones are refused in the client (#283)"},
 	{regexp.MustCompile(`^/sap/bc/adt/atc/(runs|worklists)`), "ATC run: checks objects and records its findings as a worklist; changes no object"},
+	{regexp.MustCompile(`^/sap/bc/adt/deletion/check(\?|$)`), "deletion check: says whether the object in the body can be deleted; deleting is a separate POST to /deletion/delete"},
 	{regexp.MustCompile(`^/sap/bc/adt/navigation/target`), "find definition for a position in the source in the body"},
 	{regexp.MustCompile(`^/sap/bc/adt/abapsource/codecompletion/`), "code completion proposals for the source in the body"},
 	{regexp.MustCompile(`^/sap/bc/adt/abapsource/prettyprinter(\?|$)`), "formats the source in the body and returns it; stores nothing (settings are a separate PUT, refused)"},

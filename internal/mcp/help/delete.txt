@@ -9,6 +9,10 @@ By type and name -- locks, deletes and unlocks in this one call:
 By ADT URL:
   SAP(action="delete", target="OBJECT", params={"object_url": "/sap/bc/adt/oo/classes/zcl_demo"})
 
+Ask first, delete nothing (SAP's own check: deletable or not, users of the object, lock, transport,
+objects that go with it; also works under --read-only):
+  SAP(action="analyze", params={"type": "deletion_check", "object_type": "CLAS", "object_name": "ZCL_DEMO"})   (or "object_url")
+
 Do not lock first: without lock_handle the call takes its own lock and releases
 it after the DELETE. A handle carried over from an earlier edit target="LOCK"
 is still accepted, but the session it belongs to may be gone by then (#169).
