@@ -464,6 +464,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP i18n op=write_labels":        clsMutate,
 	"SAP i18n op=write_message_texts": clsMutate,
 	"SAP i18n op=write_text_pool":     clsMutate,
+	"SAP i18n op=delete_messages":     clsMutate,
 	"SAP revisions op=list":           clsRead,
 	"SAP revisions op=source":         clsRead,
 	"SAP revisions op=compare":        clsRead,

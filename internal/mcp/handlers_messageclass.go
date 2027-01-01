@@ -49,6 +49,29 @@ func (s *Server) createMessageClass(ctx context.Context, opts adt.CreateObjectOp
 	return mcp.NewToolResultText(string(out)), nil
 }
 
+// handleDeleteMessages removes single messages of a message class:
+// SAP(action="i18n", params={"op": "delete_messages", "name": "ZDEMO", "numbers": ["009"]}).
+func (s *Server) handleDeleteMessages(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+	name := getStringParam(args, "name")
+	list, _ := args["numbers"].([]any)
+	if name == "" || len(list) == 0 {
+		return newToolResultError(`name and numbers are required, e.g. "numbers": ["009"]`), nil
+	}
+	numbers := make([]string, len(list))
+	for i, v := range list {
+		no, ok := v.(string)
+		if !ok || len(no) != 3 || strings.Trim(no, "0123456789") != "" {
+			return newToolResultError(fmt.Sprintf(`message number %v: three digits as a string, e.g. "009"`, v)), nil
+		}
+		numbers[i] = no
+	}
+	if err := s.adtClient.DeleteMessages(ctx, name, numbers, getStringParam(args, "transport")); err != nil {
+		return newToolResultError(fmt.Sprintf("Failed to delete messages: %v", err)), nil
+	}
+	return mcp.NewToolResultText(fmt.Sprintf("Deleted from message class %s: %s", strings.ToUpper(name), strings.Join(numbers, ", "))), nil
+}
+
 // messageTexts reads messages as an object {"001": "text"} or as a list of
 // {"number": "001", "text": "..."}.
 func messageTexts(v any) ([]adt.MessageClassMessage, error) {

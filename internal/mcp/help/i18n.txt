@@ -19,6 +19,8 @@ What differs between two languages — named separately, not as a list:
 Writing changes the system; without lock_handle the call locks and unlocks itself.
 write_message_texts adds new message numbers and leaves the others as they are:
   SAP(action="i18n", params={"op": "write_message_texts", "name": "ZVSP_GIT", "language": "DE", "lock_handle": "...", "texts": []})
+delete_messages removes single messages; delete MSAG removes the whole class:
+  SAP(action="i18n", params={"op": "delete_messages", "name": "ZDEMO", "numbers": ["009"], "transport": "..."})
   SAP(action="i18n", params={"op": "texts_set", "program_name": "ZDEMO_RUN", "texts": {"P_DEVC": "Package to scan"}})
   SAP(action="i18n", params={"op": "texts_set", "program_name": "ZDEMO_RUN", "texts": {"selections": {"S_OBJ": "Object names"}, "symbols": {"001": "Nothing found"}}, "dry_run": true})
       texts_set needs no lock_handle: the text pool is its own resource, locked and released in the call.

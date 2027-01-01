@@ -61,6 +61,7 @@ type messageClassWrite struct {
 	Master       string              `xml:"adtcore:masterLanguage,attr,omitempty"`
 	PackageRef   *messageClassPkgRef `xml:"adtcore:packageRef,omitempty"`
 	Messages     []messageWrite      `xml:"mc:messages"`
+	Deleted      []messageWrite      `xml:"mc:deletedmessages"`
 }
 
 type messageClassPkgRef struct {
@@ -71,12 +72,22 @@ type messageWrite struct {
 	Number          string `xml:"mc:msgno,attr"`
 	Text            string `xml:"mc:msgtext,attr,omitempty"`
 	SelfExplanatory string `xml:"mc:selfexplainatory,attr,omitempty"`
+	LockHandle      string `xml:"mc:lockhandle,attr,omitempty"`
 }
 
 // messageClassBody is the PUT document. cur is the class as read: its
 // short text and package go back unchanged, so the write touches only the
 // messages named. lang is the ISO language the texts are written in.
 func messageClassBody(cur *MessageClass, lang string, msgs []MessageClassMessage) ([]byte, error) {
+	w := messageClassHead(cur, lang)
+	for _, m := range msgs {
+		w.Messages = append(w.Messages, messageWrite{Number: m.Number, Text: m.Text, SelfExplanatory: m.SelfExplanatory})
+	}
+	return marshalMessageClass(w)
+}
+
+// messageClassHead is the document without any message.
+func messageClassHead(cur *MessageClass, lang string) messageClassWrite {
 	w := messageClassWrite{
 		XMLNSmc:      messageClassNS,
 		XMLNSadtcore: "http://www.sap.com/adt/core",
@@ -89,9 +100,10 @@ func messageClassBody(cur *MessageClass, lang string, msgs []MessageClassMessage
 	if cur.Package != "" {
 		w.PackageRef = &messageClassPkgRef{Name: cur.Package}
 	}
-	for _, m := range msgs {
-		w.Messages = append(w.Messages, messageWrite{Number: m.Number, Text: m.Text, SelfExplanatory: m.SelfExplanatory})
-	}
+	return w
+}
+
+func marshalMessageClass(w messageClassWrite) ([]byte, error) {
 	body, err := xml.Marshal(w)
 	if err != nil {
 		return nil, fmt.Errorf("marshal message class XML: %w", err)

@@ -496,6 +496,7 @@ func (s *Server) tableCases() []actionCase {
 		"texts_set":           {"texts": map[string]any{"001": "Demo"}},
 		"write_text_pool":     {"texts": map[string]any{"001": "Demo"}},
 		"write_message_texts": {"texts": []any{map[string]any{"number": "001", "text": "Demo"}}},
+		"delete_messages":     {"numbers": []any{"001"}},
 		"write_labels":        {"lock_handle": "FAKELOCKHANDLE", "short": "Demo", "medium": "Demo", "long": "Demo", "heading": "Demo"},
 	}
 	for op := range s.i18nTypes() {
