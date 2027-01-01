@@ -50,3 +50,15 @@ func TestListAbapGitRepos(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestWithoutUserInfo(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://github.com/example/demo.git":             "https://github.com/example/demo.git",
+		"https://user:secret@github.com/example/demo.git": "https://github.com/example/demo.git",
+		"https://user:secret%zz@github.com/example/demo":  "(unreadable URL)",
+	} {
+		if got := withoutUserInfo(raw); got != want {
+			t.Errorf("withoutUserInfo(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}

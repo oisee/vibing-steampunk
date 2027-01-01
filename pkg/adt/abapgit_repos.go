@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// AbapGitRepo is a repository registered in the abapGit of the system.
-type AbapGitRepo struct {
+// AbapGitADTRepo is a repository registered in the abapGit of the system.
+type AbapGitADTRepo struct {
 	Key        string     `json:"key"`
 	Package    string     `json:"package"`
 	URL        string     `json:"url"`
@@ -26,7 +26,7 @@ type AbapGitRepo struct {
 
 // ListAbapGitRepos lists the abapGit repositories; those of one package when packageName is set.
 // It needs the abapGit ADT backend on the system.
-func (c *Client) ListAbapGitRepos(ctx context.Context, packageName string) ([]AbapGitRepo, error) {
+func (c *Client) ListAbapGitRepos(ctx context.Context, packageName string) ([]AbapGitADTRepo, error) {
 	if err := c.checkSafety(OpRead, "ListAbapGitRepos"); err != nil {
 		return nil, err
 	}
@@ -57,12 +57,12 @@ func (c *Client) ListAbapGitRepos(ctx context.Context, packageName string) ([]Ab
 	if err := xml.Unmarshal(resp.Body, &doc); err != nil {
 		return nil, fmt.Errorf("parsing abapGit repositories: %w", err)
 	}
-	repos := []AbapGitRepo{}
+	repos := []AbapGitADTRepo{}
 	for _, r := range doc.Repos {
 		if packageName != "" && !strings.EqualFold(packageName, r.Package) {
 			continue
 		}
-		repos = append(repos, AbapGitRepo{
+		repos = append(repos, AbapGitADTRepo{
 			Key: r.Key, Package: r.Package, URL: withoutUserInfo(r.URL), Branch: strings.TrimPrefix(r.Branch, "refs/heads/"),
 			CreatedBy: r.CreatedBy, CreatedAt: abapTimestamp(r.CreatedAt), PulledBy: r.PulledBy, PulledAt: abapTimestamp(r.PulledAt),
 			Status: r.Status, StatusText: r.StatusText,
@@ -72,9 +72,13 @@ func (c *Client) ListAbapGitRepos(ctx context.Context, packageName string) ([]Ab
 }
 
 // withoutUserInfo drops a user and password that somebody put into a repository URL.
+// A URL that cannot be parsed may hide one too, so nothing of it is returned.
 func withoutUserInfo(raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil || u.User == nil {
+	if err != nil {
+		return "(unreadable URL)"
+	}
+	if u.User == nil {
 		return raw
 	}
 	u.User = nil
