@@ -202,6 +202,10 @@ func (c *Client) WriteMessageClassTexts(ctx context.Context, name, lang string, 
 			}
 		}()
 		lockHandle = lock.LockHandle
+		// A class already in a request is written to that request.
+		if transport, err = c.resolveWriteTransport(transport, lock.CorrNr, "WriteMessageClassTexts"); err != nil {
+			return err
+		}
 	}
 
 	// The PUT reads the language of the texts, the package and the short
