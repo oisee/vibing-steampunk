@@ -71,13 +71,15 @@ func (s *Server) runATCCheck(ctx context.Context, request mcp.CallToolRequest) (
 		Errors        int `json:"errors"`
 		Warnings      int `json:"warnings"`
 		Infos         int `json:"infos"`
+		// ChecksNotRun is why the findings may be incomplete.
+		ChecksNotRun []string `json:"checksNotRun,omitempty"`
 	}
 	type output struct {
 		Summary  summary          `json:"summary"`
 		Worklist *adt.ATCWorklist `json:"worklist"`
 	}
 
-	sum := summary{TotalObjects: len(result.Objects)}
+	sum := summary{TotalObjects: len(result.Objects), ChecksNotRun: result.ToolFailures}
 	for _, obj := range result.Objects {
 		sum.TotalFindings += len(obj.Findings)
 		for _, f := range obj.Findings {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -74,6 +75,9 @@ func runATC(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	for _, f := range worklist.ToolFailures {
+		fmt.Fprintf(os.Stderr, "Warning: not every check ran: %s\n", f)
+	}
 	if totalFindings == 0 {
 		fmt.Println("No findings.")
 	} else {
