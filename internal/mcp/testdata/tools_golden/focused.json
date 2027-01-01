@@ -1065,17 +1065,23 @@
         "idempotentHint": false,
         "openWorldHint": true
       },
-      "description": "Get ABAP keyword documentation. Returns URL to SAP Help Portal and search query. If ZADT_VSP is installed, also returns real documentation from SAP system.",
+      "description": "Get ABAP keyword documentation from the SAP system, in its release: the page of a statement and the index hits. Also returns the SAP Help Portal URL and a search query.",
       "inputSchema": {
         "properties": {
           "keyword": {
             "description": "ABAP keyword (e.g., SELECT, LOOP, DATA, METHOD, READ TABLE)",
             "type": "string"
+          },
+          "topic": {
+            "description": "Page to open instead, by the name an index hit or a linked topic has (e.g., ABAPSELECT)",
+            "type": "string"
+          },
+          "version": {
+            "description": "Version of the page: standard or cloud; default: the system's own",
+            "type": "string"
           }
         },
-        "required": [
-          "keyword"
-        ],
+        "required": [],
         "type": "object"
       },
       "name": "GetAbapHelp"

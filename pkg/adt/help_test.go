@@ -97,7 +97,7 @@ func TestFormatAbapHelpQuery(t *testing.T) {
 }
 
 func TestClientGetAbapHelp(t *testing.T) {
-	// Create a mock client (no actual HTTP calls needed for Level 1)
+	// Create a mock client (GetAbapHelp sends no request)
 	client := &Client{}
 
 	tests := []struct {
@@ -158,11 +158,6 @@ func TestClientGetAbapHelp(t *testing.T) {
 
 			if result.SearchQuery == "" {
 				t.Errorf("GetAbapHelp(%q).SearchQuery is empty", tt.keyword)
-			}
-
-			// Documentation should be empty for Level 1 (no ZADT_VSP)
-			if result.Documentation != "" {
-				t.Errorf("GetAbapHelp(%q).Documentation should be empty without ZADT_VSP", tt.keyword)
 			}
 		})
 	}

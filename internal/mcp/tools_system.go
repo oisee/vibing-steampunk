@@ -33,12 +33,17 @@ func (s *Server) registerSystemTools(shouldRegister func(string) bool) {
 	), s.handleGetFeatures)
 
 	// GetAbapHelp - ABAP Keyword Documentation
-	// Always registered - provides URL and search query, optionally real docs via ZADT_VSP
+	// Always registered - the system's own documentation, with the portal URL and search query
 	s.mcpServer.AddTool(mcp.NewTool("GetAbapHelp",
-		mcp.WithDescription("Get ABAP keyword documentation. Returns URL to SAP Help Portal and search query. If ZADT_VSP is installed, also returns real documentation from SAP system."),
+		mcp.WithDescription("Get ABAP keyword documentation from the SAP system, in its release: the page of a statement and the index hits. Also returns the SAP Help Portal URL and a search query."),
 		mcp.WithString("keyword",
-			mcp.Required(),
 			mcp.Description("ABAP keyword (e.g., SELECT, LOOP, DATA, METHOD, READ TABLE)"),
+		),
+		mcp.WithString("topic",
+			mcp.Description("Page to open instead, by the name an index hit or a linked topic has (e.g., ABAPSELECT)"),
+		),
+		mcp.WithString("version",
+			mcp.Description("Version of the page: standard or cloud; default: the system's own"),
 		),
 	), s.handleGetAbapHelp)
 }

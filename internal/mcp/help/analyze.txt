@@ -171,7 +171,8 @@ SQL traces:
   SAP(action="analyze", params={"type": "list_sql_traces"})
 
 ABAP help:
-  SAP(action="analyze", params={"type": "abap_help", "keyword": "SELECT"})
+  SAP(action="analyze", params={"type": "abap_help", "keyword": "SELECT"})   (the system's own documentation: the statement's page and the index hits)
+  SAP(action="analyze", params={"type": "abap_help", "topic": "ABAPSELECT_LIST", "version": "cloud"})   (one page; "version": standard or cloud)
 
 Dependency graph & boundary analysis:
   SAP(action="analyze", params={"type": "check_boundaries", "package": "$ZDEV", "whitelist": "$ZCOMMON,$ZUTIL*"})
