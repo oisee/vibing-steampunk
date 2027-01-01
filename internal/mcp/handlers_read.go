@@ -34,6 +34,8 @@ func (s *Server) routeReadAction(ctx context.Context, action, objectType, object
 			return s.callHandler(ctx, s.handleGetInclude, map[string]any{"include_name": objectName})
 		case "TABL":
 			return s.callHandler(ctx, s.handleGetTable, map[string]any{"table_name": objectName})
+		case "TABL_INDEXES":
+			return s.callHandler(ctx, s.handleGetTableIndexes, map[string]any{"table_name": objectName})
 		case "DEVC":
 			args := map[string]any{"package_name": objectName}
 			if v, ok := getBoolParam(params, "inventory"); ok {
@@ -495,4 +497,14 @@ func (s *Server) handleGetAPIReleaseState(ctx context.Context, request mcp.CallT
 
 	result, _ := json.MarshalIndent(state, "", "  ")
 	return mcp.NewToolResultText(string(result)), nil
+}
+
+// handleGetTableIndexes reads the secondary indexes of a table:
+// SAP(action="read", target="TABL_INDEXES ZDEMO_TAB").
+func (s *Server) handleGetTableIndexes(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	indexes, err := s.adtClient.GetTableIndexes(ctx, getStringParam(request.GetArguments(), "table_name"))
+	if err != nil {
+		return wrapErr("GetTableIndexes", err), nil
+	}
+	return newToolResultJSON(indexes), nil
 }
