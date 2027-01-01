@@ -94,6 +94,8 @@ func (s *Server) routeReadAction(ctx context.Context, action, objectType, object
 			return s.callHandler(ctx, s.handleGetCodeCoverage, args)
 		case "CHECK_RUN":
 			return s.callHandler(ctx, s.handleGetCheckRunResults, map[string]any{"check_run_id": objectName})
+		case "TYPE_GROUP":
+			return s.callHandler(ctx, s.handleGetTypeGroup, map[string]any{"name": objectName})
 		case "API_STATE":
 			return s.callHandler(ctx, s.handleGetAPIReleaseState, map[string]any{"object_uri": objectName})
 		}
@@ -495,4 +497,17 @@ func (s *Server) handleGetAPIReleaseState(ctx context.Context, request mcp.CallT
 
 	result, _ := json.MarshalIndent(state, "", "  ")
 	return mcp.NewToolResultText(string(result)), nil
+}
+
+// handleGetTypeGroup reads a type group: SAP(action="read", target="TYPE_GROUP ABAP").
+func (s *Server) handleGetTypeGroup(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	name := getStringParam(request.GetArguments(), "name")
+	if name == "" {
+		return newToolResultError("the type group's name is required"), nil
+	}
+	source, err := s.adtClient.GetTypeGroup(ctx, name)
+	if err != nil {
+		return newToolResultError(err.Error()), nil
+	}
+	return mcp.NewToolResultText(source), nil
 }
