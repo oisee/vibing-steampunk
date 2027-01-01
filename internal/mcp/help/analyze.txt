@@ -154,6 +154,11 @@ Cluster tables (BALDAT, INDX, STXL, ... — EXPORT data clusters decoded here, n
       Version 5 clusters (pre-Unicode rows, e.g. EUFUNC test data, AQLDB) are read as well.
       max_results caps database rows (fragments), 200 by default.
 
+Memory Inspector:
+  SAP(action="analyze", params={"type": "list_memory_snapshots", "user": "TESTUSER"})
+      Lists visible debugger snapshots with IDs, timestamps, programs and sizes.
+      Both user and original_user are optional. Without S_MEM_SNAP the list can be empty.
+
 Profiler traces:
   SAP(action="analyze", params={"type": "list_traces"})
   SAP(action="analyze", params={"type": "get_trace", "trace_id": "..."})
