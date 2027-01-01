@@ -15,8 +15,9 @@ import (
 // traceAnalysisTypes is the routing table as data; see analysisTypes.
 func (s *Server) traceAnalysisTypes() map[string]server.ToolHandlerFunc {
 	return map[string]server.ToolHandlerFunc{
-		"list_traces": s.handleListTraces,
-		"get_trace":   s.handleGetTrace,
+		"list_traces":           s.handleListTraces,
+		"list_memory_snapshots": s.handleListMemorySnapshots,
+		"get_trace":             s.handleGetTrace,
 	}
 }
 
@@ -103,4 +104,13 @@ func (s *Server) handleGetTrace(ctx context.Context, request mcp.CallToolRequest
 
 	result, _ := json.MarshalIndent(analysis, "", "  ")
 	return mcp.NewToolResultText(string(result)), nil
+}
+
+func (s *Server) handleListMemorySnapshots(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := request.GetArguments()
+	items, err := s.adtClient.ListMemorySnapshots(ctx, getStringParam(args, "user"), getStringParam(args, "original_user"))
+	if err != nil {
+		return newToolResultError(err.Error()), nil
+	}
+	return newToolResultJSON(items), nil
 }
