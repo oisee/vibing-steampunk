@@ -42,3 +42,15 @@ func TestSystemFeeds(t *testing.T) {
 		t.Errorf("got %+v, want %+v", errs[0], want)
 	}
 }
+
+func TestSystemFeedsAreGated(t *testing.T) {
+	c := newInMemoryClient(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("sent %s", r.URL)
+	}), func(c *Config) { c.Safety.DisallowedOps = "R" })
+	if _, err := c.SystemMessages(context.Background(), 5); err == nil {
+		t.Error("SystemMessages ran although reads are disallowed")
+	}
+	if _, err := c.GatewayErrors(context.Background(), 5); err == nil {
+		t.Error("GatewayErrors ran although reads are disallowed")
+	}
+}

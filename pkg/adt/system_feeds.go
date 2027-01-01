@@ -23,16 +23,19 @@ type FeedEntry struct {
 
 // SystemMessages reads the system messages now on show (SM02).
 func (c *Client) SystemMessages(ctx context.Context, limit int) ([]FeedEntry, error) {
-	return c.systemFeed(ctx, "/sap/bc/adt/runtime/systemmessages", limit)
+	return c.systemFeed(ctx, "SystemMessages", "/sap/bc/adt/runtime/systemmessages", limit)
 }
 
 // GatewayErrors reads the SAP Gateway error log (/IWFND/ERROR_LOG, /IWBEP/ERROR_LOG).
 // Text holds the whole error document: header, service, context, source and call stack.
 func (c *Client) GatewayErrors(ctx context.Context, limit int) ([]FeedEntry, error) {
-	return c.systemFeed(ctx, "/sap/bc/adt/gw/errorlog", limit)
+	return c.systemFeed(ctx, "GatewayErrors", "/sap/bc/adt/gw/errorlog", limit)
 }
 
-func (c *Client) systemFeed(ctx context.Context, path string, limit int) ([]FeedEntry, error) {
+func (c *Client) systemFeed(ctx context.Context, opName, path string, limit int) ([]FeedEntry, error) {
+	if err := c.checkSafety(OpRead, opName); err != nil {
+		return nil, err
+	}
 	resp, err := c.transport.Request(ctx, path, &RequestOptions{
 		Query:  url.Values{"$top": {strconv.Itoa(limit)}},
 		Accept: "application/atom+xml;type=feed",
