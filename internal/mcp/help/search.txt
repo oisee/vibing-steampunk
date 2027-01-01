@@ -1,4 +1,4 @@
-SAP(action="search") - Search for objects
+SAP(action="search") - Search for objects, or for a text in the source code
 
   SAP(action="search", target="ZCL_*")
   SAP(action="search", target="ZCL_*", params={"maxResults": 50})
@@ -10,3 +10,11 @@ SAP(action="search") - Search for objects
   search returns its full window of 1000 matches, it says so: inconclusive
   when none was equal, "incomplete" next to the results when some were; add
   "type" to narrow.
+
+Search a text in the source code of the whole system (SAP does the search):
+  SAP(action="search", params={"text": "BAPI_SALESORDER_CREATEFROMDAT2"})
+  SAP(action="search", params={"text": "lv_flag", "type": "CLAS", "package": "ZORDERS", "max": 20})
+
+  Returns object, line and the text around each match; default max 50. A line
+  counts in "include" when there is one. For a regular expression, or on a
+  system without this search, use grep on a package.

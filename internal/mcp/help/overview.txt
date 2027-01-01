@@ -5,7 +5,7 @@ Actions:
   edit     - Edit source (high-level with auto lock/unlock, or low-level)
   create   - Create objects, packages, tables, clones
   delete   - Delete objects
-  search   - Search for objects by name/pattern
+  search   - Search for objects by name/pattern, or for a text in the source code
   query    - Query table contents or run SQL
   grep     - Search patterns in source code
   test     - Run unit tests, ATC checks

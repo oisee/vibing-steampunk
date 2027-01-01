@@ -15,6 +15,9 @@ func (s *Server) routeSearchAction(ctx context.Context, action, objectType, obje
 	if action != "search" {
 		return nil, false, nil
 	}
+	if text := getStringParam(params, "text"); text != "" {
+		return s.searchSource(ctx, text, params)
+	}
 	// Target is the query string; could be "TYPE NAME" or just a query
 	query := objectType
 	if objectName != "" {
@@ -51,6 +54,24 @@ func (s *Server) routeSearchAction(ctx context.Context, action, objectType, obje
 }
 
 // --- Search Handlers ---
+
+// searchSource answers SAP(action="search", params={"text": ...}): the text in
+// the source code of the system, searched by SAP rather than by reading sources.
+func (s *Server) searchSource(ctx context.Context, text string, params map[string]any) (*mcp.CallToolResult, bool, error) {
+	maxResults := 50
+	for _, key := range []string{"max", "max_results", "maxResults"} {
+		if v, ok := getFloatParam(params, key); ok && v > 0 {
+			maxResults = int(v)
+		}
+	}
+	hits, err := s.adtClient.SearchSource(ctx, text, firstParam(params, "type", "objectType"), firstParam(params, "package", "package_name"), maxResults)
+	if err != nil {
+		return newToolResultError(fmt.Sprintf("%v. Without SAP's source search, grep reads the sources of a package: "+
+			`SAP(action="grep", params={"package_name": "$TMP", "pattern": "..."})`, err)), true, nil
+	}
+	output, _ := json.MarshalIndent(hits, "", "  ")
+	return mcp.NewToolResultText(string(output)), true, nil
+}
 
 func (s *Server) handleSearchObject(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	query, ok := request.GetArguments()["query"].(string)

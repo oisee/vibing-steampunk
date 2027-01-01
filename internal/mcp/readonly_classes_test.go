@@ -232,6 +232,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP query table in target with sql": clsRead, "SAP query TABL with sql": clsRead,
 	"SAP query TABL_CONTENTS with sql": clsRead,
 	"SAP search":                       clsRead,
+	"SAP search text":                  clsRead,
 	"SAP grep package":                 clsRead, "SAP grep packages": clsRead, "SAP grep object": clsRead,
 	"SAP grep objects": clsRead, "SAP grep (no target)": clsRead,
 
@@ -559,6 +560,7 @@ func actionCases() []actionCase {
 
 		// search and grep
 		{Name: "SAP search", Action: "search", Target: "ZDEMO*", Exact: true},
+		{Name: "SAP search text", Action: "search", Exact: true, Params: kv("text", "lv_flag")},
 		{Name: "SAP grep package", Action: "grep", Exact: true, Params: kv("pattern", "WRITE", "package", "$TMP")},
 		{Name: "SAP grep packages", Action: "grep", Exact: true, Params: kv("pattern", "WRITE", "packages", []any{"$TMP"})},
 		{Name: "SAP grep object", Action: "grep", Exact: true, Params: kv("pattern", "WRITE", "object_url", obj)},
