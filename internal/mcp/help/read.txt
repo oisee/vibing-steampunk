@@ -16,6 +16,7 @@ Read source with context (recommended):
   SAP(action="read", target="SRVD ZSRVD_NAME")
   SAP(action="read", target="INCL ZINCLUDE_NAME")
   SAP(action="read", target="FUGR ZFUNC_GROUP")
+  SAP(action="read", target="TYPE_GROUP ABAP")     - Type group (TYPE-POOL) source
 
 Read with options:
   SAP(action="read", target="CLAS ZCL_TEST", params={"include": "testclasses"})
