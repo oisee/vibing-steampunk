@@ -50,6 +50,8 @@ func (s *Server) routeCRUDAction(ctx context.Context, action, objectType, object
 			return s.callHandler(ctx, s.handleCreateSourceCodePlugin, params)
 		case "BADI_IMPL":
 			return s.callHandler(ctx, s.handleCreateBadiImplementation, params)
+		case "RAP_GENERATOR":
+			return s.callHandler(ctx, s.handleGenerateRAPService, withName(params, objectName))
 		case "DOMA":
 			return s.callHandler(ctx, s.handleCreateDomain, withName(params, objectName))
 		case "DTEL":
