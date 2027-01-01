@@ -38,6 +38,8 @@ Transports:
 
 Git/abapGit:
   SAP(action="system", params={"type": "git_types"})
+  SAP(action="system", params={"type": "git_repos"})   - repositories with URL, branch, last pull and status; "package": one package only
+    - through the abapGit ADT backend (github.com/abapGit/ADT_Backend, part of ABAP Cloud); without it: 404
   SAP(action="system", params={"type": "git_export", "packages": "$TMP"})
   SAP(action="system", params={"type": "git_import_zip", "file_path": "/in/demo.zip", "package": "$ZDEMO", "repo_name": "demo", "overwrite": false})
     - an abapGit offline zip into a package (or "zip_base64"), by the abapGit on the system, as background job ZVSP_GIT_IMPORT;

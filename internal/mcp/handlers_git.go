@@ -25,6 +25,8 @@ func (s *Server) routeGitAction(ctx context.Context, action, objectType, objectN
 	switch gitType {
 	case "git_types":
 		return s.callHandler(ctx, s.handleGitTypes, params)
+	case "git_repos":
+		return s.callHandler(ctx, s.handleGitRepos, params)
 	case "git_export":
 		return s.callHandler(ctx, s.handleGitExport, params)
 	case "git_import_zip":
@@ -40,6 +42,15 @@ func (s *Server) routeGitAction(ctx context.Context, action, objectType, objectN
 }
 
 // --- Git/abapGit Handlers ---
+
+// handleGitRepos lists the abapGit repositories through ADT; ZADT_VSP is not needed.
+func (s *Server) handleGitRepos(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	repos, err := s.adtClient.ListAbapGitRepos(ctx, getStringParam(request.GetArguments(), "package"))
+	if err != nil {
+		return wrapErr("ListAbapGitRepos", err), nil
+	}
+	return newToolResultJSON(repos), nil
+}
 
 func (s *Server) handleGitTypes(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	if errResult := s.ensureWSConnected(ctx, "GitTypes"); errResult != nil {

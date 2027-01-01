@@ -397,6 +397,7 @@ var readOnlyClasses = map[string]surfaceClass{
 	"SAP system type=connection":              clsRead,
 	"SAP system type=features":                clsRead,
 	"SAP system type=git_types":               clsRead,
+	"SAP system type=git_repos":               clsRead,
 	"SAP system type=git_export":              clsRead,
 	"SAP system type=git_import_zip":          clsMutate, // abapGit deserialize into a package, as a background job
 	"SAP system type=git_import_zip base64":   clsMutate,
@@ -674,6 +675,7 @@ func actionCases() []actionCase {
 		{Name: "SAP system type=components", Action: "system", Exact: true, Params: kv("type", "components")},
 		{Name: "SAP system type=connection", Action: "system", Exact: true, Params: kv("type", "connection")},
 		{Name: "SAP system type=features", Action: "system", Exact: true, Params: kv("type", "features")},
+		{Name: "SAP system type=git_repos", Action: "system", Exact: true, Params: kv("type", "git_repos")},
 		sys("git_types", "GitTypes"), sys("git_export", "GitExport"),
 		{Name: "SAP system type=git_import_zip", Action: "system", Exact: true, Params: kv("type", "git_import_zip", "file_path", "demo.zip", "package", "$TMP")},
 		{Name: "SAP system type=git_import_zip base64", Action: "system", Exact: true, Params: kv("type", "git_import_zip",
