@@ -32,6 +32,8 @@ func (s *Server) routeATCAction(ctx context.Context, action, objectType, objectN
 		return s.callHandler(ctx, s.handleRunATCCheck, paramsWithAlias(params, "object_url", "object_uri"))
 	case "atc_customizing":
 		return s.callHandler(ctx, s.handleGetATCCustomizing, params)
+	case "atc_docs":
+		return s.callHandler(ctx, s.handleGetATCDocumentation, params)
 	}
 	return nil, false, nil
 }
@@ -105,4 +107,12 @@ func (s *Server) handleGetATCCustomizing(ctx context.Context, request mcp.CallTo
 
 	output, _ := json.MarshalIndent(result, "", "  ")
 	return mcp.NewToolResultText(string(output)), nil
+}
+
+func (s *Server) handleGetATCDocumentation(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	text, err := s.adtClient.GetATCDocumentation(ctx, getStringParam(request.GetArguments(), "uri"))
+	if err != nil {
+		return newToolResultError(err.Error()), nil
+	}
+	return mcp.NewToolResultText(text), nil
 }

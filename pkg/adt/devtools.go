@@ -1159,6 +1159,7 @@ type ATCFinding struct {
 	QuickfixInfo      string `json:"quickfixInfo,omitempty"`
 	Line              int    `json:"line,omitempty"`
 	Column            int    `json:"column,omitempty"`
+	Documentation     string `json:"documentation,omitempty"` // for GetATCDocumentation
 }
 
 // GetATCCustomizing retrieves the ATC system configuration.
@@ -1366,7 +1367,7 @@ func parseATCWorklist(data []byte) (*ATCWorklist, error) {
 		ExemptionApproval string `xml:"exemptionApproval,attr"`
 		ExemptionKind     string `xml:"exemptionKind,attr"`
 		QuickfixInfo      string `xml:"quickfixInfo,attr"`
-		Link              link   `xml:"link"`
+		Links             []link `xml:"link"`
 	}
 	type object struct {
 		URI         string `xml:"uri,attr"`
@@ -1442,6 +1443,11 @@ func parseATCWorklist(data []byte) (*ATCWorklist, error) {
 				ExemptionApproval: f.ExemptionApproval,
 				ExemptionKind:     f.ExemptionKind,
 				QuickfixInfo:      f.QuickfixInfo,
+			}
+			for _, l := range f.Links {
+				if l.Rel == "http://www.sap.com/adt/relations/documentation" {
+					finding.Documentation = l.Href
+				}
 			}
 
 			// Extract line and column from location
